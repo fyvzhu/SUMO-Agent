@@ -1,0 +1,38 @@
+"""SUMO Agent configuration; relative paths resolve against the backend root."""
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = BACKEND_ROOT.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / '.env', env_file_encoding='utf-8', extra='ignore',
+    )
+
+    llm_model: str = ''
+    llm_base_url: str = 'https://api.openai.com/v1'
+    llm_api_key: str = Field(default='', repr=False)
+    database_url: str = Field(default='', repr=False)
+
+    skill_root: Path = BACKEND_ROOT / 'sumo_skills'
+    workspace_root: Path = PROJECT_ROOT / 'workspace'
+    output_root: Path = PROJECT_ROOT / 'outputs'
+    sumo_home: str = ''
+    netconvert_binary: str = 'netconvert'
+    skill_timeout_seconds: int = Field(default=240, gt=0)
+    http_timeout_seconds: int = Field(default=45, gt=0)
+    max_concurrent_jobs: int = Field(default=1, ge=1, le=4)
+    osm_user_agent: str = 'SUMO-Agent/0.1 local research'
+
+    @field_validator('skill_root', 'workspace_root', 'output_root', mode='before')
+    @classmethod
+    def absolute_paths(cls, value):
+        path = Path(value).expanduser()
+        return (path if path.is_absolute() else BACKEND_ROOT / path).resolve()
+
+
+settings = Settings()

@@ -1,0 +1,101 @@
+"""Local single-user prototype: sender_id isolates ownership, not authenticated identity."""
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+
+from backend.api.dependencies import get_job_manager
+from backend.simulation import ArtifactUnavailableError, JobConflictError, NetworkJobManager
+from backend.simulation.resources import owner_key, public_metadata, safe_text
+
+router = APIRouter(prefix="/api", tags=["networks"])
+
+
+def validated_owner(sender_id: str = Query(min_length=1, max_length=512)) -> str:
+    try:
+        owner_key(sender_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return sender_id
+
+
+@router.get("/networks")
+async def list_networks(sender_id: str = Depends(validated_owner),
+                        manager: NetworkJobManager = Depends(get_job_manager)):
+    try:
+        return {"networks": await manager.list_networks(sender_id)}
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid sender_id") from exc
+
+
+@router.get("/networks/{network_id}")
+async def get_network(network_id: str, sender_id: str = Depends(validated_owner),
+                      manager: NetworkJobManager = Depends(get_job_manager)):
+    try:
+        result = await manager.get_network(sender_id, network_id)
+    except ValueError as exc:
+        raise HTTPException(404, "Network not found") from exc
+    if result is None:
+        raise HTTPException(404, "Network not found")
+    return result
+
+
+@router.get("/jobs")
+async def list_jobs(sender_id: str = Depends(validated_owner),
+                    manager: NetworkJobManager = Depends(get_job_manager)):
+    try:
+        return {"jobs": await manager.list_jobs(sender_id)}
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid sender_id") from exc
+
+
+@router.get("/jobs/{job_id}")
+async def get_job(job_id: str, sender_id: str = Depends(validated_owner),
+                  manager: NetworkJobManager = Depends(get_job_manager)):
+    try:
+        result = await manager.get_job(sender_id, job_id)
+    except ValueError as exc:
+        raise HTTPException(404, "Job not found") from exc
+    if result is None:
+        raise HTTPException(404, "Job not found")
+    return result
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel_job(job_id: str, sender_id: str = Depends(validated_owner),
+                     manager: NetworkJobManager = Depends(get_job_manager)):
+    try:
+        result = await manager.cancel_job(sender_id, job_id)
+    except JobConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, "Job not found") from exc
+    if result is None:
+        raise HTTPException(404, "Job not found")
+    return result
+
+
+@router.get("/networks/{network_id}/artifacts/{kind}", response_class=FileResponse)
+async def get_artifact(network_id: str, kind: str,
+                       sender_id: str = Depends(validated_owner),
+                       manager: NetworkJobManager = Depends(get_job_manager)):
+    try:
+        path = await manager.artifact(sender_id, network_id, kind)
+    except ArtifactUnavailableError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, "Artifact not found") from exc
+    if path is None:
+        raise HTTPException(404, "Artifact not found")
+    if kind in {"metadata", "log"}:
+        try:
+            content = path.read_text(encoding="utf-8")
+            headers = {"Content-Disposition": f'attachment; filename="{kind}.{"json" if kind == "metadata" else "txt"}"'}
+            if kind == "metadata":
+                return JSONResponse(public_metadata(json.loads(content)), headers=headers)
+            if path.name == 'manifest.json':
+                content = json.loads(content).get('conversion_log', '')
+            return PlainTextResponse(safe_text(content, manager.workspace_root, limit=None), headers=headers)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(404, "Artifact not found") from exc
+    return FileResponse(path, filename=path.name, media_type="application/xml")

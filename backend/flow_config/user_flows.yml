@@ -1,0 +1,158 @@
+slots:
+  area_mode:
+    type: text
+    label: 区域模式
+    description: place_radius、coordinate_radius 或 bbox
+  location:
+    type: text
+    label: 地点
+    description: 地名或地址
+  radius_km:
+    type: number
+    label: 半径公里
+    description: 地点或中心坐标周围的半径
+  center_lon:
+    type: number
+    label: 中心经度
+    description: WGS84经度
+  center_lat:
+    type: number
+    label: 中心纬度
+    description: WGS84纬度
+  bbox:
+    type: list
+    item_type: number
+    label: 边界框
+    description: "[西经度,南纬度,东经度,北纬度]"
+  vehicle_classes:
+    type: list
+    item_type: text
+    label: 车辆类型
+    description: 需要保留的SUMO车辆类别
+  tls_type:
+    type: text
+    label: 信号灯类型
+    description: static 或 actuated
+  include_pedestrians:
+    type: boolean
+    label: 包含行人
+    description: 是否包含行人设施
+  network_name:
+    type: text
+    label: 路网名称
+    description: 输出路网名称
+  user_confirmation:
+    type: boolean
+    read_only: true
+    label: 执行确认
+    description: 仅服务端核验明确确认后写入，模型不要填写
+
+flows:
+  onboarding:
+    routable: false
+    name: 欢迎引导
+    description: SUMO Agent 欢迎引导
+    steps:
+      - id: start
+        type: start
+        next: respond
+      - id: respond
+        type: action
+        action: action_response
+        args:
+          text: "你好，我是 SUMO Agent。目前已实现的业务是生成真实 SUMO 路网。"
+        next: end
+      - id: end
+        type: end
+        next: []
+
+  real_network_generation:
+    name: 下载真实路网
+    description: 从OpenStreetMap下载或拉取道路，再转换为SUMO路网。下载、拉取、获取、生成路网等同义请求均使用此流程，不需要固定措辞；缺少区域参数仍先启动任务，再多轮收集。
+    policy: real_network
+    input_slots: [area_mode, location, radius_km, center_lon, center_lat, bbox, vehicle_classes, tls_type, include_pedestrians, network_name, user_confirmation]
+    instructions: >-
+      区域输入三选一：place_radius需要location/radius_km；coordinate_radius需要center_lon/center_lat/radius_km；bbox需要四个有限数值[西,南,东,北]。
+      用户直接提供bbox列表时设置area_mode=bbox和bbox列表，不得添加flow_id等额外字段。坐标0合法。缺少区域时先启动此流程再询问。
+      可选参数默认passenger/static/false，不臆造用户未提供的地点/半径。用户确认由服务端处理，模型不设置user_confirmation。
+    steps:
+      - id: start
+        type: start
+        next: mode
+      - id: mode
+        type: collect
+        slot_name: area_mode
+        response:
+          text: "请选择区域输入方式：地点加半径、中心坐标加半径，或直接提供 bbox=[西,南,东,北]。"
+        next:
+          - if: "slots.get('area_mode') == 'bbox'"
+            then: collect_bbox
+          - if: "slots.get('area_mode') == 'place_radius'"
+            then: collect_location
+          - if: "slots.get('area_mode') == 'coordinate_radius'"
+            then: collect_center_lon
+          - else: mode
+      - id: collect_location
+        type: collect
+        slot_name: location
+        response:
+          text: "请提供地点或地址。"
+        next: collect_radius
+      - id: collect_radius
+        type: collect
+        slot_name: radius_km
+        response:
+          text: "请提供半径（公里）。"
+        next: prepare_summary
+      - id: collect_center_lon
+        type: collect
+        slot_name: center_lon
+        response:
+          text: "请提供中心点经度。"
+        next: collect_center_lat
+      - id: collect_center_lat
+        type: collect
+        slot_name: center_lat
+        response:
+          text: "请提供中心点纬度。"
+        next: collect_radius
+      - id: collect_bbox
+        type: collect
+        slot_name: bbox
+        response:
+          text: "请直接提供 bbox=[西经度,南纬度,东经度,北纬度]。"
+        next: prepare_summary
+      - id: prepare_summary
+        type: action
+        action: action_prepare_network_summary
+        next: summary
+      - id: summary
+        type: action
+        action: action_response
+        args:
+          text: "请确认真实路网生成参数：{{ slots.summary }}。回复“确认”后才会提交任务；回复“取消”可取消。"
+        next: wait_confirmation
+      - id: wait_confirmation
+        type: action
+        action: action_listen
+        next: confirm
+      - id: confirm
+        type: action
+        action: action_confirm_network_generation
+        next:
+          - if: "slots.get('user_confirmation') == True"
+            then: submit
+          - if: "slots.get('user_confirmation') == False"
+            then: cancel
+          - else: summary
+      - id: submit
+        type: action
+        action: action_generate_real_network
+        next: end
+      - id: cancel
+        type: action
+        action: action_cancel_network_generation
+        next: end
+      - id: end
+        type: end
+        next: []
