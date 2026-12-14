@@ -15,9 +15,12 @@ from backend.model.network_record import NetworkRecord
 from backend.simulation.resources import JobConflictError, ResourceAccess, job_view, owner_key
 from backend.simulation.worker import Worker
 from backend.simulation.output_paths import OutputStore
+from backend.infrastructure.logging import logger
+from backend.simulation.network_operations import NetworkOperations
 
 
-class NetworkJobManager(ResourceAccess, Worker):
+class NetworkJobManager(NetworkOperations, ResourceAccess, Worker):
+    supports_sessions=True
     def __init__(self, session_factory, workspace_root: Path, skill_runtime, max_concurrent: int = 1,
                  legacy_workspace_root: Path | None = None):
         if not isinstance(max_concurrent, int) or max_concurrent < 1:
@@ -33,12 +36,22 @@ class NetworkJobManager(ResourceAccess, Worker):
         self._started = False
         self._closing = False
 
-    async def submit_network(self, owner_id: str, parameters: dict, request_id: str) -> dict:
+    async def submit_network(self, owner_id: str, parameters: dict, request_id: str,session_id: str | None=None) -> dict:
         key = owner_key(owner_id)
         if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 512:
             raise ValueError("request_id must be a non-empty string of at most 512 characters")
         if not isinstance(parameters, dict):
             raise ValueError("parameters must be an object")
+        parameters = dict(parameters)
+        if session_id is not None:
+            import re
+            if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',session_id):
+                raise ValueError('Invalid session identifier')
+            parameters['session_id']=session_id
+        explicit_output = parameters.pop('output_dir', None)
+        network_type = parameters.get('network_type', 'real')
+        if network_type not in {'real', 'simplified', 'edited'}:
+            raise ValueError('Unknown network type')
         def check(value):
             if isinstance(value, str) and (Path(value).is_absolute() or PureWindowsPath(value).is_absolute()):
                 raise ValueError("Network parameters cannot contain absolute file paths")
@@ -50,9 +63,11 @@ class NetworkJobManager(ResourceAccess, Worker):
             if isinstance(value, list):
                 for child in value:
                     check(child)
+        check(parameters)
+        if explicit_output is not None:
+            parameters['output_dir'] = str(Path(explicit_output).expanduser().resolve())
         encoded = json.dumps(parameters, ensure_ascii=False, sort_keys=True, allow_nan=False)
-        check(json.loads(encoded))
-        request_key = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
+        request_key = hashlib.sha256(((session_id+':') if session_id else '').encode('utf-8')+request_id.encode("utf-8")).hexdigest()
         async with self._lock:
             if not self._started or self._closing:
                 raise JobConflictError("Job manager is not running")
@@ -62,13 +77,18 @@ class NetworkJobManager(ResourceAccess, Worker):
                 if existing:
                     return self._same_request(existing, request_id, encoded)
                 job_id, network_id = str(uuid4()), str(uuid4())
-                directory = self.output_store.allocate(owner_id)
+                binding = None
+                if explicit_output is not None:
+                    directory, binding = self.output_store.allocate_custom(owner_id, explicit_output, network_id)
+                else:
+                    directory = self.output_store.allocate(owner_id,session_id)
                 now = datetime.utcnow()
                 job = JobRecord(id=job_id, owner_id=key, request_key=request_key,
                     request_id=request_id, network_id=network_id, status="PENDING",
                     progress="queued", parameters_json=encoded, created_at=now, updated_at=now)
                 network = NetworkRecord(id=network_id, owner_id=key, job_id=job_id,
-                    status="PENDING", parameters_json=encoded, metadata_json=json.dumps({'sender_id': owner_id}),
+                    status="PENDING", parameters_json=encoded,
+                    metadata_json=json.dumps({'sender_id': owner_id, **({'_output_binding': binding} if binding else {})}),
                     artifacts_json="{}", output_dir=str(directory), created_at=now, updated_at=now)
                 session.add_all([job, network])
                 try:
@@ -78,7 +98,8 @@ class NetworkJobManager(ResourceAccess, Worker):
                 except IntegrityError:
                     await session.rollback()
                     with contextlib.suppress(OSError):
-                        directory.rmdir()  # Only our empty reservation; never remove artifacts.
+                        if binding is None:
+                            directory.rmdir()  # Never remove user-provided directories.
                     existing = await session.scalar(select(JobRecord).where(
                         JobRecord.owner_id == key, JobRecord.request_key == request_key))
                     if existing is None:
@@ -87,9 +108,11 @@ class NetworkJobManager(ResourceAccess, Worker):
                 except Exception:
                     await session.rollback()
                     with contextlib.suppress(OSError):
-                        directory.rmdir()
+                        if binding is None:
+                            directory.rmdir()
                     raise
             self._events[job_id] = asyncio.Event()
+            logger.info('Network job submitted id={} network_type={}', job_id, network_type)
             task = asyncio.create_task(self._run(job_id), name=f"network-job-{job_id}")
             self._tasks[job_id] = task
             task.add_done_callback(lambda done: self._task_done(job_id, done))
@@ -101,17 +124,19 @@ class NetworkJobManager(ResourceAccess, Worker):
             raise JobConflictError("request_id already belongs to a job with different parameters")
         return job_view(row)
 
-    async def get_job(self, owner_id, job_id) -> dict | None:
+    async def get_job(self, owner_id, job_id,session_id=None) -> dict | None:
+        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             row = await session.scalar(select(JobRecord).where(
                 JobRecord.id == job_id, JobRecord.owner_id == owner_key(owner_id)))
-            return job_view(row) if row else None
+            return job_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') in allowed) else None
 
-    async def list_jobs(self, owner_id) -> list:
+    async def list_jobs(self, owner_id,session_id=None) -> list:
+        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             rows = (await session.scalars(select(JobRecord).where(
                 JobRecord.owner_id == owner_key(owner_id)).order_by(JobRecord.created_at.desc()))).all()
-            return [job_view(row) for row in rows]
+            return [job_view(row) for row in rows if session_id is None or json.loads(row.parameters_json).get('session_id') in allowed]
 
     async def cancel_job(self, owner_id, job_id) -> dict | None:
         async with self._lock:

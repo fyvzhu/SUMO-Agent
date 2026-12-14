@@ -1,32 +1,51 @@
 ## SUMO Agent
 
-面向本地单用户的对话式真实 SUMO 路网生成原型。仓库根目录为 `SUMO Agent`，后端源码扁平放在 `backend/`，统一使用 Python 包名 `backend.*`；Vue 前端位于 `frontend/`，不再依赖电商服务。
+面向本地单用户的对话式 SUMO 路网生成应用。仓库根目录为 `SUMO Agent`，后端源码扁平放在 `backend/`，统一使用 Python 包名 `backend.*`；Vue 前端位于 `frontend/`，不再依赖电商服务。
 
-当前业务只包含真实路网生成、任务状态/取消、路网列表及产物下载。规则简化路网、随机车流、仿真运行、信号控制、指标计算和数字人不在当前实现范围内；目录名 `simulation` 目前承载生成任务调度，不代表已实现交通仿真。
+当前业务包括真实路网、固定双向规则网格生成、消息下方文件上传、任务状态/取消、路网列表及产物下载。随机车流、正式仿真运行、信号控制、指标计算和数字人不在当前业务范围内；生成后的短时 SUMO 加载和路由探测属于验证步骤。
 
 ## 输入与执行链路
 
-真实路网只接受三种区域模式，坐标均为 WGS84：
+真实路网提供六种区域输入模式，最终坐标统一为 WGS84：
+
+对话先选择路网类型，再选择真实路网获取方式，随后只追问所选方式的参数。选择菜单不显示上传按钮；多边形、OD 或交通分区的文件收集消息下方才显示“上传相关文件”，并限制为该模式支持的格式。用户已明确提供的类型、方式或完整参数会直接沿用，不重复询问。
 
 | `area_mode` | 必需参数 | 示例 |
 | --- | --- | --- |
-| `place_radius` | `location`, `radius_km` | 详细地址及半径 1 km |
+| `place_area` | `location` | 城市、区县等名称，先解析并确认范围，不收半径 |
 | `coordinate_radius` | `center_lon`, `center_lat`, `radius_km` | 经度 116.397、纬度 39.908、半径 1 km |
 | `bbox` | `bbox=[west,south,east,north]` | `[116.39,39.90,116.41,39.92]` |
+| `polygon` | 上传 Polygon/MultiPolygon GeoJSON | 文件按钮在助手消息下方 |
+| `od_extent` | 上传含 `O_lon,O_lat,D_lon,D_lat` 的 CSV | 全部起终点覆盖范围并增加缓冲 |
+| `taz_extent` | 上传分区 GeoJSON 或完整 Shapefile ZIP | 支持分区编号选择；ZIP 需含同名 shp/shx/dbf/prj |
 
-模式参数互斥；半径必须大于 0 且不超过 10 km，最终区域面积不超过 400 km²；不支持跨日期变更线区域。半径模式转为外接 bbox 获取道路，生成范围并非严格圆形裁切。
+模式参数互斥；半径必须大于 0，应用不设置下载面积或半径上限；不支持跨日期变更线或极点的范围。半径、多边形和交通分区等输入先解析为外包 bbox，不能宣称精确边界裁剪。上传文件限 10 MiB，GeoJSON 无 CRS 时默认 WGS84，显式 CRS 和 Shapefile 投影通过 pyproj 转换；无效、文件体积或复杂度超限的上传会明确拒绝，文件上传限制不代表下载区域限制。旧 `place_radius` 仅兼容历史会话，不在新菜单中提供。
+
+简化路网仅收集 `nx×ny` 路口节点数、`road_length_m` 相邻路口间距和 `lanes` 每方向车道数。固定双向，横纵间距相同；内部默认速度 13.89 m/s、priority 路口，不额外询问单/双向、速度或信号灯。
 
 可选参数：`vehicle_classes` 默认 `["passenger"]`，支持 `passenger/bus/truck/bicycle/pedestrian`；`tls_type` 为 `static`（默认）或 `actuated`；`include_pedestrians` 默认 `False`；`network_name` 可省略，指定时只允许字母、数字、下划线和连字符，并排除 Windows 保留设备名。
 
 LangChain 使用 `with_structured_output` 和 Pydantic schema，通过结构化工具调用生成扁平的 `routes/commands`；服务端构造 `TurnPlan`，只保留 `task/chitchat` 两轨。知识解释由 chitchat 回答，不再注册独立 knowledge 轨道。缺参或歧义先澄清，历史、暂停任务和多轮补参继续保留。任务使用 YAML 工作流的 `start/collect/action/end` 四类节点，用户确认后才提交生成。
 
-执行链：`Action → MySQL 持久 Job → 本进程 async worker → 受控 SkillRuntime → 固定 HTTPS Nominatim / Overpass → netconvert`。LLM 不直接执行命令或指定输出路径。技能分为两层：`backend/skill_runtime/` 提供通用执行、模型、加载与注册；`backend/sumo_skills/real-network-generation-skill/` 保存具体技能的 `SKILL.md`、`skill.yaml` 和 `scripts/`。技能 ID 统一为 `real-network-generation-skill`，原 `skill/`、`skills/` 目录已移除。
+执行链：`Action → MySQL 持久 Job → 本进程 async worker → 受控 SkillRuntime → netconvert 或 netgenerate → 共用验证`。两个独立技能是 `real-network-generation-skill` 和 `simplified-network-generation-skill`。加载器读取 `SKILL.md` 的 YAML frontmatter，独立 `skill.yaml` 已移除；执行函数仍由受控注册表映射，元数据不能导入任意代码。`scripts/` 提供 CLI 入口，`references/` 和 `assets/` 按需存放说明与输入示例。
 
-新产物保存在根 `outputs/<安全用户标识>__<归属摘要>/output_年月日_时分秒_微秒/`。每个新任务分配独立目录，相同请求重放沿用原任务；同一时刻的冲突通过排他创建和微秒递增处理。成功目录内只有 `manifest.json`、`real_network_<时间后缀>.osm.xml`、`real_network_<时间后缀>.net.xml`，文件前缀固定；network_name 保留在参数和摘要中。manifest 保存任务、参数、来源、统计和转换日志，原 metadata/log 下载接口继续可用。旧 `workspace/` 产物保留在原位并仍可下载，不自动移动或覆盖。
+确认提交后在聊天中显示正在处理；任务成功、失败或取消后追加一次简要结果通知，重新加载历史时根据持久化 Job 重建，不因轮询重复追加。失败通知区分下载、转换和必要校验。右侧只展示成功资源，不再显示任务记录或异常堆栈；执行中的任务可在聊天消息下取消。
+
+新产物保存在根 `outputs/<安全用户标识>__<归属摘要>/<session_id>/output_年月日_时分秒_微秒/`。每个新任务分配独立目录，相同会话内相同请求重放沿用原任务；同一时刻的冲突通过排他创建和微秒递增处理。成功目录内只有 `manifest.json`、`real_network_<时间后缀>.osm.xml`、`real_network_<时间后缀>.net.xml`，文件前缀固定；network_name 保留在参数和摘要中。manifest 保存任务、参数、来源、统计和转换日志，原 metadata/log 下载接口继续可用。旧 `workspace/` 和旧版输出目录保留在原位并仍可下载，不自动移动或覆盖。
+
+右侧会话栏支持新建和切换会话，标题下显示 `session_id`。聊天历史、当前任务、挂起任务、已选路网及资源列表按会话隔离；顶部“新对话”会创建真实的后端会话。会话通过现有 MySQL 对话 JSON 持久化，无需增加表结构。HTTP 接口 `GET /api/sessions?sender_id=...` 列出会话，`POST /api/sessions` 接收 `{ "sender_id": "U0001" }` 创建会话；聊天、历史、资源和上传请求可带 `session_id`。旧客户端未提供该字段时仍兼容当前会话。当前任务结束后，执行器恢复同一会话最近挂起的任务，并重新核验生成或修改确认。
+
+简化路网的 `nx×ny` 表示核心路口数量，外围道路默认向外延伸一个道路长度；仍只收集规模、道路长度、车道数三个参数，固定双向。
+
+简化路网默认仅有 `manifest.json` 和 `simplified_network_<时间后缀>.net.xml`。用户明确指定 `output_dir` 时直接使用该后端机器目录，允许已有无关文件；本次清单使用 `manifest_<时间后缀>.json`，文件名独占保留，不覆盖其他任务，仍可通过资源 API 下载。
+
+生成与修改共用结构、权限、SUMO 实际加载及严格 duarouter 检查。真实路网额外进行最大弱连通子网提取和有依据的连接修复，原始备份与处理历史保留在 workspace/network_backups。规则网格和编辑版本不额外删减连通分量。技术质量状态保留在后台记录，前端不显示“待检查”徽标。严格路由批次中止时，未返回路径记为 unresolved，不算成已证实不可达。
+
+新增 `network-query-skill`（只读查询）和 `network-edit-skill`（确认后输出新版本），支持中文道路名、别名、道路/路口/车道/连接查询，以及限速、删路、车道数、权限、单向化、连接、裁剪和新增道路八类编辑。多轮参数收集、所有权、源版本摘要和重复请求保护复用现有机制。完整对话与参数示例见 [使用教程](md文档/教程.md)。
 
 ## 环境准备
 
-需要可用 Python 虚拟环境 `.venv`、uv、MySQL、Node.js/npm，以及本机已安装的 SUMO。确保 `netconvert --version` 可执行，或配置 `NETCONVERT_BINARY`/`SUMO_HOME`。当前真实路网转换不需要额外 `pip install sumolib traci`。
+需要 Python 虚拟环境 `.venv`、uv、MySQL、Node.js/npm，以及 SUMO 的 netconvert、netgenerate、sumo、duarouter。配置 `SUMO_HOME` 或确保这些工具在 PATH。无需额外安装 sumolib/traci；文件上传依赖 python-multipart、pyshp、pyproj，已纳入 requirements.txt。
 
 根 `requirements.txt` 是完整运行依赖清单；`new_requirements.txt` 持续记录新增安装及用途，不代替全量清单。已经移除的测试依赖标记为历史记录。以下命令供用户自行执行，不会自动安装或启动 Docker：
 
@@ -69,6 +88,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 | `HTTP_TIMEOUT_SECONDS` | `45` |
 | `MAX_CONCURRENT_JOBS` | `1`，单进程内任务并发数 |
 | `OSM_USER_AGENT` | `SUMO-Agent/0.1 local research`，建议填写有效联系信息 |
+| `LOG_LEVEL` | `INFO`；Loguru 终端日志级别 |
 
 `SKILL_ROOT`、`WORKSPACE_ROOT` 的相对路径相对于后端目录解析，而非启动时的工作目录。
 
@@ -102,13 +122,17 @@ npm run dev
 
 ## 测试与使用边界
 
+正式应用不依赖 `tests/`：后端启动、Flow 和 Skill 加载、路网生成与前端构建均不需要该目录，发布时可以不包含它。测试代码单向调用正式代码；运行依赖使用根 `requirements.txt` 和前端 `package.json` 安装。隔离回归会在不含 `tests/` 的临时源码副本中检查后端导入、Flow/Skill 加载、实际网格生成，并在提供专用测试库时验证应用启动和健康检查。
+
 从仓库根目录使用标准库 `unittest discover` 运行测试，无需 pytest。离线单元测试使用模拟依赖和本地 fixture；数据库部分仅做 MySQL 集成测试，使用独立的 `TEST_DATABASE_URL`，不回退到业务 `DATABASE_URL`。测试库名必须以 `sumo_agent_test_` 开头，由用户或管理员提前创建并授权；测试会清理测试表，应使用专用测试账号和空测试库，不能连接业务库。未配置 `TEST_DATABASE_URL` 时数据库集成测试自动 skip，离线单元测试继续执行；检查输出中的跳过原因，不能把跳过当作 MySQL 已验证。命令见 [启动命令.md](启动命令.md)。
 
 真实 OSM 和 LLM 验证应显式单独运行，分别需要外网/SUMO 与模型服务/密钥；离线验证不会证明这些服务可用。
 
 `sender_id` 仅做本地资源归属隔离，不是认证凭据，不能防止他人伪造身份。本项目应保持本机访问；尚未提供多用户鉴权、分布式 worker 或多进程任务协调。Job 持久化不等于跨进程任务可无损续跑，不要使用多个 Uvicorn worker。
 
-真实请求依赖公网 Nominatim 与固定 Overpass HTTPS 服务。每个 Overpass 地址最多请求 3 次，两次重试分别等待 2 秒、4 秒，主地址耗尽后切换备用地址；HTTP 200 的错误页面也会被拒绝并重试。整个技能仍受配置的总超时约束，取消也会停止等待。地名歧义、DNS/TLS/代理故障、外网不可达、服务限流、超时、区域无道路或 netconvert 失败均可能使任务失败；此时检查任务错误、产物元数据和可用日志，补充明确地址或改用坐标/bbox。坐标与 bbox 可跳过地理编码，仍需要 Overpass，离线测试通过不保证外网请求成功。
+真实请求按范围选择下载路径：小范围优先使用 OSM 标准 map API，失败后切换 Overpass；大范围直接使用 Overpass。应用不会因为面积或半径拒绝合法输入，也不再设置固定 OSM/NET 体积上限；外部服务配额、配置的总执行时间和机器资源仍可能影响整城任务。Overpass 最多三轮，每轮先尝试不同服务；轮间等待 2 秒、4 秒，429 尊重 Retry-After，确定的数据库缺失错误不反复请求。HTTP 200 HTML 错误页会被识别并记录实际原因，不会交给 netconvert。坐标/bbox 可跳过 Nominatim。地名歧义、网络、限流、超时、区域无可行驶道路、转换或校验失败都有可能导致任务未完成；离线测试不能证明公网可用性。
+
+Loguru 统一接收应用及 Python/Uvicorn 日志，输出到后端终端。日志包含 request_id、job_id、规划命令、Skill 阶段、下载服务/HTTP 状态/错误摘要、进程执行及异常栈；常规日志不记录聊天全文、上传正文或模型密钥。后台任务继承请求上下文并绑定 job_id，可按这些编号追踪整条链路。LOG_LEVEL 可调为 DEBUG；无需另启日志服务。详细诊断仍保留在任务记录和 manifest，前端只展示简要结果。
 
 ## 源码与资料
 
@@ -126,14 +150,16 @@ SUMO Agent/
 │   ├── sumo_skills/             # 具体 SUMO 技能包
 │   │   └── real-network-generation-skill/
 │   │       ├── SKILL.md         # 技能说明
-│   │       ├── skill.yaml       # 技能契约，ID real-network-generation-skill
+│   │       ├── references/      # 区域模式说明
 │   │       └── scripts/         # 具体技能脚本
+│   │   └── simplified-network-generation-skill/ # 固定双向网格技能
+│   ├── uploads/                 # 区域文件解析与任务归属
 │   ├── infrastructure/sumo/    # 网络下载与转换
 │   ├── simulation/ model/      # 持久任务、调度与数据模型
 
 ├── frontend/                    # Vue/Vite 前端
 ├── tests/                       # 离线单测与可选 MySQL 集成测试
-├── outputs/                     # 按用户/时间运行目录保存新产物
+├── outputs/                     # 按用户/会话/时间运行目录保存新产物
 ├── workspace/                   # 兼容读取旧产物
 ├── docker-compose.yml           # 仅 MySQL
 ├── mysql/initdb/001_init_sumo_agent.sql # 新空卷初始化表结构，与 ORM 一致

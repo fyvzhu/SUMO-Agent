@@ -2,7 +2,7 @@ slots:
   area_mode:
     type: text
     label: 区域模式
-    description: place_radius、coordinate_radius 或 bbox
+    description: bbox、place_area、coordinate_radius、polygon、od_extent、taz_extent，按最近生成方式菜单解释编号
   location:
     type: text
     label: 地点
@@ -23,7 +23,7 @@ slots:
     type: list
     item_type: number
     label: 边界框
-    description: "[西经度,南纬度,东经度,北纬度]"
+    description: '[西边界经度,南边界纬度,东边界经度,北边界纬度]'
   vehicle_classes:
     type: list
     item_type: text
@@ -46,113 +46,494 @@ slots:
     read_only: true
     label: 执行确认
     description: 仅服务端核验明确确认后写入，模型不要填写
-
+  network_type:
+    type: text
+    label: network_type
+    description: real 真实路网，simplified 固定双向规则网格；需求未明确时留空并询问
+  nx:
+    type: number
+    label: nx
+    description: 横向路口节点数，整数，不是街区数
+  ny:
+    type: number
+    label: ny
+    description: 纵向路口节点数，整数
+  road_length_m:
+    type: number
+    label: road_length_m
+    description: 相邻路口间距，单位米；横纵方向相同
+  lanes:
+    type: number
+    label: lanes
+    description: 每个方向的车道数，整数；路网固定双向
+  output_dir:
+    type: text
+    label: output_dir
+    description: 仅用户明确指定的后端输出目录；未指定则自动分配，不要猜测
+  upload_id:
+    type: text
+    label: upload_id
+    description: 服务端解析文件后写入，模型禁止填写
+    read_only: true
+  zone_ids:
+    type: list
+    label: zone_ids
+    description: 选择的交通分区编号；未指定时全部分区
+    item_type: text
+  network_id:
+    type: text
+    label: network_id
+    description: 已生成的路网资源编号；没有明确提供时留空，由服务端选择或追问
+  network_reference:
+    type: text
+    label: 路网文件名或名称
+    description: 用户明确提供的完整路网输出文件名或自定义名称；由服务端匹配所属资源，不能猜资源编号
+  query_action:
+    type: text
+    choices: [summary, search_roads, road_details, search_junctions, lane_details, connections, compare, validate]
+    label: query_action
+    description: summary/search_roads/road_details/search_junctions/lane_details/connections/compare/validate
+  edit_operation:
+    type: text
+    choices: [set_speed, delete_edges, set_lane_count, set_permissions, set_oneway, set_connections, crop, add_edge]
+    label: edit_operation
+    description: set_speed/delete_edges/set_lane_count/set_permissions/set_oneway/set_connections/crop/add_edge
+  road_name:
+    type: text
+    label: road_name
+    description: 用户提供的中文道路名称，不猜 Edge ID；也适用于查询道路
+  edge_ids:
+    type: list
+    label: edge_ids
+    description: edge_ids
+    item_type: text
+  lane_ids:
+    type: list
+    label: lane_ids
+    description: lane_ids
+    item_type: text
+  junction_id:
+    type: text
+    label: junction_id
+    description: junction_id
+  road_names:
+    type: list
+    label: road_names
+    description: road_names
+    item_type: text
+  other_network_id:
+    type: text
+    label: other_network_id
+    description: other_network_id
+  radius_m:
+    type: number
+    label: radius_m
+    description: radius_m
+  speed_kmh:
+    type: number
+    label: speed_kmh
+    description: 新限速，单位公里/小时；30km/h 提取为 30
+  num_lanes:
+    type: number
+    label: num_lanes
+    description: 新的车道数，必须整数
+  allow:
+    type: list
+    label: allow
+    description: allow
+    item_type: text
+  disallow:
+    type: list
+    label: disallow
+    description: disallow
+    item_type: text
+  keep_edge_ids:
+    type: list
+    label: keep_edge_ids
+    description: keep_edge_ids
+    item_type: text
+  crop_edge_ids:
+    type: list
+    label: crop_edge_ids
+    description: crop_edge_ids
+    item_type: text
+  crop_bbox:
+    type: list
+    label: crop_bbox
+    description: 本地XY坐标矩形，不是WGS84经纬度
+    item_type: number
+  connections_json:
+    type: text
+    label: connections_json
+    description: 车道连接修改的 JSON 数组文本，字段 from_edge/to_edge/from_lane/to_lane/action
+  new_edge_json:
+    type: text
+    label: new_edge_json
+    description: 新增道路的 JSON 对象文本：id/from_junction/to_junction/num_lanes/speed_kmh/name/geometry或shape/bidirectional
+  selection_index:
+    type: number
+    label: selection_index
+    description: 对最近道路组/路网/操作菜单所选编号
+  reference_location:
+    type: text
+    label: reference_location
+    description: 用户指定的附近地点；不编造地点坐标
+  scope_all:
+    type: boolean
+    label: scope_all
+    description: scope_all
+  limit:
+    type: number
+    label: limit
+    description: limit
+  offset:
+    type: number
+    label: offset
+    description: offset
+  _operation_ready:
+    type: boolean
+    label: _operation_ready
+    description: _operation_ready
+    read_only: true
+  _edit_submitted:
+    type: boolean
+    label: _edit_submitted
+    description: _edit_submitted
+    read_only: true
 flows:
   onboarding:
     routable: false
     name: 欢迎引导
     description: SUMO Agent 欢迎引导
     steps:
-      - id: start
-        type: start
-        next: respond
-      - id: respond
-        type: action
-        action: action_response
-        args:
-          text: "你好，我是 SUMO Agent。目前已实现的业务是生成真实 SUMO 路网。"
-        next: end
-      - id: end
-        type: end
-        next: []
-
+    - id: start
+      type: start
+      next: respond
+    - id: respond
+      type: action
+      action: action_response
+      args:
+        text: 你好，我是 SUMO Agent，可以生成真实路网或固定双向的简化网格路网。
+      next: end
+    - id: end
+      type: end
+      next: []
   real_network_generation:
-    name: 下载真实路网
-    description: 从OpenStreetMap下载或拉取道路，再转换为SUMO路网。下载、拉取、获取、生成路网等同义请求均使用此流程，不需要固定措辞；缺少区域参数仍先启动任务，再多轮收集。
+    name: 路网生成
+    description: 生成或获取 SUMO 路网。真实/OSM/城市地图走 real；规则、网格、简化、n×m 路口走 simplified。只说生成路网时先询问类型，不能默认真实。
     policy: real_network
-    input_slots: [area_mode, location, radius_km, center_lon, center_lat, bbox, vehicle_classes, tls_type, include_pedestrians, network_name, user_confirmation]
-    instructions: >-
-      区域输入三选一：place_radius需要location/radius_km；coordinate_radius需要center_lon/center_lat/radius_km；bbox需要四个有限数值[西,南,东,北]。
-      用户直接提供bbox列表时设置area_mode=bbox和bbox列表，不得添加flow_id等额外字段。坐标0合法。缺少区域时先启动此流程再询问。
-      可选参数默认passenger/static/false，不臆造用户未提供的地点/半径。用户确认由服务端处理，模型不设置user_confirmation。
+    input_slots:
+    - area_mode
+    - location
+    - radius_km
+    - center_lon
+    - center_lat
+    - bbox
+    - vehicle_classes
+    - tls_type
+    - include_pedestrians
+    - network_name
+    - user_confirmation
+    - network_type
+    - nx
+    - ny
+    - road_length_m
+    - lanes
+    - output_dir
+    - upload_id
+    - zone_ids
+    instructions: 先提取network_type=real或simplified；未明确类型先启动Flow交collect询问，不默认真实。简化路网只收nx、ny、road_length_m、lanes，固定双向，n×m表示路口节点数。真实范围六选一：bbox需要bbox；place_area需要location，不问半径；coordinate_radius需要center_lon/center_lat/radius_km；polygon/od_extent/taz_extent由上传按钮收文件，模型不填写upload_id、不猜bbox。用户给全参数可同轮收集，缺参由collect追问。按当前菜单理解数字，不能把菜单编号当坐标或半径。仅用户明确指定才提取output_dir。可选车辆等参数不猜值，服务端给默认值。确认由服务端核验，模型不填写user_confirmation。
     steps:
-      - id: start
-        type: start
-        next: mode
-      - id: mode
-        type: collect
-        slot_name: area_mode
-        response:
-          text: "请选择区域输入方式：地点加半径、中心坐标加半径，或直接提供 bbox=[西,南,东,北]。"
-        next:
-          - if: "slots.get('area_mode') == 'bbox'"
-            then: collect_bbox
-          - if: "slots.get('area_mode') == 'place_radius'"
-            then: collect_location
-          - if: "slots.get('area_mode') == 'coordinate_radius'"
-            then: collect_center_lon
-          - else: mode
-      - id: collect_location
-        type: collect
-        slot_name: location
-        response:
-          text: "请提供地点或地址。"
-        next: collect_radius
-      - id: collect_radius
-        type: collect
-        slot_name: radius_km
-        response:
-          text: "请提供半径（公里）。"
-        next: prepare_summary
-      - id: collect_center_lon
-        type: collect
-        slot_name: center_lon
-        response:
-          text: "请提供中心点经度。"
-        next: collect_center_lat
-      - id: collect_center_lat
-        type: collect
-        slot_name: center_lat
-        response:
-          text: "请提供中心点纬度。"
-        next: collect_radius
-      - id: collect_bbox
-        type: collect
-        slot_name: bbox
-        response:
-          text: "请直接提供 bbox=[西经度,南纬度,东经度,北纬度]。"
-        next: prepare_summary
-      - id: prepare_summary
-        type: action
-        action: action_prepare_network_summary
-        next: summary
-      - id: summary
-        type: action
-        action: action_response
-        args:
-          text: "请确认真实路网生成参数：{{ slots.summary }}。回复“确认”后才会提交任务；回复“取消”可取消。"
-        next: wait_confirmation
-      - id: wait_confirmation
-        type: action
-        action: action_listen
-        next: confirm
-      - id: confirm
-        type: action
-        action: action_confirm_network_generation
-        next:
-          - if: "slots.get('user_confirmation') == True"
-            then: submit
-          - if: "slots.get('user_confirmation') == False"
-            then: cancel
-          - else: summary
-      - id: submit
-        type: action
-        action: action_generate_real_network
-        next: end
-      - id: cancel
-        type: action
-        action: action_cancel_network_generation
-        next: end
-      - id: end
-        type: end
-        next: []
+    - id: start
+      type: start
+      next: choose_type
+    - id: choose_type
+      type: collect
+      slot_name: network_type
+      response:
+        text: '请选择路网类型：
+
+          1、真实路网：从 OpenStreetMap 获取路网。
+
+          2、简化路网：生成规则的网格路网。'
+      next:
+      - if: slots.get('network_type') == 'real'
+        then: mode
+      - if: slots.get('network_type') == 'simplified'
+        then: collect_nx
+      - else: choose_type
+    - id: mode
+      type: collect
+      slot_name: area_mode
+      response:
+        text: '请选择真实路网获取方式：
+
+          1、边界框 bbox
+
+          2、按地名范围生成
+
+          3、中心坐标＋半径
+
+          4、多边形范围
+
+          5、OD 需求范围
+
+          6、交通分区范围'
+      next:
+      - if: slots.get('area_mode') == 'bbox'
+        then: collect_bbox
+      - if: slots.get('area_mode') == 'place_area'
+        then: collect_place
+      - if: slots.get('area_mode') == 'place_radius'
+        then: collect_location
+      - if: slots.get('area_mode') == 'coordinate_radius'
+        then: collect_center_lon
+      - if: slots.get('area_mode') in ['polygon','od_extent','taz_extent']
+        then: collect_upload
+      - else: mode
+    - id: collect_place
+      type: collect
+      slot_name: location
+      response:
+        text: 请提供城市、区县等完整地名。系统将解析并核对对应范围，不需要提供半径。
+      next: prepare_summary
+    - id: collect_location
+      type: collect
+      slot_name: location
+      response:
+        text: 请提供地点或地址（兼容历史地点半径任务）。
+      next: collect_radius
+    - id: collect_center_lon
+      type: collect
+      slot_name: center_lon
+      response:
+        text: 请提供中心点经度。
+      next: collect_center_lat
+    - id: collect_center_lat
+      type: collect
+      slot_name: center_lat
+      response:
+        text: 请提供中心点纬度。
+      next: collect_radius
+    - id: collect_radius
+      type: collect
+      slot_name: radius_km
+      response:
+        text: 请提供半径（公里）。
+      next: prepare_summary
+    - id: collect_bbox
+      type: collect
+      slot_name: bbox
+      response:
+        text: '请提供边界框参数，顺序为：
+
+          [西边界经度,南边界纬度,东边界经度,北边界纬度]
+
+          例如：bbox=[116.39,39.90,116.41,39.92]'
+      next: prepare_summary
+    - id: collect_upload
+      type: collect
+      slot_name: area_mode
+      response:
+        text: 请选择真实路网获取方式。
+      next:
+      - if: slots.get('area_mode') == 'polygon'
+        then: collect_polygon_upload
+      - if: slots.get('area_mode') == 'od_extent'
+        then: collect_od_upload
+      - if: slots.get('area_mode') == 'taz_extent'
+        then: collect_taz_upload
+      - else: mode
+    - id: collect_polygon_upload
+      type: collect
+      slot_name: upload_id
+      response:
+        text: 请上传包含 Polygon 或 MultiPolygon 边界的 GeoJSON 文件。系统将解析文件中的范围，供你确认。
+      next: prepare_summary
+    - id: collect_od_upload
+      type: collect
+      slot_name: upload_id
+      response:
+        text: '请上传包含起终点坐标的 OD CSV 文件。
+
+          必需字段：O_lon、O_lat、D_lon、D_lat，分别表示起点经度、起点纬度、终点经度、终点纬度。
+
+          系统将解析需求覆盖范围，供你确认。'
+      next: prepare_summary
+    - id: collect_taz_upload
+      type: collect
+      slot_name: upload_id
+      response:
+        text: '请上传包含分区编号和边界的 GeoJSON 文件，或完整 Shapefile 压缩包。
+
+          Shapefile 压缩包需包含同名的 .shp、.shx、.dbf、.prj 文件。
+
+          系统将解析交通分区范围，供你确认；未指定分区编号时使用全部分区。'
+      next: prepare_summary
+    - id: collect_nx
+      type: collect
+      slot_name: nx
+      response:
+        text: 请提供横向与纵向路口节点数，例如 3×4；也可以一次提供道路长度（米）和每方向车道数。
+      next: collect_ny
+    - id: collect_ny
+      type: collect
+      slot_name: ny
+      response:
+        text: 请提供纵向路口节点数（整数）。
+      next: collect_length
+    - id: collect_length
+      type: collect
+      slot_name: road_length_m
+      response:
+        text: 请提供相邻路口间距（米），横纵方向使用相同长度。
+      next: collect_lanes
+    - id: collect_lanes
+      type: collect
+      slot_name: lanes
+      response:
+        text: 请提供每个方向的车道数。简化路网固定双向通行。
+      next: prepare_summary
+    - id: prepare_summary
+      type: action
+      action: action_prepare_network_summary
+      next:
+      - if: slots.get('_resolution_error') == True
+        then: collect_place
+      - else: summary
+    - id: summary
+      type: action
+      action: action_response
+      args:
+        text: '请确认路网生成参数：
+
+          {{ slots.summary }}
+
+          回复“确认”后提交任务；回复“取消”可取消。'
+      next: wait_confirmation
+    - id: wait_confirmation
+      type: action
+      action: action_listen
+      next: confirm
+    - id: confirm
+      type: action
+      action: action_confirm_network_generation
+      next:
+      - if: slots.get('_needs_summary') == True
+        then: prepare_summary
+      - if: slots.get('user_confirmation') == True
+        then: submit
+      - if: slots.get('user_confirmation') == False
+        then: cancel
+      - else: summary
+    - id: submit
+      type: action
+      action: action_generate_real_network
+      next: end
+    - id: cancel
+      type: action
+      action: action_cancel_network_generation
+      next: end
+    - id: end
+      type: end
+      next: []
+  network_query:
+    name: 路网查询
+    description: 只读查询已有路网概况、中文道路名、道路详情、路口、车道、连接、两个版本差异或校验。
+    policy: network_operations
+    input_slots: &id001
+    - network_id
+    - network_reference
+    - network_name
+    - query_action
+    - edit_operation
+    - road_name
+    - edge_ids
+    - lane_ids
+    - junction_id
+    - road_names
+    - other_network_id
+    - radius_m
+    - speed_kmh
+    - num_lanes
+    - allow
+    - disallow
+    - keep_edge_ids
+    - crop_edge_ids
+    - crop_bbox
+    - connections_json
+    - new_edge_json
+    - selection_index
+    - reference_location
+    - scope_all
+    - limit
+    - offset
+    - center_lon
+    - center_lat
+    - user_confirmation
+    instructions: 提取 query_action；查找某条道路用 search_roads，查看限速/长度/车道数用 road_details；整体概况用
+      summary。用户提供文件名或路网名称时写 network_reference，资源编号写 network_id；不能把路网文件名填入 road_name。按原文提取完整 Edge/Lane ID，不能猜编号。结合当前收集问题继续补参，完整参数直接查询，不需要确认。菜单编号写 selection_index。
+    steps:
+    - id: start
+      type: start
+      next: prepare
+    - id: prepare
+      type: action
+      action: action_prepare_network_operation
+      next:
+      - if: slots.get('_operation_ready') == True
+        then: execute
+      - else: collect
+    - id: collect
+      type: collect
+      slot_name: _operation_ready
+      response:
+        text: '{{ slots.get(''_question'') }}'
+      next: prepare
+    - id: execute
+      type: action
+      action: action_execute_network_query
+      next: end
+    - id: end
+      type: end
+      next: []
+  network_edit:
+    name: 路网修改
+    description: 修改已有路网的限速、道路、车道数、通行权限、方向、车道连接，裁剪或增加道路。不会重新下载路网。
+    policy: network_operations
+    input_slots: *id001
+    instructions: 从用户需求提取 edit_operation 与明确的参数；缺参数由 collect 追问。用户给中文道路名时只提取 road_name，禁止猜
+      Edge ID。结合当前收集问题继续补参，不要重复启动任务。菜单编号写 selection_index。确认由服务器处理，不设置 user_confirmation。
+    steps:
+    - id: start
+      type: start
+      next: prepare
+    - id: prepare
+      type: action
+      action: action_prepare_network_operation
+      next:
+      - if: slots.get('_operation_ready') == True
+        then: confirm
+      - else: collect
+    - id: collect
+      type: collect
+      slot_name: _operation_ready
+      response:
+        text: '{{ slots.get(''_question'') }}'
+      next: prepare
+    - id: confirm
+      type: collect
+      slot_name: user_confirmation
+      response:
+        text: '{{ slots.get(''_question'') }}'
+      next: submit
+    - id: submit
+      type: action
+      action: action_confirm_network_edit
+      next:
+      - if: slots.get('_edit_submitted') == True
+        then: end
+      - else: confirm
+    - id: end
+      type: end
+      next: []

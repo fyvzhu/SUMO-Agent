@@ -13,6 +13,7 @@ class FlowSlot:
     description: str = ""  # 槽位的描述
     read_only: bool = False
     item_type: str | None = None
+    choices: list[str] | None = None
 
 @dataclass(slots=True)
 class Flow:

@@ -59,7 +59,7 @@ class HistoryBuilder:
         """
         if object_msg is None:
             return ''
-        label = {'network': '路网对象', 'job': '任务对象'}.get(object_msg.type, '不支持的对象')
+        label = {'network': '路网对象', 'job': '任务对象', 'upload': '上传文件'}.get(object_msg.type, '不支持的对象')
         id = object_msg.id
         title = object_msg.title
         attributes: Dict[str, Any] = object_msg.attributes
@@ -86,10 +86,11 @@ class HistoryBuilder:
 
     @staticmethod
     def render_chat_history_bot_message(bot_message: BotMessage, session: Session):
-
+        from backend.task.flow.uploads import upload_for_history
         return ChatHistoryMessage(
             session_id=session.session_id,
             role="bot",
             text=bot_message.text,
-            object=bot_message.object
+            object=bot_message.object,
+            upload=upload_for_history(bot_message.upload),
         )

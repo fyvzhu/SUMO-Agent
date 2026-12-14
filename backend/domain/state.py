@@ -41,6 +41,9 @@ class Session:
     last_activity_at: float  # 最后一次活动的时间戳，用来判断超时
     closed_at: float | None = None  # session是否关闭了(有值：session关 没值：session没关)
     turns: list[Turn] = field(default_factory=list)  # 当前会话的多轮
+    title: str = '新会话'
+    context: dict = field(default_factory=dict)
+    legacy_resources: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -48,7 +51,8 @@ class Session:
             "started_at": self.started_at,
             "last_activity_at": self.last_activity_at,
             "closed_at": self.closed_at,
-            "turns": [turn.to_dict() for turn in self.turns]
+            "turns": [turn.to_dict() for turn in self.turns],
+            "title":self.title, "context":self.context, 'legacy_resources':self.legacy_resources
         }
 
     @classmethod
@@ -58,7 +62,8 @@ class Session:
             started_at=data['started_at'],
             last_activity_at=data['last_activity_at'],
             closed_at=data.get('closed_at'),
-            turns=[Turn.from_dict(turn_dict) for turn_dict in data.get('turns')]
+            turns=[Turn.from_dict(turn_dict) for turn_dict in data.get('turns',[])],
+            title=data.get('title','新会话'),context=data.get('context',{}),legacy_resources=data.get('legacy_resources',True)
         )
 
 
@@ -221,6 +226,37 @@ class DialogueState:
         session = Session(session_id=str(uuid.uuid4()), started_at=now, last_activity_at=now)
         self.sessions.append(session)
         self.current_session_id = session.session_id
+
+    def _snapshot_session(self):
+        current=self.current_session()
+        if current is not None:
+            current.context={
+                'active_task':self.active_task.to_dict() if self.active_task else None,
+                'paused_tasks':[task.to_dict() for task in self.paused_tasks],
+                'active_system_task':self.active_system_task.to_dict() if self.active_system_task else None,
+                'focused_object':self.focused_object.to_dict() if self.focused_object else None}
+
+    def new_session(self):
+        self._snapshot_session()
+        self.reset_running_state_for_new_session()
+        self.start_session()
+        return self.current_session()
+
+    def select_session(self,session_id):
+        target=next((s for s in self.sessions if s.session_id==session_id),None)
+        if target is None:
+            raise ValueError('会话不存在，或不属于当前用户。')
+        if self.current_session_id!=session_id:
+            self._snapshot_session()
+            self.reset_running_state_for_new_session()
+            snapshot=target.context
+            self.active_task=TaskContext.from_dict(snapshot['active_task']) if snapshot.get('active_task') else None
+            self.paused_tasks=[TaskContext.from_dict(value) for value in snapshot.get('paused_tasks',[])]
+            self.active_system_task=SystemContext.from_dict(snapshot['active_system_task']) if snapshot.get('active_system_task') else None
+            self.focused_object=FocusedObject.from_dict(snapshot['focused_object']) if snapshot.get('focused_object') else None
+            self.current_session_id=session_id
+        target.last_activity_at=time.time()
+        return target
 
     def close_session(self):
         if self.current_session() is not None:

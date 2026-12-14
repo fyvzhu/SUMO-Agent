@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from backend.api.dependencies import get_job_manager
 from backend.simulation import ArtifactUnavailableError, JobConflictError, NetworkJobManager
 from backend.simulation.resources import owner_key, public_metadata, safe_text
+from backend.skill_runtime.query_models import QueryRequest
 
 router = APIRouter(prefix="/api", tags=["networks"])
 
@@ -19,20 +20,32 @@ def validated_owner(sender_id: str = Query(min_length=1, max_length=512)) -> str
     return sender_id
 
 
-@router.get("/networks")
-async def list_networks(sender_id: str = Depends(validated_owner),
+@router.post('/networks/{network_id}/query')
+async def query_network(network_id: str, request: QueryRequest,
+                        sender_id: str = Depends(validated_owner),
                         manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        return {"networks": await manager.list_networks(sender_id)}
+        return await manager.query_network(sender_id, network_id, request.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/networks")
+async def list_networks(sender_id: str = Depends(validated_owner),
+                        session_id: str | None=Query(default=None,max_length=80),
+                        manager: NetworkJobManager = Depends(get_job_manager)):
+    try:
+        return {"networks": await manager.list_networks(sender_id,session_id=session_id)}
     except ValueError as exc:
         raise HTTPException(422, "Invalid sender_id") from exc
 
 
 @router.get("/networks/{network_id}")
 async def get_network(network_id: str, sender_id: str = Depends(validated_owner),
+                      session_id: str | None=Query(default=None,max_length=80),
                       manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        result = await manager.get_network(sender_id, network_id)
+        result = await manager.get_network(sender_id, network_id,session_id=session_id)
     except ValueError as exc:
         raise HTTPException(404, "Network not found") from exc
     if result is None:
@@ -42,18 +55,20 @@ async def get_network(network_id: str, sender_id: str = Depends(validated_owner)
 
 @router.get("/jobs")
 async def list_jobs(sender_id: str = Depends(validated_owner),
+                    session_id: str | None=Query(default=None,max_length=80),
                     manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        return {"jobs": await manager.list_jobs(sender_id)}
+        return {"jobs": await manager.list_jobs(sender_id,session_id=session_id)}
     except ValueError as exc:
         raise HTTPException(422, "Invalid sender_id") from exc
 
 
 @router.get("/jobs/{job_id}")
 async def get_job(job_id: str, sender_id: str = Depends(validated_owner),
+                  session_id: str | None=Query(default=None,max_length=80),
                   manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        result = await manager.get_job(sender_id, job_id)
+        result = await manager.get_job(sender_id, job_id,session_id=session_id)
     except ValueError as exc:
         raise HTTPException(404, "Job not found") from exc
     if result is None:
@@ -93,7 +108,7 @@ async def get_artifact(network_id: str, kind: str,
             headers = {"Content-Disposition": f'attachment; filename="{kind}.{"json" if kind == "metadata" else "txt"}"'}
             if kind == "metadata":
                 return JSONResponse(public_metadata(json.loads(content)), headers=headers)
-            if path.name == 'manifest.json':
+            if path.name == 'manifest.json' or path.name.startswith('manifest_'):
                 content = json.loads(content).get('conversion_log', '')
             return PlainTextResponse(safe_text(content, manager.workspace_root, limit=None), headers=headers)
         except (OSError, ValueError) as exc:

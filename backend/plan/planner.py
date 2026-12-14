@@ -10,9 +10,8 @@ from backend.task.flow.flows import FlowsList
 from backend.prompts.history_builder import HistoryBuilder
 from backend.plan.schema import build_decision_schema, decision_to_plan
 from langchain_core.exceptions import OutputParserException
-import logging
+from backend.infrastructure.logging import logger
 
-logger = logging.getLogger(__name__)
 
 
 class PlanSchemaError(ValueError):
@@ -126,21 +125,30 @@ class TurnPlanner:
             try:
                 response = await chain.ainvoke(inputs_prompt)
                 raw = response.get('raw')
+                if isinstance(response.get('parsing_error'),Exception):
+                    raise response['parsing_error']
                 if (response.get('parsing_error') is not None or response.get('parsed') is None
                         or raw is None or len(raw.tool_calls) != 1 or raw.invalid_tool_calls):
                     raise ValueError('Expected one schema-valid planning tool response')
                 decision = schema.model_validate(response['parsed'])
-                return decision_to_plan(decision)
+                plan = decision_to_plan(decision)
+                logger.info('Planner routes={} commands={}', decision.routes,
+                    [command.command for command in plan.task.commands] if plan.task else [])
+                return plan
             except (OutputParserException, ValueError, TypeError, KeyError) as exc:
                 # Re-ask once using the original request; never execute/repair unknown commands locally.
-                logger.warning('Planner schema validation failed: attempt=%s error_type=%s',
-                               attempt + 1, type(exc).__name__)
+                from pydantic import ValidationError
+                detail = ('; '.join('.'.join(map(str,item['loc']))+': '+item['msg']
+                    for item in exc.errors(include_input=False)[:6]) if isinstance(exc,ValidationError)
+                    else type(exc).__name__)
+                logger.warning('Planner schema validation failed: attempt={} error_type={} detail={}',
+                               attempt + 1, type(exc).__name__,detail)
                 if attempt:
                     raise PlanSchemaError('Model returned an invalid TurnPlan after one retry') from exc
                 prompt_template = ChatPromptTemplate.from_messages([
                     ('system', prompt_template_text),
                     ('human', '{{ user_message }}'),
-                    ('system', '上一次结构校验未通过。请只调用一次规划工具，遵守其字段类型和命令约束；不编造用户参数。'),
+                    ('system', '上一次结构校验未通过。请只调用一次规划工具，遵守其字段类型和命令约束；不编造用户参数。校验提示：'+detail),
                 ], template_format='jinja2')
                 chain = prompt_template | structured
 

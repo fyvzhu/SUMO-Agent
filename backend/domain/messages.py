@@ -53,6 +53,7 @@ class UserMessage:
     type: MessageType  # 消息类型（text or object）必填字段
     text: str | None = None  # 文本消息
     object: FocusedObject | None = None  # 对象类型的消息
+    session_id: str | None = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -60,7 +61,8 @@ class UserMessage:
             "message_id": self.message_id,
             "type": self.type.value,
             "text": self.text,
-            "object": self.object.to_dict() if self.object else None
+            "object": self.object.to_dict() if self.object else None,
+            **({'session_id':self.session_id} if self.session_id else {})
 
         }
 
@@ -72,6 +74,7 @@ class UserMessage:
             type=MessageType(data['type']),
             text=data.get('text'),
             object=FocusedObject.from_dict(data['object']) if data.get('object') else None
+            , session_id=data.get('session_id')
         )
 
 
@@ -79,19 +82,20 @@ class UserMessage:
 class BotMessage:
     text: str | None = None  # 主要回复消息的内容
     object: FocusedObject | None = None  # 扩展字段
+    upload: dict | None = None
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
-            "text": self.text,
-            "object": self.object.to_dict() if self.object else None
-
-        }
+        result = {"text": self.text, "object": self.object.to_dict() if self.object else None}
+        if self.upload is not None:
+            result['upload'] = dict(self.upload)
+        return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "BotMessage":
         return cls(
             text=data.get('text'),
-            object=FocusedObject.from_dict(data['object']) if data.get('object') else None
+            object=FocusedObject.from_dict(data['object']) if data.get('object') else None,
+            upload=data.get('upload'),
         )
 
 
@@ -108,3 +112,4 @@ class ChatHistoryMessage:
     role: Literal["user", "bot"]
     text: str | None = None
     object: FocusedObject | None = None
+    upload: dict | None = None

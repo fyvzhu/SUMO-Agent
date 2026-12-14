@@ -35,4 +35,6 @@ def default_policies():
     from backend.task.flow.network_policy import NetworkPolicy
     registry = FlowPolicies()
     registry.register('real_network', NetworkPolicy())
+    from backend.task.flow.operations_policy import OperationsPolicy
+    registry.register('network_operations', OperationsPolicy())
     return registry

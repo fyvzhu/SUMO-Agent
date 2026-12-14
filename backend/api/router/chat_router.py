@@ -1,12 +1,30 @@
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel,Field,field_validator
 from backend.api.schema import ChatResponse, ChatRequest, ChatBotMessage, ChatObject
 from backend.domain.messages import UserMessage, MessageType, FocusedObject, ProcessResult, ChatHistoryMessage
 from backend.api.dependencies import get_dialogue_service
 from backend.service.dialogue_service import DialogueService
 from backend.api.schema import ChatMessageResponse
+from backend.task.flow.uploads import upload_for_history
 
 router = APIRouter()
+
+class NewSessionRequest(BaseModel):
+    sender_id:str=Field(min_length=1,max_length=128)
+    @field_validator('sender_id')
+    @classmethod
+    def nonempty_owner(cls,value):
+        if not value.strip():raise ValueError('用户标识不能为空')
+        return value.strip()
+
+@router.get('/api/sessions')
+async def list_sessions(sender_id:str=Query(min_length=1,max_length=128),service:DialogueService=Depends(get_dialogue_service)):
+    return await service.list_sessions(sender_id)
+
+@router.post('/api/sessions')
+async def create_session(request:NewSessionRequest,service:DialogueService=Depends(get_dialogue_service)):
+    return await service.create_session(request.sender_id)
 
 
 # 1. 定义路由接口
@@ -34,9 +52,13 @@ async def chat_endpoint(
 
 @router.get("/api/chat/history", response_model=ChatMessageResponse)
 async def chat_history_endpoint(sender_id: str = Query(min_length=1, max_length=128),
+                                session_id: str | None=Query(default=None,min_length=1,max_length=80),
                                 service: DialogueService = Depends(get_dialogue_service)
                                 ) -> ChatMessageResponse:
-    chat_history = await service.load_chat_history(sender_id)
+    try:
+        chat_history = await service.load_chat_history(sender_id,session_id)
+    except ValueError as exc:
+        raise HTTPException(404,str(exc)) from exc
 
     return ChatMessageResponse(sender_id=sender_id, messages=chat_history)
 
@@ -56,6 +78,7 @@ def _build_user_message(chat_request: ChatRequest) -> UserMessage:
         message_id=chat_request.message_id if chat_request.message_id else str(uuid.uuid4()),
         type=MessageType.TEXT if chat_request.text else MessageType.OBJECT,
         text=chat_request.text,
+        session_id=chat_request.session_id,
         object=FocusedObject(
             id=chat_request.object.id,
             type=chat_request.object.type,
@@ -73,6 +96,7 @@ def _build_chat_response(process_result: ProcessResult) -> ChatResponse:
         messages=[
             ChatBotMessage(
                 text=bot_msg.text,
+                upload=upload_for_history(bot_msg.upload),
                 object=ChatObject(
                     type=bot_msg.object.type,
                     id=bot_msg.object.id,

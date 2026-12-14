@@ -7,10 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, field_validator, model_validator
 
 VEHICLE_CLASSES = {"passenger", "bus", "truck", "bicycle", "pedestrian"}
-MAX_AREA_KM2 = 400.0
 
 
 def validate_bbox(box: list[float]) -> list[float]:
@@ -24,20 +23,20 @@ def validate_bbox(box: list[float]) -> list[float]:
     )
     if not math.isfinite(area) or area <= 0:
         raise ValueError("bbox 必须具有有限且大于零的面积")
-    if area > MAX_AREA_KM2:
-        raise ValueError(f"bbox 面积约 {area:.1f} km²，不能超过 {MAX_AREA_KM2:g} km²")
     return box
 
 
 class RealNetworkParameters(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    area_mode: Literal["place_radius", "coordinate_radius", "bbox"] = "place_radius"
+    area_mode: Literal["place_radius", "place_area", "coordinate_radius", "bbox", "polygon", "od_extent", "taz_extent"] = "place_radius"
     location: str | None = Field(default=None, max_length=300)
-    radius_km: StrictFloat | None = Field(default=None, gt=0, le=10)
+    radius_km: StrictFloat | None = Field(default=None, gt=0)
     center_lon: StrictFloat | None = Field(default=None, ge=-180, le=180)
     center_lat: StrictFloat | None = Field(default=None, gt=-90, lt=90)
     bbox: list[StrictFloat] | None = None
+    upload_id: str | None = Field(default=None, min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    zone_ids: list[str] | None = Field(default=None, max_length=500)
     vehicle_classes: list[str] = Field(default_factory=lambda: ["passenger"])
     tls_type: Literal["static", "actuated"] = "static"
     include_pedestrians: StrictBool = False
@@ -82,8 +81,10 @@ class RealNetworkParameters(BaseModel):
 
     @model_validator(mode="after")
     def reject_conflicts(self) -> RealNetworkParameters:
-        if self.area_mode == "bbox":
+        if self.area_mode in {"bbox", "polygon", "od_extent", "taz_extent"}:
             conflicts = [n for n in ("location", "radius_km", "center_lon", "center_lat") if getattr(self, n) is not None]
+        elif self.area_mode == "place_area":
+            conflicts = [n for n in ("radius_km", "center_lon", "center_lat") if getattr(self, n) is not None]
         elif self.area_mode == "place_radius":
             conflicts = [n for n in ("bbox", "center_lon", "center_lat") if getattr(self, n) is not None]
         else:
@@ -95,8 +96,9 @@ class RealNetworkParameters(BaseModel):
         return self
 
     def required_missing(self) -> list[str]:
-        names = {"place_radius": ("location", "radius_km"), "coordinate_radius": (
-            "center_lon", "center_lat", "radius_km"), "bbox": ("bbox",)}[self.area_mode]
+        names = {"place_radius": ("location", "radius_km"), "place_area": ("location",), "coordinate_radius": (
+            "center_lon", "center_lat", "radius_km"), "bbox": ("bbox",),
+            "polygon": ("bbox",), "od_extent": ("bbox",), "taz_extent": ("bbox",)}[self.area_mode]
         return [name for name in names if getattr(self, name) is None]
 
     def validate_complete(self) -> None:
@@ -106,8 +108,12 @@ class RealNetworkParameters(BaseModel):
 
     def resolved_bbox(self, lon: float | None = None, lat: float | None = None) -> list[float]:
         self.validate_complete()
-        if self.area_mode == "bbox":
+        if self.area_mode in {"bbox", "polygon", "od_extent", "taz_extent"}:
             return validate_bbox(list(self.bbox))
+        if self.area_mode == "place_area":
+            if self.bbox is not None:
+                return validate_bbox(list(self.bbox))
+            raise ValueError("place_area 必须先解析 Nominatim 区域边界")
         lon = self.center_lon if lon is None else lon
         lat = self.center_lat if lat is None else lat
         if lon is None or lat is None or not math.isfinite(lon) or not math.isfinite(lat):
@@ -115,19 +121,48 @@ class RealNetworkParameters(BaseModel):
         delta_lat = math.degrees(self.radius_km / 6371.0088)
         delta_lon = delta_lat / math.cos(math.radians(lat))
         validate_bbox([lon - delta_lon, lat - delta_lat, lon + delta_lon, lat + delta_lat])
-        area = 4 * math.pi * 6371.0088**2 * math.sin(self.radius_km / 6371.0088 / 2) ** 2
-        if area > MAX_AREA_KM2:
-            raise ValueError(f"半径区域面积约 {area:.1f} km²，不能超过 {MAX_AREA_KM2:g} km²")
         return [lon - delta_lon, lat - delta_lat, lon + delta_lon, lat + delta_lat]
 
     def summary(self) -> str:
-        if self.area_mode == "bbox":
+        if self.area_mode in {"bbox", "polygon", "od_extent", "taz_extent"}:
             area = f"边界 {self.bbox}" if self.bbox else "边界待补充"
+            if self.area_mode != "bbox":
+                area = f"{self.area_mode} 外包矩形 {self.bbox}（不表示精确裁剪）"
+        elif self.area_mode == "place_area":
+            area = f"地点区域 {self.location or '待补充'}（Nominatim 区域边界 {self.bbox or '待解析'}）"
         elif self.area_mode == "place_radius":
             area = f"地点 {self.location or '待补充'}，半径 {self.radius_km if self.radius_km is not None else '待补充'} km"
         else:
             area = f"中心 ({self.center_lon}, {self.center_lat})，半径 {self.radius_km} km"
         return f"真实路网：{area}；车辆 {', '.join(self.vehicle_classes)}；信号灯 {self.tls_type}；人行道{'启用' if self.include_pedestrians else '关闭'}"
+
+
+class SimplifiedNetworkParameters(BaseModel):
+    """Business grid inputs; absent fields remain collectable drafts."""
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    nx: StrictInt | None = Field(default=None, ge=2, le=100)
+    ny: StrictInt | None = Field(default=None, ge=2, le=100)
+    road_length_m: StrictFloat | None = Field(default=None, gt=0, le=10000)
+    lanes: StrictInt | None = Field(default=None, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def resource_bounds(self):
+        if self.nx is not None and self.ny is not None and self.nx * self.ny > 2500:
+            raise ValueError("网格节点数不能超过 2500")
+        if self.road_length_m is not None and any(value is not None and
+                (value - 1) * self.road_length_m > 100000 for value in (self.nx, self.ny)):
+            raise ValueError("网格单轴范围不能超过 100 km")
+        return self
+
+    def required_missing(self) -> list[str]:
+        return [name for name in ("nx", "ny", "road_length_m", "lanes") if getattr(self, name) is None]
+
+    def validate_complete(self) -> None:
+        if missing := self.required_missing():
+            raise ValueError("生成简化路网还缺少参数：" + ", ".join(missing))
+
+    def summary(self) -> str:
+        return f"简化双向网格：{self.nx} × {self.ny} 个路口，相邻路口距离 {self.road_length_m} m，每方向 {self.lanes} 车道"
 
 
 @dataclass(frozen=True)

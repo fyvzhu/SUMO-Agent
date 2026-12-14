@@ -6,8 +6,7 @@ import json
 import math
 import re
 import tempfile
-import logging
-from uuid import uuid4
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -16,34 +15,47 @@ from typing import Any
 
 import httpx
 
-from backend.skill_runtime.models import RealNetworkParameters, SkillResult
-from backend.infrastructure.artifacts import STAMP_FORMAT, now_shanghai, write_manifest
+from backend.skill_runtime.models import RealNetworkParameters, SkillResult, validate_bbox
+from backend.skill_runtime.output import OutputRun
 
 from .environment import find_netconvert
 from .process_runner import run_process
+from .validation import inspect_network, validate_network
+from .errors import NetworkStageError
+from backend.infrastructure.logging import logger
 
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 OVERPASS_ENDPOINTS = (
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 )
-MAX_OSM_BYTES = 32 * 1024 * 1024
-MAX_NET_BYTES = 128 * 1024 * 1024
+OSM_MAP_ENDPOINT = 'https://api.openstreetmap.org/api/0.6/map'
+# No application download-size/area cap. Explicit HTTP/time/cancellation budgets
+# still apply; public servers may enforce their own resource quotas.
+MAX_OSM_BYTES = 0
 ATTRIBUTION = "© OpenStreetMap contributors"
 LICENSE_URL = "https://www.openstreetmap.org/copyright"
-logger = logging.getLogger(__name__)
 
 
 async def _request(client: httpx.AsyncClient, method: str, url: str, limit: int, **kwargs: Any) -> bytes:
     async with client.stream(method, url, **kwargs) as response:
-        response.raise_for_status()
+        if response.is_error:
+            snippet = bytearray()
+            async for chunk in response.aiter_bytes():
+                snippet.extend(chunk[:2048 - len(snippet)])
+                if len(snippet) >= 2048:
+                    break
+            logger.warning('OSM HTTP failure endpoint={} status={} content_type={} body={}',
+                url, response.status_code, response.headers.get('content-type'),
+                bytes(snippet).decode('utf-8', errors='replace').replace('\n', ' ')[:1000])
+            response.raise_for_status()
         length = response.headers.get("content-length", "")
-        if length.isdigit() and int(length) > limit:
+        if limit and length.isdigit() and int(length) > limit:
             raise RuntimeError(f"远端响应超过大小限制 {limit // 1024} KiB")
         data = bytearray()
         async for chunk in response.aiter_bytes():
             data.extend(chunk)
-            if len(data) > limit:
+            if limit and len(data) > limit:
                 raise RuntimeError(f"远端响应超过大小限制 {limit // 1024} KiB")
         return bytes(data)
 
@@ -77,6 +89,36 @@ async def _geocode(client: httpx.AsyncClient, location: str) -> tuple[float, flo
     return lon, lat, {"display_name": item.get("display_name"), "osm_type": item.get("osm_type"), "osm_id": item.get("osm_id")}
 
 
+async def _geocode_area(client: httpx.AsyncClient, location: str) -> tuple[list[float], dict]:
+    raw = await _request(client, "GET", NOMINATIM, 256 * 1024, params={
+        "q": location, "format": "jsonv2", "limit": 5, "dedupe": 1,
+    })
+    try:
+        records = json.loads(raw)
+        if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+            raise ValueError('响应不是有效地点列表')
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError('Nominatim 返回无效地点列表') from exc
+    if not records:
+        raise ValueError(f'未找到地点“{location}”，请补充城市/行政区')
+    if len(records) != 1:
+        choices = '；'.join(str(item.get('display_name', '未知地点')) for item in records[:5])
+        raise ValueError(f'地点“{location}”存在多个候选：{choices}。请补充详细地点')
+    item = records[0]
+    try:
+        south, north, west, east = [float(value) for value in item['boundingbox']]
+        box = validate_bbox([west, south, east, north])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f'Nominatim 区域边界无效：{exc}') from exc
+    logger.info('Resolved place={} bbox={} osm_type={} osm_id={}',
+                location, box, item.get('osm_type'), item.get('osm_id'))
+    return box, {'display_name': item.get('display_name'), 'osm_type': item.get('osm_type'),
+                 'osm_id': item.get('osm_id'), 'extent_source': 'nominatim_boundingbox'}
+
+
+resolve_place_area = _geocode_area
+
+
 def _xml_root(data: bytes, kind: str) -> ET.Element:
     try:
         text = data.decode("utf-8-sig")
@@ -91,9 +133,20 @@ def _xml_root(data: bytes, kind: str) -> ET.Element:
 
 
 def _validate_osm(data: bytes) -> None:
+    # Overpass sometimes returns HTTP 200 XHTML for a database/runtime error.
+    # Detect it before the XML security guard; never enable DTD processing.
+    snippet = data[:8192].decode('utf-8', errors='replace')
+    if re.search(r'<(?:\w+:)?html\b|<!DOCTYPE\s+html', snippet, re.IGNORECASE):
+        detail = re.sub(r'<[^>]*>', ' ', snippet)
+        detail = ' '.join(detail.split())
+        marker = detail.lower().find('error')
+        detail = detail[max(0, marker):][:700]
+        raise ValueError(f'下载服务返回 HTML 错误页面：{detail}')
     root = _xml_root(data, "OSM")
-    if root.tag != "osm" or root.find("remark") is not None:
-        raise ValueError("Overpass 没有返回有效 OSM，可能超时或服务限流")
+    if root.tag != "osm":
+        raise ValueError('下载服务没有返回有效 OSM 数据')
+    if root.find('remark') is not None:
+        raise ValueError('Overpass 查询未完成：' + ''.join(root.find('remark').itertext())[:700])
     if root.find("node") is None or root.find("way") is None:
         raise ValueError("所选区域没有可用道路 node/way，请调整区域")
     if not any(way.find("nd") is not None and any(
@@ -101,172 +154,157 @@ def _validate_osm(data: bytes) -> None:
         raise ValueError("所选区域缺少 highway 道路数据")
 
 
+def _map_eligible(box):
+    # This selects a provider, not a restriction on accepted user extents.
+    # Standard OSM map calls accept at most 0.25 square degrees. Be conservative
+    # to avoid dense-city node limits; larger extents go straight to Overpass.
+    west, south, east, north = box
+    return (east - west) * (north - south) <= 0.01
+
+
 async def _download_osm(client: httpx.AsyncClient, box: list[float]) -> tuple[bytes, str]:
     west, south, east, north = box
-    query = f'[out:xml][timeout:35][maxsize:33554432];way["highway"]({south:.8f},{west:.8f},{north:.8f},{east:.8f});(._;>;);out body;'
+    read_timeout = client.timeout.read
+    query_timeout = 180 if read_timeout is None else max(1, min(180, int(read_timeout) - 5))
+    query = f'[out:xml][timeout:{query_timeout}];way["highway"]({south:.8f},{west:.8f},{north:.8f},{east:.8f});(._;>;);out body;'
     failures = []
-    for endpoint in OVERPASS_ENDPOINTS:
-        for attempt in range(3):
+    providers = ([OSM_MAP_ENDPOINT] if _map_eligible(box) else []) + list(OVERPASS_ENDPOINTS)
+    disabled = set()
+    started = time.monotonic()
+    # Try the alternatives before repeatedly waiting on an unavailable server.
+    # Back off between rounds, not between independent providers.
+    for attempt in range(3):
+        retry_after = 0.0
+        for endpoint in providers:
+            if endpoint in disabled:
+                continue
             try:
-                data = await _request(client, "POST", endpoint, MAX_OSM_BYTES, data={"data": query})
+                logger.info('OSM download attempt={} endpoint={} bbox={}', attempt + 1, endpoint, box)
+                if endpoint == OSM_MAP_ENDPOINT:
+                    data = await _request(client, 'GET', endpoint, MAX_OSM_BYTES,
+                        params={'bbox': ','.join(map(str, box))})
+                else:
+                    data = await _request(client, "POST", endpoint, MAX_OSM_BYTES, data={"data": query})
                 _validate_osm(data)
+                logger.info('OSM downloaded endpoint={} bytes={} elapsed={:.2f}s',
+                            endpoint, len(data), time.monotonic() - started)
                 return data, endpoint
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:
-                failures.append(f"{endpoint}: {exc}")
-                logger.warning('Overpass attempt failed: endpoint=%s attempt=%s error_type=%s',
-                               endpoint, attempt + 1, type(exc).__name__)
-                if attempt < 2:
-                    # Capacity errors need time to clear. Keep requests bounded;
-                    # SkillRuntime also enforces the overall execution deadline.
-                    await asyncio.sleep(2 ** (attempt + 1))
-    raise RuntimeError("下载 OSM 失败（固定备用服务均已尝试）：" + "；".join(failures))
+                detail = f'{type(exc).__name__}: {exc}'
+                failures.append(f'{endpoint}: {detail}')
+                logger.warning('OSM attempt failed endpoint={} attempt={} reason={}', endpoint, attempt + 1, detail)
+                if isinstance(exc, httpx.HTTPStatusError):
+                    code = exc.response.status_code
+                    if code in {400, 401, 403, 404, 405, 410}:
+                        disabled.add(endpoint)
+                    if code == 429:
+                        try:
+                            retry_after = max(retry_after, float(exc.response.headers.get('retry-after', '2')))
+                        except ValueError:
+                            retry_after = max(retry_after, 2)
+                if 'open64' in str(exc) and 'Unix_Socket' in str(exc):
+                    disabled.add(endpoint)  # An absent database cannot recover in two seconds.
+        if len(disabled) == len(providers):
+            break
+        if attempt < 2:
+            await asyncio.sleep(max(2 ** (attempt + 1), retry_after))
+    raise NetworkStageError('download', '下载 OSM 失败（可用下载服务均已尝试）：' + '；'.join(failures))
 
 
 def _network_statistics(path: Path, vehicle_classes: list[str]) -> dict[str, int]:
-    if not path.is_file() or path.stat().st_size == 0:
-        raise RuntimeError("netconvert 没有生成网络文件")
-    if path.stat().st_size > MAX_NET_BYTES:
-        raise RuntimeError("生成的 NET XML 超过 128 MiB 限制")
-    root = _xml_root(path.read_bytes(), "NET")
-    if root.tag != "net":
-        raise RuntimeError("netconvert 生成的 XML 根节点不是 net")
-    junctions = {node.get("id") for node in root.findall("junction")
-                 if node.get("type") != "internal" and not node.get("id", "").startswith(":")}
-
-    def usable(lane: ET.Element) -> bool:
-        allowed = set(lane.get("allow", "").split())
-        disallowed = set(lane.get("disallow", "").split())
-        permits = any((not allowed or "all" in allowed or kind in allowed)
-                      and "all" not in disallowed and kind not in disallowed for kind in vehicle_classes)
-        try:
-            speed, length = float(lane.get("speed", "0")), float(lane.get("length", "0"))
-            return permits and math.isfinite(speed) and math.isfinite(length) and speed > 0 and length > 0
-        except ValueError:
-            return False
-
-    edges = [edge for edge in root.findall("edge") if edge.get("function") != "internal"
-             and not edge.get("id", "").startswith(":") and any(usable(lane) for lane in edge.findall("lane"))]
-    if not junctions or not edges or not any(
-        edge.get("from") in junctions and edge.get("to") in junctions for edge in edges
-    ):
-        raise RuntimeError("生成路网缺少所选交通类别可行驶的非 internal edge 或有效 junction")
-    return {"nodes": len(junctions), "edges": len(edges),
-            "tls_count": len({logic.get("id") for logic in root.findall("tlLogic")})}
-
-
-async def _generate_real_network(
-    parameters: RealNetworkParameters, output_dir: Path, netconvert_binary: str,
-    sumo_home: str, http_timeout_seconds: int, user_agent: str, skill_version: str,
-    progress: Callable[[str], Awaitable[None]] | None = None,
-    reservation_token: str = '',
-) -> SkillResult:
-    parameters.validate_complete()
-    binary = find_netconvert(netconvert_binary, sumo_home)
-    destination = output_dir.resolve()
-    destination.mkdir(parents=True, exist_ok=True)
-    if any(destination.iterdir()):
-        raise ValueError(f"输出目录必须为空，禁止覆盖已有产物：{destination}")
-    marker = destination / ".skill-reserved"
-    try:
-        with marker.open("x", encoding="utf-8") as stream:
-            stream.write(reservation_token)
-    except FileExistsError as exc:
-        raise ValueError("输出目录已被其他技能执行占用，请分配新目录") from exc
-    if any(path != marker for path in destination.iterdir()):
-        raise ValueError("输出目录在执行前已被其他任务占用，请分配新目录")
-    name = 'real_network'
-    stamp = (destination.name[7:] if re.fullmatch(r'output_\d{8}_\d{6}_\d{6}', destination.name)
-             else now_shanghai().strftime(STAMP_FORMAT))
-    osm_path = destination / f"{name}_{stamp}.osm.xml"
-    net_path = destination / f"{name}_{stamp}.net.xml"
-    metadata_path = destination / 'manifest.json'
-    current = {'status': 'RUNNING', 'parameters': parameters.model_dump(mode='json'),
-               'created_at': datetime.now(timezone.utc).isoformat(), 'run_stamp': stamp}
-    write_manifest(destination, current)
-
-    async def notify(message: str) -> None:
-        current['progress'] = message
-        write_manifest(destination, current)
-        if progress is not None:
-            await progress(message)
-
-    version_output = await run_process([str(binary), "--version"])
-    sumo_version = version_output.strip().splitlines()[0] if version_output.strip() else "unknown"
-    geocoding = None
-    headers = {"User-Agent": user_agent, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}
-    async with httpx.AsyncClient(timeout=http_timeout_seconds, headers=headers, follow_redirects=False) as client:
-        if parameters.area_mode == "place_radius":
-            await notify("正在解析地点并检查歧义")
-            lon, lat, geocoding = await _geocode(client, parameters.location)
-            box = parameters.resolved_bbox(lon, lat)
-        else:
-            box = parameters.resolved_bbox()
-        await notify("正在从 OpenStreetMap 下载道路数据")
-        osm_data, endpoint = await _download_osm(client, box)
-    with osm_path.open("xb") as stream:
-        stream.write(osm_data)
-    classes = list(parameters.vehicle_classes)
-    if parameters.include_pedestrians and "pedestrian" not in classes:
-        classes.append("pedestrian")
-    command = [str(binary), "--osm-files", str(osm_path), "--output-file", str(net_path),
-               "--keep-edges.by-vclass", ",".join(classes), "--tls.default-type", parameters.tls_type,
-               "--no-turnarounds"]
-    if parameters.include_pedestrians:
-        command.append("--sidewalks.guess")
-    await notify("正在调用 netconvert 转换真实路网")
-    # 为本次执行独占保留文件名，netconvert 只能写入本次创建的占位文件。
-    with net_path.open("xb"):
-        pass
-    # Keep the public output flat: conversion diagnostics live in the manifest.
-    with tempfile.TemporaryDirectory(prefix='sumo-netconvert-') as temporary:
-        conversion_log = await run_process(command, Path(temporary) / 'netconvert.log')
-    current['conversion_log'] = conversion_log
-    await notify("正在校验可行驶路网并保存元数据")
-    statistics = _network_statistics(net_path, parameters.vehicle_classes)
-    # SUMO embeds CLI absolute paths in header comments. Publish only semantic NET XML.
-    tree = ET.parse(net_path)
-    tree.write(net_path, encoding='utf-8', xml_declaration=True)
-    metadata = {
-        "skill": "real-network-generation-skill", "skill_version": skill_version, "validated": True,
-        "status": "SUCCESS", "run_stamp": stamp, "timezone": "Asia/Shanghai",
-        "conversion_log": conversion_log,
-        "artifacts": {"osm": osm_path.name, "network": net_path.name},
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "parameters": parameters.model_dump(mode="json"), "bbox": box, **statistics,
-        "sumo_version": sumo_version, "netconvert_binary": str(binary),
-        "netconvert_command": command, "overpass_endpoint": endpoint, "geocoding": geocoding,
-        "osm_attribution": ATTRIBUTION, "osm_license": "ODbL 1.0", "osm_copyright_url": LICENSE_URL,
-    }
-    write_manifest(destination, metadata)
-    marker.unlink()
-    return SkillResult(artifacts={"osm": osm_path, "network": net_path, "metadata": metadata_path,
-                                  "log": metadata_path}, metadata=metadata)
+    return inspect_network(path, vehicle_classes)[0]
 
 
 async def generate_real_network(
     parameters: RealNetworkParameters, output_dir: Path, netconvert_binary: str,
     sumo_home: str, http_timeout_seconds: int, user_agent: str, skill_version: str,
     progress: Callable[[str], Awaitable[None]] | None = None,
+    manifest_name: str = 'manifest.json', allow_existing_output: bool = False,
 ) -> SkillResult:
-    token = uuid4().hex
+    parameters.validate_complete()
+    binary = find_netconvert(netconvert_binary, sumo_home)
+    run = OutputRun(output_dir, manifest_name, allow_existing_output)
+    run.content['parameters'] = parameters.model_dump(mode='json')
+    run.save()
+    stage = 'preparing'
     try:
-        return await _generate_real_network(parameters, output_dir, netconvert_binary, sumo_home,
-            http_timeout_seconds, user_agent, skill_version, progress, reservation_token=token)
+        async def notify(message):
+            run.content['progress'] = message
+            run.save()
+            if progress is not None:
+                await progress(message)
+
+        version_output = await run_process([str(binary), '--version'])
+        sumo_version = version_output.strip().splitlines()[0] if version_output.strip() else 'unknown'
+        geocoding = None
+        headers = {'User-Agent': user_agent, 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'}
+        async with httpx.AsyncClient(timeout=http_timeout_seconds, headers=headers, follow_redirects=False) as client:
+            if parameters.area_mode == 'place_radius':
+                await notify('正在解析地点并检查歧义')
+                lon, lat, geocoding = await _geocode(client, parameters.location)
+                box = parameters.resolved_bbox(lon, lat)
+            elif parameters.area_mode == 'place_area':
+                await notify('正在解析地点区域边界并检查歧义')
+                if parameters.bbox is not None:
+                    box = parameters.resolved_bbox()
+                    geocoding = {'extent_source': 'confirmed_nominatim_boundingbox', 'location': parameters.location}
+                else:
+                    box, geocoding = await resolve_place_area(client, parameters.location)
+            else:
+                box = parameters.resolved_bbox()
+            await notify('正在从 OpenStreetMap 下载道路数据')
+            stage = 'download'
+            osm_data, endpoint = await _download_osm(client, box)
+        osm_path = run.reserve('.osm.xml', 'real_network')
+        osm_path.write_bytes(osm_data)
+        net_path = run.reserve('.net.xml', 'real_network')
+        classes = list(parameters.vehicle_classes)
+        if parameters.include_pedestrians and 'pedestrian' not in classes:
+            classes.append('pedestrian')
+        command = [str(binary), '--osm-files', str(osm_path), '--output-file', str(net_path),
+                   '--keep-edges.by-vclass', ','.join(classes), '--tls.default-type', parameters.tls_type,
+                   '--no-turnarounds', '--output.street-names', 'true', '--output.original-names', 'true']
+        if parameters.include_pedestrians:
+            command.append('--sidewalks.guess')
+        await notify('正在调用 netconvert 转换真实路网')
+        stage = 'conversion'
+        with tempfile.TemporaryDirectory(prefix='sumo-netconvert-') as temporary:
+            log_path = Path(temporary) / 'netconvert.log'
+            try:
+                run.content['conversion_log'] = await run_process(command, log_path)
+            finally:
+                if log_path.is_file():
+                    run.content['conversion_log'] = log_path.read_text(encoding='utf-8')
+                    run.save()
+        from .network_names import preserve_osm_names
+        await asyncio.to_thread(preserve_osm_names, net_path, osm_path)
+        await notify('正在检查结构、SUMO 加载、连通性和严格路径探测')
+        stage = 'validation'
+        from .network_processing import condition_network
+        processing = await condition_network(net_path, parameters.vehicle_classes, sumo_home,
+            netconvert_binary=netconvert_binary, progress=progress)
+        report = processing['validation']
+        # SUMO embeds local command paths in comments; remove comments before publication.
+        ET.parse(net_path).write(net_path, encoding='utf-8', xml_declaration=True)
+        metadata = {
+            **run.content, 'skill': 'real-network-generation-skill', 'skill_version': skill_version,
+            'validated': True, 'validation': report, 'processing': processing, 'quality_status': report['status'], 'validation_status': report['status'],
+            'status': 'SUCCESS', 'timezone': 'Asia/Shanghai',
+            'artifacts': {'osm': osm_path.name, 'network': net_path.name},
+            'finished_at': datetime.now(timezone.utc).isoformat(),
+            'bbox': box, **report['statistics'], 'sumo_version': sumo_version,
+            'netconvert_binary': str(binary), 'netconvert_command': command,
+            'download_endpoint': endpoint,
+            'download_source': 'osm_map' if endpoint == OSM_MAP_ENDPOINT else 'overpass',
+            'overpass_endpoint': endpoint if endpoint in OVERPASS_ENDPOINTS else None, 'geocoding': geocoding,
+            'extent_semantics': 'bounding_rectangle',
+            'osm_attribution': ATTRIBUTION, 'osm_license': 'ODbL 1.0', 'osm_copyright_url': LICENSE_URL,
+        }
+        run.finish(metadata)
+        return SkillResult({'osm': osm_path, 'network': net_path, 'metadata': run.manifest_path,
+                            'log': run.manifest_path}, metadata)
     except (Exception, asyncio.CancelledError) as exc:
-        # Only finalize a directory exclusively reserved by this invocation.
-        # Never alter an occupied directory rejected before our reservation.
-        try:
-            directory = Path(output_dir).resolve()
-            marker = directory / '.skill-reserved'
-            if marker.is_file() and not marker.is_symlink() and marker.read_text(encoding='utf-8') == token:
-                path = directory / 'manifest.json'
-                if path.is_symlink():
-                    raise ValueError('Manifest must not be a symbolic link')
-                manifest = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
-                manifest.update(status='CANCELED' if isinstance(exc, asyncio.CancelledError) else 'FAILED',
-                                error=f'{type(exc).__name__}: {exc}',
-                                finished_at=datetime.now(timezone.utc).isoformat())
-                write_manifest(directory, manifest)
-        except (OSError, ValueError, TypeError):
-            logger.exception('Unable to finalize the failed skill manifest')
+        run.fail(exc)
+        if isinstance(exc, Exception) and not isinstance(exc, NetworkStageError):
+            raise NetworkStageError(stage, str(exc)) from exc
         raise

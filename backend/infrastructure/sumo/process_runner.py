@@ -5,7 +5,9 @@ import asyncio
 import contextlib
 import sys
 import threading
+import time
 from pathlib import Path
+from backend.infrastructure.logging import logger
 
 
 async def _terminate(process: asyncio.subprocess.Process) -> None:
@@ -25,6 +27,8 @@ async def _run_native(command: list[str], log_file: Path | None = None) -> str:
     """不接受 shell 字符串或额外 CLI 拼接。调用方 timeout 会传播取消。"""
     log = log_file.open("xb") if log_file is not None else None
     process = None
+    started = time.monotonic()
+    logger.info('SUMO process started binary={}', Path(command[0]).name)
     try:
         # shield 启动阶段，避免取消恰好发生在子进程创建后、句柄返回前。
         spawn = asyncio.create_task(asyncio.create_subprocess_exec(
@@ -47,6 +51,8 @@ async def _run_native(command: list[str], log_file: Path | None = None) -> str:
             output = stdout.decode("utf-8", errors="replace")
         if process.returncode:
             raise RuntimeError(f"{Path(command[0]).name} 退出码 {process.returncode}：{output[-4000:]}")
+        logger.info('SUMO process completed binary={} elapsed={:.2f}s', Path(command[0]).name,
+                    time.monotonic() - started)
         return output
     except BaseException:
         if process is not None:

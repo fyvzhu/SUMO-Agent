@@ -19,6 +19,7 @@ class ChatRequest(BaseModel):
     message_id: str | None = Field(default=None, min_length=1, max_length=128)
     text: str | None = Field(default=None, max_length=8000)
     object: ChatObject | None = None
+    session_id: str | None = Field(default=None,min_length=1,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
 
     @field_validator('sender_id', 'text', mode='before')
     @classmethod
@@ -35,6 +36,7 @@ class ChatRequest(BaseModel):
 class ChatBotMessage(BaseModel):
     text: str | None = None
     object: ChatObject | None = None
+    upload: dict | None = None
 
 
 class ChatResponse(BaseModel):

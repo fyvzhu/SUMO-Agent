@@ -2,11 +2,10 @@ import time
 from typing import Dict, Any
 import copy
 import inspect
-import logging
+from backend.infrastructure.logging import logger
 from langchain_core.exceptions import OutputParserException
 from backend.engine.model_errors import model_failure_reason
 
-logger = logging.getLogger(__name__)
 from backend.domain.state import DialogueState, Session
 from backend.domain.messages import UserMessage, ProcessResult, BotMessage, MessageType, FocusedObject
 from backend.plan.planner import TurnPlanner, PlanSchemaError
@@ -42,7 +41,11 @@ class DialogueEngine:
                               user_message: UserMessage) -> ProcessResult:
         if user_message.sender_id != state.sender_id:
             raise ValueError('Message sender does not own this dialogue')
+        if user_message.session_id:
+            state.select_session(user_message.session_id)
         for session in state.sessions:
+            if user_message.session_id and session.session_id!=user_message.session_id:
+                continue
             for turn in session.turns:
                 if turn.user_message.message_id == user_message.message_id:
                     return ProcessResult(sender_id=state.sender_id, message_id=user_message.message_id,
@@ -68,6 +71,9 @@ class DialogueEngine:
             msgs = await self._handle_obj_msg(user_message, state, self.task_handler.flows)
 
         # 4. 更新turn中的BotMessage
+        if msgs:
+            from backend.task.flow.uploads import upload_control
+            msgs[-1].upload = upload_control(state)
         state.pending_turn.bot_messages.extend(msgs)
 
         # 5. 提交
@@ -129,6 +135,10 @@ class DialogueEngine:
         task = state.active_task
         flow = flows.get_flow_by_id(task.flow_id) if task else None
         if self.task_handler.processor.policies.handles_turn(flow, state):
+            menu_update = task.slots.pop('_menu_update', None)
+            if menu_update:
+                from backend.task.command.models import SetSlotsCommand
+                return await self.task_handler.handle(state, commands=[SetSlotsCommand(command='set_slots', slots=menu_update)])
             return await self.task_handler.handle(state, commands=[])
         # LLM is the primary planner; never replace failed planning with intent rules.
         try:
@@ -141,7 +151,7 @@ class DialogueEngine:
                 reason = ClarifyReason.INVALID_PLAN
             if reason is None:
                 raise  # Programming errors must not masquerade as bad model output.
-            logger.warning('Turn planning failed: sender=%s message=%s category=%s error_type=%s',
+            logger.warning('Turn planning failed: sender={} message={} category={} error_type={}',
                            state.sender_id, state.pending_turn.user_message.message_id,
                            reason.value, type(exc).__name__)
             return await self.clarify_responder.respond(state, reason)
@@ -151,6 +161,8 @@ class DialogueEngine:
 
         # 2.1 如果校验不通过，需要意图澄清器澄清意图
         if not validated.valid:
+            logger.warning('Planning rejected reason={} active_flow={}',validated.reason,
+                state.active_task.flow_id if state.active_task else '-')
             return await self.clarify_responder.respond(state, validated.reason)
 
         # 2.2 如果校验通过，执行对应某一条轨道进行对应的处理
@@ -159,7 +171,9 @@ class DialogueEngine:
             snapshot = copy.deepcopy((state.active_task, state.paused_tasks, state.active_system_task))
             try:
                 return await self.task_handler.handle(state, commands=turn_plan.task.commands)
-            except ValueError:
+            except ValueError as exc:
+                logger.warning('Flow parameters rejected flow={} detail={}',
+                               state.active_task.flow_id if state.active_task else '-',str(exc)[:500])
                 state.active_task, state.paused_tasks, state.active_system_task = snapshot
                 return await self.clarify_responder.respond(state, ClarifyReason.INVALID_PARAMETERS)
         else:
@@ -169,7 +183,7 @@ class DialogueEngine:
                 reason = model_failure_reason(exc)
                 if reason is None:
                     raise
-                logger.warning('Chat response failed: category=%s error_type=%s', reason.value, type(exc).__name__)
+                logger.warning('Chat response failed: category={} error_type={}', reason.value, type(exc).__name__)
                 return await self.clarify_responder.respond(state, reason)
 
     async def _handle_obj_msg(self, user_message: UserMessage,
@@ -177,6 +191,9 @@ class DialogueEngine:
                               flows: FlowsList) -> list[BotMessage]:
 
         obj = user_message.object
+        if obj is not None and obj.type == 'upload':
+            from backend.task.flow.uploads import handle_uploaded_object
+            return await handle_uploaded_object(self, state, user_message)
         if obj is None or obj.type not in {'network', 'job'}:
             return [BotMessage(text='只支持 network 或 job 对象。')]
         if self.job_manager is None:
@@ -185,17 +202,38 @@ class DialogueEngine:
             if obj.type == 'job':
                 record = self.job_manager.get_job(owner_id=state.sender_id, job_id=obj.id)
             else:
-                record = self.job_manager.get_network(owner_id=state.sender_id, network_id=obj.id)
+                from backend.task.action.sumo.session_scope import session_scope
+                record = self.job_manager.get_network(owner_id=state.sender_id, network_id=obj.id,**session_scope(self.job_manager,state))
             if inspect.isawaitable(record):
                 record = await record
         except (KeyError, ValueError, PermissionError):
             return [BotMessage(text='找不到此对象，或你无权访问。')]
         if not isinstance(record, dict) or str(record.get('id', '')) != obj.id:
             return [BotMessage(text='找不到此对象，或你无权访问。')]
-        allowed = {'job_id', 'network_id', 'status', 'progress', 'parameters', 'metadata', 'error'}
+        allowed = {'job_id', 'network_id', 'status'}
         verified = FocusedObject(id=obj.id, type=obj.type,
-                                title='真实路网任务' if obj.type == 'job' else '真实路网',
+                                title='路网任务' if obj.type == 'job' else (record.get('filename') or record.get('name') or '路网'),
                                 attributes={key: value for key, value in record.items() if key in allowed})
         state.set_focused_object(verified)
-        summary = ', '.join(f'{key}: {value}' for key, value in verified.attributes.items())
-        return [BotMessage(text=f'已核验 {verified.title}（{verified.id}）。{summary}。你希望了解什么？不会自动启动分析。', object=verified)]
+        if obj.type == 'network' and state.active_task and state.active_task.flow_id in {'network_query','network_edit'}:
+            flow = flows.get_flow_by_id(state.active_task.flow_id)
+            policy = self.task_handler.processor.policies.get(flow)
+            # A filename and UUID can refer to the same source. Canonicalize the
+            # binding before invalidation so choosing it preserves pending targets.
+            task=state.active_task
+            previous=task.slots.get('network_reference') or task.slots.get('network_id') or task.slots.get('network_name')
+            aliases={obj.id,record.get('filename'),record.get('name'),record.get('parameters',{}).get('network_name')}
+            if previous in aliases:
+                task.slots['network_id']=obj.id
+            task.slots.pop('network_reference',None)
+            task.slots.pop('network_name',None)
+            if task.slots.get('_choices',{}).get('kind')=='network':
+                task.slots.pop('_choices',None)
+            policy.apply_updates(state,flow,{'network_id':obj.id},self.task_handler.processor,flows)
+            task.slots['_network_aliases']=[value for value in aliases if value]
+            if task.flow_id=='network_query':
+                # The user already requested this read-only operation; choosing
+                # its missing resource completes collection, it is not a new intent.
+                result=await self.task_handler.handle(state,commands=[])
+                return [BotMessage(text=f'已选择路网“{verified.title}”。',object=verified),*result]
+        return [BotMessage(text=f'已选择路网“{verified.title}”。你希望查询或修改什么？', object=verified)]

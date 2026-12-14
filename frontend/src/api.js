@@ -1,4 +1,4 @@
-const query = (senderId) => `sender_id=${encodeURIComponent(senderId)}`
+const query = (senderId,sessionId) => `sender_id=${encodeURIComponent(senderId)}` + (sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : '')
 const segment = (id) => encodeURIComponent(id)
 
 export async function request(path, { signal, ...options } = {}) {
@@ -15,15 +15,27 @@ export async function request(path, { signal, ...options } = {}) {
   return payload
 }
 
-export const getHistory = (senderId, signal) => request(`/api/chat/history?${query(senderId)}`, { signal })
-export const getNetworks = (senderId, signal) => request(`/api/networks?${query(senderId)}`, { signal })
-export const getJobs = (senderId, signal) => request(`/api/jobs?${query(senderId)}`, { signal })
-export const getJob = (senderId, id, signal) => request(`/api/jobs/${segment(id)}?${query(senderId)}`, { signal })
+export const getSessions = (senderId,signal) => request(`/api/sessions?${query(senderId)}`,{signal})
+export const createSession = (senderId,signal) => request('/api/sessions',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:senderId})})
+export const getHistory = (senderId, signal,sessionId) => request(`/api/chat/history?${query(senderId,sessionId)}`, { signal })
+export const getNetworks = (senderId, signal,sessionId) => request(`/api/networks?${query(senderId,sessionId)}`, { signal })
+export const getJobs = (senderId, signal,sessionId) => request(`/api/jobs?${query(senderId,sessionId)}`, { signal })
+export const getJob = (senderId, id, signal,sessionId) => request(`/api/jobs/${segment(id)}?${query(senderId,sessionId)}`, { signal })
 export const cancelJob = (senderId, id, signal) => request(`/api/jobs/${segment(id)}/cancel?${query(senderId)}`, { method: 'POST', signal })
-export const postChat = (senderId, messageId, payload, signal) => request('/api/chat', {
+export const postChat = (senderId, messageId, payload, signal,sessionId) => request('/api/chat', {
   method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ sender_id: senderId, message_id: messageId, ...payload }),
+  body: JSON.stringify({ sender_id: senderId, message_id: messageId, ...payload,...(sessionId ? {session_id:sessionId}:{}) }),
 })
+
+export function uploadFile(senderId, taskId, messageId, file, signal,sessionId) {
+  const body = new FormData()
+  body.append('sender_id', senderId)
+  body.append('task_id', taskId)
+  body.append('message_id', messageId)
+  body.append('file', file)
+  if(sessionId) body.append('session_id',sessionId)
+  return request('/api/uploads', { method: 'POST', body, signal })
+}
 
 export async function downloadArtifact(senderId, id, kind, signal) {
   const response = await fetch(`/api/networks/${segment(id)}/artifacts/${kind}?${query(senderId)}`, { signal })

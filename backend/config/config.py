@@ -21,14 +21,16 @@ class Settings(BaseSettings):
     skill_root: Path = BACKEND_ROOT / 'sumo_skills'
     workspace_root: Path = PROJECT_ROOT / 'workspace'
     output_root: Path = PROJECT_ROOT / 'outputs'
+    upload_root: Path = PROJECT_ROOT / 'workspace' / 'uploads'
     sumo_home: str = ''
     netconvert_binary: str = 'netconvert'
     skill_timeout_seconds: int = Field(default=240, gt=0)
     http_timeout_seconds: int = Field(default=45, gt=0)
     max_concurrent_jobs: int = Field(default=1, ge=1, le=4)
     osm_user_agent: str = 'SUMO-Agent/0.1 local research'
+    log_level: str = 'INFO'
 
-    @field_validator('skill_root', 'workspace_root', 'output_root', mode='before')
+    @field_validator('skill_root', 'workspace_root', 'output_root', 'upload_root', mode='before')
     @classmethod
     def absolute_paths(cls, value):
         path = Path(value).expanduser()

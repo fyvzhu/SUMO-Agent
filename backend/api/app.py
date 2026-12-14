@@ -1,10 +1,14 @@
 """Local single-process SUMO workbench; use one ASGI worker."""
 from contextlib import asynccontextmanager
 import asyncio
+import re
+import time
+from uuid import uuid4
 from fastapi import FastAPI
 from sqlalchemy import text
 from backend.api.router.chat_router import router as chat_router
 from backend.api.router.network_router import router as network_router
+from backend.api.router.upload_router import router as upload_router
 from backend.api.dependencies import init_dialogue_engine
 from backend.config.config import settings
 from backend.infrastructure import database
@@ -12,10 +16,13 @@ from backend.infrastructure.sumo.environment import find_netconvert
 from backend.infrastructure.sumo.process_runner import run_process
 from backend.skill_runtime.runtime import SkillRuntime
 from backend.simulation import NetworkJobManager
+from backend.infrastructure.logging import configure_logging, logger
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging(settings.log_level)
+    logger.info('Starting SUMO Agent')
     database.init_db_engine()
     manager = None
     try:
@@ -28,6 +35,8 @@ async def lifespan(app: FastAPI):
         )
         manager = NetworkJobManager(database.async_session, settings.output_root,
                                     runtime, settings.max_concurrent_jobs, legacy_workspace_root=settings.workspace_root)
+        from backend.uploads import UploadStore
+        manager.upload_store = UploadStore(settings.upload_root)
         init_dialogue_engine(manager)
         await manager.start()
         app.state.job_manager = manager
@@ -36,11 +45,31 @@ async def lifespan(app: FastAPI):
         if manager is not None:
             await manager.close()
         await database.close_db_engine()
+        logger.info('Stopped SUMO Agent')
 
 
 app = FastAPI(title='SUMO Agent', description='本地单用户交通路网工作台', lifespan=lifespan)
 app.include_router(chat_router)
 app.include_router(network_router)
+app.include_router(upload_router)
+
+
+@app.middleware('http')
+async def request_context(request, call_next):
+    supplied = request.headers.get('x-request-id', '')
+    request_id = supplied if re.fullmatch(r'[A-Za-z0-9_-]{1,128}', supplied) else uuid4().hex
+    started = time.monotonic()
+    with logger.contextualize(request_id=request_id):
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception('HTTP request failed method={} path={}', request.method, request.url.path)
+            raise
+        response.headers['x-request-id'] = request_id
+        log = logger.debug if request.method == 'GET' and response.status_code < 400 else logger.info
+        log('HTTP method={} path={} status={} elapsed={:.3f}s',
+                    request.method, request.url.path, response.status_code, time.monotonic() - started)
+        return response
 
 
 @app.get('/health')

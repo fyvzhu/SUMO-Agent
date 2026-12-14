@@ -1,5 +1,6 @@
 from typing import Dict, Any
 from dataclasses import dataclass, field, asdict
+from uuid import uuid4
 
 
 @dataclass(slots=True)
@@ -15,6 +16,7 @@ class TaskContext:
     summary_turn_id: str | None = None
     confirmed_fingerprint: str | None = None
     action_request_id: str | None = None
+    task_id: str = field(default_factory=lambda: uuid4().hex)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -30,6 +32,7 @@ class TaskContext:
             summary_turn_id=data.get('summary_turn_id'),
             confirmed_fingerprint=data.get('confirmed_fingerprint'),
             action_request_id=data.get('action_request_id'),
+            task_id=data.get('task_id') or uuid4().hex,
         )
 
 

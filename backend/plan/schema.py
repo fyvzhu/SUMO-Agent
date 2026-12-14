@@ -67,9 +67,9 @@ def build_decision_schema(flows: FlowsList) -> type[DecisionPayload]:
     declarations = {slot.name: slot for flow in flows.flows
                     if flow.routable and not flow.id.startswith('system_')
                     for slot in flow.slots if not slot.read_only}
-    fields = {name: ((list[types.get(slot.item_type, JsonValue)] if slot.type == 'list' and slot.item_type
+    fields = {name: ((Literal[tuple(slot.choices)] if slot.choices else list[types.get(slot.item_type, JsonValue)] if slot.type == 'list' and slot.item_type
                      else types.get(slot.type, types['any'])) | None,
-                     Field(description=(slot.description or slot.label or name) + '；用户未提供则 null'))
+                     Field(default=None, description=(slot.description or slot.label or name) + '；用户未提供则 null'))
               for name, slot in sorted(declarations.items())}
     slots = create_model('SlotUpdates', __base__=StrictPayload, **fields)
     updates = create_model('SetSlots', __base__=SlotsPayload,

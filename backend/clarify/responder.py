@@ -29,7 +29,7 @@ class ClarifyResponder:
             return "你想办理什么任务，还是想先聊一聊？"
 
         if reason is ClarifyReason.MISSING_TASK_COMMANDS:
-            return '目前已实现真实路网生成。请提供地点与半径、中心坐标与半径，或 bbox。'
+            return '请说明要生成、查询还是修改路网，并提供相关需求。'
 
         if reason is ClarifyReason.OBJECT_REQUIRES_INTENT:
             focused_object = state.focused_object
@@ -50,6 +50,9 @@ class ClarifyResponder:
         if reason is ClarifyReason.INVALID_PLAN:
             return '大模型已返回响应，但规划格式校验未通过，请重试或换一种表述。本轮没有提交任务。'
         if reason is ClarifyReason.INVALID_PARAMETERS:
-            return '参数无效或不完整。请按当前提示提供有效的区域、数值及严格布尔值（true/false）；本轮没有提交任务。'
+            if state.active_task and state.active_task.flow_id in {'network_query','network_edit'}:
+                return ('路网操作参数未通过校验，本轮未执行操作。'
+                    + (state.active_task.slots.get('_question') or '请提供路网文件名或选择右侧路网，并给出实际 Edge/Lane ID。'))
+            return '参数无效或不完整。请核对当前任务要求的参数，或补充相关信息；本轮未执行操作。'
 
         return "我还需要再确认一下你的意思，你可以换个更具体的说法告诉我。"

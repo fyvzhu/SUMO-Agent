@@ -54,7 +54,21 @@ class FlowExecutor:
         for _ in range(self.MAX_STEPS):
             current = state.current_active_task()
             if current is None:
-                return ActionCall(action_name='action_listen')
+                if not state.resumed_active_task():
+                    return ActionCall(action_name='action_listen')
+                from backend.domain.contexts import ResumedSystemContext
+                from backend.infrastructure.logging import logger
+                resumed=flows.get_flow_by_id(state.active_task.flow_id)
+                if resumed is None:
+                    raise ValueError('Paused flow is no longer registered')
+                policy=self.policies.get(resumed)
+                if policy and hasattr(policy,'on_resume'):
+                    policy.on_resume(state,resumed)
+                system=flows.get_flow_by_id('system_task_resumed')
+                logger.info('Paused flow resumed flow={} session_id={}',resumed.id,state.current_session_id)
+                state.start_active_system_task(ResumedSystemContext(flow_id=system.id,step_id=system.start_step().id,
+                    resumed_flow_id=resumed.id,resumed_flow_name=resumed.name or resumed.id))
+                continue
             flow = flows.get_flow_by_id(current.flow_id)
             if flow is None:
                 raise ValueError(f'Unknown flow {current.flow_id}')

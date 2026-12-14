@@ -35,10 +35,18 @@ def safe_text(value, root: Path, limit: int | None = 2000) -> str:
 
 
 def job_view(row) -> dict:
+    from backend.infrastructure.sumo.errors import failure_message
+    notification = {
+        'SUCCESS': '路网已生成，已通过必要校验，可在右侧“仿真资源栏”中查看和下载。',
+        'FAILED': failure_message(row.error),
+        'CANCELED': '路网生成任务已取消。',
+    }.get(row.status)
     return {
         "id": row.id, "job_id": row.id, "network_id": row.network_id,
         "request_id": row.request_id, "status": row.status, "progress": row.progress,
         "parameters": json.loads(row.parameters_json), "error": row.error,
+        'session_id':json.loads(row.parameters_json).get('session_id'),
+        'notification': notification,
         **{key: getattr(row, key).isoformat() if getattr(row, key) else None
            for key in ("created_at", "updated_at", "started_at", "finished_at")},
     }
@@ -62,17 +70,59 @@ def public_metadata(raw: dict) -> dict:
         return False
     allowed = ("nodes", "edges", "tls_count", "bbox", "validated")
     result = {key: value for key, value in raw.items() if key in allowed and numeric(value)}
+    if raw.get('download_source') in {'osm_map', 'overpass'}:
+        result['download_source'] = raw['download_source']
+    if raw.get('quality_status') in {'pass', 'review_required', 'fail'}:
+        result['quality_status'] = raw['quality_status']
+    if raw.get('network_type') in {'real', 'simplified', 'edited'}:
+        result['network_type'] = raw['network_type']
+    elif raw.get('skill') == 'simplified-network-generation-skill':
+        result['network_type'] = 'simplified'
+    report = raw.get('validation')
+    if isinstance(report, dict):
+        statuses = {'pass','review_required','fail','not_applicable'}
+        fields = {'tested','submitted','routed','failed','unresolved','seed','strict','batch_completed',
+                  'nodes','edges','tls_count','weak_components','strong_components','largest_weak_fraction',
+                  'largest_strong_fraction','usable_edges'}
+        text_fields = {'log','error','reason','count_semantics'}
+        def project(value):
+            if not isinstance(value, dict):
+                return {}
+            safe = {}
+            for key, item in value.items():
+                if key == 'status' and isinstance(item, str) and item in statuses:
+                    safe[key] = item
+                elif key in text_fields and isinstance(item, str):
+                    safe[key] = safe_text(item, Path.cwd(), limit=16000)
+                elif key in fields and (item is None or isinstance(item, (bool,int,float))) and numeric(item):
+                    safe[key] = item
+                elif key in {'statistics','classes','structure','permissions','connectivity','sumo_load','routeability','usable_edges'} and isinstance(item, dict):
+                    if key in {'classes','usable_edges'}:
+                        safe[key] = {kind:(project(values) if isinstance(values,dict) else values)
+                                     for kind,values in item.items() if kind in {'passenger','bus','truck','bicycle','pedestrian'}
+                                     and (isinstance(values,dict) or numeric(values))}
+                    else:
+                        safe[key] = project(item)
+            return safe
+        result['validation'] = project(report)
     # Keep data attribution in downloadable metadata without publishing CLI or local paths.
-    result.update({"osm_attribution": "© OpenStreetMap contributors", "osm_license": "ODbL 1.0",
-                   "osm_copyright_url": "https://www.openstreetmap.org/copyright"})
+    if result.get('network_type') != 'simplified':
+        result.update({"osm_attribution": "© OpenStreetMap contributors", "osm_license": "ODbL 1.0",
+                       "osm_copyright_url": "https://www.openstreetmap.org/copyright"})
     return result
 
 
 def network_view(row) -> dict:
     kinds = json.loads(row.artifacts_json)
+    raw_filename = kinds.get('network')
+    filename = (PureWindowsPath(raw_filename).name if isinstance(raw_filename,str)
+                and not PureWindowsPath(raw_filename).is_absolute()
+                and not Path(raw_filename).is_absolute() else None)
     return {
         "id": row.id, "network_id": row.id, "job_id": row.job_id,
+        'filename':filename, 'name':filename or json.loads(row.parameters_json).get('network_name') or row.id,
         "status": row.status, "parameters": json.loads(row.parameters_json),
+        'session_id':json.loads(row.parameters_json).get('session_id'),
         "metadata": public_metadata(json.loads(row.metadata_json)),
         "artifacts": sorted(key for key in kinds if key in ARTIFACT_KINDS),
         "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
@@ -80,22 +130,38 @@ def network_view(row) -> dict:
 
 
 class ResourceAccess:
-    async def list_networks(self, owner_id: str) -> list:
+    async def _allowed_sessions(self,owner_id,session_id):
+        allowed={session_id}
+        if session_id is None:
+            return allowed
+        from backend.model.dialogue_state_record import DialogueStateRecord
+        async with self.session_factory() as session:
+            record=await session.get(DialogueStateRecord,owner_key(owner_id))
+        if record:
+            sessions=json.loads(record.state_json).get('sessions',[])
+            archive=next((s['session_id'] for s in sessions if s.get('legacy_resources',True)),None)
+            if archive==session_id:
+                allowed.add(None)
+        return allowed
+
+    async def list_networks(self, owner_id: str,session_id=None) -> list:
+        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             rows = (await session.scalars(select(NetworkRecord).where(
                 NetworkRecord.owner_id == owner_key(owner_id),
                 NetworkRecord.status == "SUCCESS",
             ).order_by(NetworkRecord.created_at.desc()))).all()
-            return [network_view(row) for row in rows]
+            return [network_view(row) for row in rows if session_id is None or json.loads(row.parameters_json).get('session_id') in allowed]
 
-    async def get_network(self, owner_id: str, network_id: str) -> dict | None:
+    async def get_network(self, owner_id: str, network_id: str,session_id=None) -> dict | None:
+        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             row = await session.scalar(select(NetworkRecord).where(
                 NetworkRecord.id == network_id,
                 NetworkRecord.owner_id == owner_key(owner_id),
                 NetworkRecord.status == "SUCCESS",
             ))
-            return network_view(row) if row else None
+            return network_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') in allowed) else None
 
     async def artifact(self, owner_id: str, network_id: str, kind: str) -> Path | None:
         key = owner_key(owner_id)
@@ -117,7 +183,7 @@ class ResourceAccess:
                     or ".." in Path(relative).parts or ".." in windows_path.parts):
                 return None
             try:
-                directory = self.output_store.resolve(key, row.id, row.output_dir)
+                directory = self.output_store.resolve(key, row.id, row.output_dir, json.loads(row.metadata_json).get('_output_binding'))
                 path = (directory / relative).resolve()
                 if not path.is_relative_to(directory) or not path.is_file():
                     return None
