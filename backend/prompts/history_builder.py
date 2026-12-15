@@ -93,4 +93,5 @@ class HistoryBuilder:
             text=bot_message.text,
             object=bot_message.object,
             upload=upload_for_history(bot_message.upload),
+            visualization=bot_message.visualization,
         )

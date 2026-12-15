@@ -29,8 +29,16 @@ class Settings(BaseSettings):
     max_concurrent_jobs: int = Field(default=1, ge=1, le=4)
     osm_user_agent: str = 'SUMO-Agent/0.1 local research'
     log_level: str = 'INFO'
+    log_dir: Path = BACKEND_ROOT / 'log'
+    log_rotation: str = '10 MB'
+    log_retention: str = '7 days'
+    background_timeout_seconds: float = Field(default=120, gt=0)
+    background_http_timeout_seconds: float = Field(default=20, gt=0)
+    background_attempts: int = Field(default=2, ge=1, le=5)
+    background_cache_ttl_seconds: float = Field(default=86400, gt=0)
+    background_cache_root: Path = PROJECT_ROOT / 'workspace' / 'cache' / 'background'
 
-    @field_validator('skill_root', 'workspace_root', 'output_root', 'upload_root', mode='before')
+    @field_validator('skill_root', 'workspace_root', 'output_root', 'upload_root', 'log_dir', 'background_cache_root', mode='before')
     @classmethod
     def absolute_paths(cls, value):
         path = Path(value).expanduser()

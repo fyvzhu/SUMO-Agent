@@ -1,0 +1,15 @@
+"""Version-bound read-only preview descriptors; never authorizes an edit."""
+def edit_preview(state):
+    task=state.active_task
+    if not task or task.flow_id!='network_edit' or task.step_id!='confirm':return None
+    payload=task.slots.get('_edit_payload')
+    if not payload:return None
+    new=payload.get('new_edge',{})
+    connections=payload.get('connections',[])
+    edges=payload.get('edge_ids',[]) or payload.get('crop_edge_ids',[]) or list({v for c in connections for v in (c['from_edge'],c['to_edge'])})
+    return {'network_id':task.slots['network_id'],'operation':'edit_target',
+        'task_id':task.task_id,'plan_fingerprint':task.summary_fingerprint,
+        'expected_source_sha256':payload['source_sha256'],'edge_ids':edges,
+        'junction_ids':[v for v in (new.get('from_junction'),new.get('to_junction')) if v],
+        'lane_ids':payload.get('lane_ids',[]),'plan':{k:v for k,v in payload.items() if k not in {'source_sha256','vehicle_classes'}},
+        'title':'查看修改目标与计划','stage':'planned'}

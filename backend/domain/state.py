@@ -255,8 +255,30 @@ class DialogueState:
             self.active_system_task=SystemContext.from_dict(snapshot['active_system_task']) if snapshot.get('active_system_task') else None
             self.focused_object=FocusedObject.from_dict(snapshot['focused_object']) if snapshot.get('focused_object') else None
             self.current_session_id=session_id
-        target.last_activity_at=time.time()
         return target
+
+    def expire_session(self, now):
+        current=self.current_session()
+        if current is not None:
+            current.closed_at=now
+            current.context={}
+        self.reset_running_state_for_new_session()
+        self.current_session_id=None
+        self.start_session()
+
+    def delete_session(self, session_id):
+        target=next((s for s in self.sessions if s.session_id==session_id),None)
+        if target is None:
+            raise ValueError('会话不存在，或不属于当前用户。')
+        active=self.current_session_id==session_id
+        self.sessions.remove(target)
+        if active:
+            self.reset_running_state_for_new_session()
+            self.current_session_id=None
+            if self.sessions:
+                self.select_session(self.sessions[-1].session_id)
+        if not self.sessions:
+            self.start_session()
 
     def close_session(self):
         if self.current_session() is not None:

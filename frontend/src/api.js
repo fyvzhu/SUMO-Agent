@@ -1,4 +1,4 @@
-const query = (senderId,sessionId) => `sender_id=${encodeURIComponent(senderId)}` + (sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : '')
+const query = (userId,sessionId) => `user_id=${encodeURIComponent(userId)}` + (sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : '')
 const segment = (id) => encodeURIComponent(id)
 
 export async function request(path, { signal, ...options } = {}) {
@@ -15,21 +15,42 @@ export async function request(path, { signal, ...options } = {}) {
   return payload
 }
 
-export const getSessions = (senderId,signal) => request(`/api/sessions?${query(senderId)}`,{signal})
-export const createSession = (senderId,signal) => request('/api/sessions',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:senderId})})
-export const getHistory = (senderId, signal,sessionId) => request(`/api/chat/history?${query(senderId,sessionId)}`, { signal })
-export const getNetworks = (senderId, signal,sessionId) => request(`/api/networks?${query(senderId,sessionId)}`, { signal })
-export const getJobs = (senderId, signal,sessionId) => request(`/api/jobs?${query(senderId,sessionId)}`, { signal })
-export const getJob = (senderId, id, signal,sessionId) => request(`/api/jobs/${segment(id)}?${query(senderId,sessionId)}`, { signal })
-export const cancelJob = (senderId, id, signal) => request(`/api/jobs/${segment(id)}/cancel?${query(senderId)}`, { method: 'POST', signal })
-export const postChat = (senderId, messageId, payload, signal,sessionId) => request('/api/chat', {
+export const getSessions = (userId,signal) => request(`/api/sessions?${query(userId)}`,{signal})
+export const createSession = (userId,signal) => request('/api/sessions',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId})})
+export const deleteSession = (userId,id,signal) => request(`/api/sessions/${segment(id)}?${query(userId)}`,{method:'DELETE',signal})
+export const getHistory = (userId, signal,sessionId) => request(`/api/chat/history?${query(userId,sessionId)}`, { signal })
+export const getNetworks = (userId, signal,sessionId) => request(`/api/networks?${query(userId,sessionId)}`, { signal })
+export const getTraffic = (userId,signal,sessionId) => request(`/api/traffic?${query(userId,sessionId)}`,{signal})
+export const getTrafficInputs = (userId,signal,sessionId) => request(`/api/traffic-inputs?${query(userId,sessionId)}`,{signal})
+export async function downloadTrafficInput(userId,id,signal,sessionId) {
+  const response=await fetch(`/api/traffic-inputs/${segment(id)}/file?${query(userId,sessionId)}`,{signal})
+  if(!response.ok){const payload=await response.json();throw new Error(payload.detail||'输入文件下载失败')}
+  const disposition=response.headers.get('Content-Disposition')??''
+  const encoded=disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+  const filename=encoded?decodeURIComponent(encoded):disposition.match(/filename="([^"]+)"/i)?.[1]||'traffic-input'
+  const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=filename.replace(/[\\/]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+export const visualizeNetwork = (userId,id,descriptor,signal,sessionId) => {
+  const body=Object.fromEntries(['operation','edge_ids','lane_ids','junction_ids','other_network_id','expected_source_sha256','task_id','plan_fingerprint'].filter(k=>descriptor[k]!==undefined).map(k=>[k,descriptor[k]]))
+  return request(`/api/networks/${segment(id)}/visualization?${query(userId,sessionId)}`,{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+}
+export const enrichBackground = (userId,id,requestId,signal,sessionId) => request(`/api/networks/${segment(id)}/background?${query(userId,sessionId)}`,{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:requestId})})
+export async function downloadViewBundle(userId,id,style,signal,sessionId) {
+  const response=await fetch(`/api/networks/${segment(id)}/view-bundle?${query(userId,sessionId)}&style=${style}`,{signal})
+  if(!response.ok){const data=await response.json();throw new Error(data.detail||'查看包下载失败')}
+  const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`network_${style}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+export const getJobs = (userId, signal,sessionId) => request(`/api/jobs?${query(userId,sessionId)}`, { signal })
+export const getJob = (userId, id, signal,sessionId) => request(`/api/jobs/${segment(id)}?${query(userId,sessionId)}`, { signal })
+export const cancelJob = (userId, id, signal) => request(`/api/jobs/${segment(id)}/cancel?${query(userId)}`, { method: 'POST', signal })
+export const postChat = (userId, messageId, payload, signal,sessionId) => request('/api/chat', {
   method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ sender_id: senderId, message_id: messageId, ...payload,...(sessionId ? {session_id:sessionId}:{}) }),
+  body: JSON.stringify({ user_id: userId, message_id: messageId, ...payload,...(sessionId ? {session_id:sessionId}:{}) }),
 })
 
-export function uploadFile(senderId, taskId, messageId, file, signal,sessionId) {
+export function uploadFile(userId, taskId, messageId, file, signal,sessionId) {
   const body = new FormData()
-  body.append('sender_id', senderId)
+  body.append('user_id', userId)
   body.append('task_id', taskId)
   body.append('message_id', messageId)
   body.append('file', file)
@@ -37,8 +58,8 @@ export function uploadFile(senderId, taskId, messageId, file, signal,sessionId) 
   return request('/api/uploads', { method: 'POST', body, signal })
 }
 
-export async function downloadArtifact(senderId, id, kind, signal) {
-  const response = await fetch(`/api/networks/${segment(id)}/artifacts/${kind}?${query(senderId)}`, { signal })
+export async function downloadArtifact(userId, id, kind, signal) {
+  const response = await fetch(`/api/networks/${segment(id)}/artifacts/${kind}?${query(userId)}`, { signal })
   if (!response.ok) {
     let detail
     try { detail = (await response.json()).detail } catch { /* Error may be plain text. */ }
@@ -51,7 +72,7 @@ export async function downloadArtifact(senderId, id, kind, signal) {
   const quoted = disposition.match(/filename="([^"]+)"/i)?.[1]
   let filename = quoted
   if (encoded) { try { filename = decodeURIComponent(encoded) } catch { filename = undefined } }
-  const extensions = { network: 'net.xml', osm: 'osm.xml', metadata: 'metadata.json', log: 'log.txt' }
+  const extensions = { network: 'net.xml', osm: 'osm.xml', routes:'rou.xml',poly:'poly.xml',metadata: 'metadata.json', log: 'log.txt' }
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url

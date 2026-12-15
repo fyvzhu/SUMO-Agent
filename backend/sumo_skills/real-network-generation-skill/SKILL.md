@@ -22,6 +22,7 @@ metadata:
 - `vehicle_classes` 默认 `[passenger]`，仅支持 passenger、bus、truck、bicycle、pedestrian。
 - `tls_type` 仅 static/actuated，默认 static。
 - `include_pedestrians` 默认 false，启用时添加 `--sidewalks.guess`，同时保留 pedestrian 类道路。
+- 背景默认自动准备，不是用户参数。道路下载、转换和校验完成后先发布路网；后台以独立时限获取建筑、绿地、水域等要素，用最终 NET 投影执行 polyconvert 并验证共同加载。缓存与工具预检查减少重复请求，临时网络错误分类重试；背景失败不改变路网成功状态，不在前端显示处理状态，详细原因记录在日志和 manifest。兼容旧持久任务的 include_background 标记，但其取值不能关闭默认后台准备。
 - `network_name` 为可选的参数/摘要名称，不接受路径、扩展名或 Windows 保留设备名；产物文件前缀固定为 real_network。
 
 草稿可缺少区域条件，通过 `required_missing()` 获取待补字段。执行时必须完整校验。
@@ -48,7 +49,7 @@ python backend/sumo_skills/real-network-generation-skill/scripts/generate.py --p
 
 ## 运行与产物
 
-依赖现有 Python httpx、pydantic、PyYAML 和 SUMO netconvert，不需要 polyconvert、matplotlib 或个人 skill 目录。
+依赖现有 Python httpx、pydantic、PyYAML 和 SUMO netconvert、polyconvert 及安装目录中的 osmPolyconvert.typ.xml。无需 matplotlib 或个人 skill 目录。
 
 netconvert 仅从显式 `netconvert_binary` 路径、`sumo_home` 配置、PATH 或 SUMO_HOME 发现；不猜测机器安装目录。显式 `sumo_home` 优先于 PATH。
 
@@ -63,6 +64,7 @@ manifest 用 download_source（osm_map/overpass）、download_endpoint 记录实
 
 - `real_network_<年月日_时分秒_微秒>.osm.xml`
 - `real_network_<年月日_时分秒_微秒>.net.xml`
+- `real_network_<年月日_时分秒_微秒>.poly.xml`：后台独立准备，通过 SUMO 加载才附加到已发布路网；没有支持要素时保留合法空文件。背景失败只记录诊断，道路文件仍可使用。
 - `manifest.json`：参数、bbox、节点/边/信号灯数量、SUMO/技能版本、来源、署名以及 `conversion_log`。仅在可行驶路网校验通过后标记 `validated: true`。metadata/log 两个逻辑产物都由 manifest 提供，HTTP 日志下载会提取转换日志文本。
 
 作业输出位于 `outputs/<安全用户标识>__<归属摘要>/output_<时间后缀>/`，目录和文件时间后缀一致，使用 Asia/Shanghai。成功后移除执行占位文件，目录内只保留上述三份文件；作业执行器补充任务 ID、归属、最终状态及错误。旧 workspace 产物继续按数据库中的已保存路径读取。

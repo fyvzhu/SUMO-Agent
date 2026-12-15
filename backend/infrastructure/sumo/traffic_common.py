@@ -1,0 +1,127 @@
+"""Native process runner and deterministic, auditable demand construction."""
+import asyncio,hashlib,math,random,sys
+from pathlib import Path
+import xml.etree.ElementTree as ET
+from .environment import find_binary
+from .process_runner import run_process
+from .traffic_io import number,write,xml
+from backend.infrastructure.logging import logger
+from backend.skill_runtime.traffic_models import LEVEL_RATIOS
+
+def load_sumo_lib(runtime):
+    import importlib,importlib.util
+    if importlib.util.find_spec('sumolib') is None:
+        directory=find_binary('sumo',runtime.sumo_home).parent.parent/'tools'
+        if not (directory/'sumolib/__init__.py').is_file():raise ValueError('SUMO 安装中缺少 tools/sumolib')
+        sys.path.insert(0,str(directory));importlib.invalidate_caches()
+    return importlib.import_module('sumolib')
+
+def tool(runtime,name):
+    binary=find_binary('sumo',runtime.sumo_home)
+    roots=([Path(runtime.sumo_home)] if runtime.sumo_home else [])+[binary.parent.parent]
+    candidate=next((r/'tools'/name for r in roots if (r/'tools'/name).is_file()),None)
+    if candidate is None:raise ValueError('未找到 SUMO 工具 '+name)
+    return [sys.executable,str(candidate)]
+
+async def native(command,run):
+    logger.info('Traffic native tool={} arguments={}',Path(command[0]).name,len(command)-1)
+    try:output=await run_process([str(v) for v in command])
+    except Exception as exc:
+        run.content.setdefault('commands',[]).append({'argv':[str(v) for v in command],'error':str(exc)})
+        run.save();raise
+    run.content.setdefault('commands',[]).append({'argv':[str(v) for v in command],'output':output});run.save()
+    return output
+
+def demand_root(parameters):
+    root=ET.Element('routes');ET.SubElement(root,'vType',id='traffic_type',vClass=parameters.vehicle_class)
+    return root
+
+def allowed_edges(net,parameters):return [e for e in net.getEdges() if not e.getID().startswith(':') and e.allows(parameters.vehicle_class)]
+
+def demand_rate(parameters,net):
+    if parameters.rate_vph is not None:return parameters.rate_vph
+    return len(allowed_edges(net,parameters))*LEVEL_RATIOS[parameters.traffic_level]
+
+def departures(parameters,net,rng,begin=None,end=None,count=None,rate=None):
+    begin=parameters.begin if begin is None else begin;end=parameters.end if end is None else end
+    if count is None:count=parameters.vehicle_count
+    if count is not None:
+        count=number(count,'车辆数',integer=True)
+        return sorted(rng.uniform(begin,end) for _ in range(count))
+    rate=demand_rate(parameters,net) if rate is None else rate
+    rate=number(rate,'小时流率',positive=True)
+    if parameters.arrival_process=='poisson':
+        time=begin;result=[]
+        while True:
+            time+=rng.expovariate(rate/3600)
+            if time>=end:break
+            result.append(time)
+        return result
+    count=round(rate*(end-begin)/3600)
+    if parameters.arrival_process=='uniform':return sorted(rng.uniform(begin,end) for _ in range(count))
+    return [begin+i*(end-begin)/max(1,count) for i in range(count)]
+
+def resolve_edge(net,reference,parameters):
+    if net.hasEdge(reference):edge=net.getEdge(reference)
+    else:
+        matches=[e for e in allowed_edges(net,parameters) if e.getName()==reference]
+        if len(matches)!=1:raise ValueError('道路名称未唯一定位，请查询并提供具体方向的 Edge ID：'+reference)
+        edge=matches[0]
+    if edge.getID().startswith(':') or not edge.allows(parameters.vehicle_class):raise ValueError('目标道路不存在或不允许该车型')
+    return edge
+
+def add_trip(root,depart,origin,destination,index,via=()):
+    attrs={'id':'traffic_'+str(index),'depart':f'{depart:.6f}','from':origin,'to':destination,'type':'traffic_type','departLane':'best'}
+    if via:attrs['via']=' '.join(via)
+    ET.SubElement(root,'trip',attrs)
+
+async def random_pool(parameters,net,run,runtime,size=200):
+    trips=run.directory/'candidate.trips.xml';routes=run.directory/'candidate.rou.xml'
+    command=tool(runtime,'randomTrips.py')+['-n',parameters.source_file,'-o',str(trips),'-r',str(routes),
+        '-b','0','-e',str(size),'-p','1','--seed',str(parameters.seed),'--fringe-factor','max',
+        '--vehicle-class',parameters.vehicle_class,'--validate','--allow-fringe']
+    await native(command,run)
+    root=xml(routes);paths=[v.get('edges','').split() for v in root.iter('route') if v.get('edges')]
+    if not paths:raise ValueError('没有可达的边界入口/出口，请选择入口或修正路网')
+    edges={e.getID():e for e in allowed_edges(net,parameters)}
+    for path in paths:
+        if path[0] not in edges or path[-1] not in edges or not edges[path[0]].is_fringe(edges[path[0]]._incoming) or not edges[path[-1]].is_fringe(edges[path[-1]]._outgoing):
+            raise ValueError('边界随机候选未通过入口/出口检查')
+    return paths
+
+async def route_and_validate(parameters,run,runtime,generated,allow_empty=False):
+    result=run.reserve('.rou.xml','traffic')
+    input_root=xml(generated)
+    empty=not any(input_root.findall(tag) for tag in ('trip','flow','vehicle','person','personFlow'))
+    if empty:
+        if not allow_empty:raise ValueError('车流构建器没有产生有效需求，未发布空结果')
+        root=input_root;write(result,root)
+        logger.info('Valid zero-demand sample; routing is not applicable, SUMO load still required')
+    else:
+        await native([find_binary('duarouter',runtime.sumo_home),'-n',parameters.source_file,'-r',generated,
+            '-o',result,'--seed',parameters.seed,'--begin',parameters.begin,'--end',parameters.end],run)
+        root=xml(result)
+    vehicles=root.findall('vehicle')
+    if root.findall('flow'):raise ValueError('车流输出尚未展开为明确车辆，无法核对数量')
+    sumolib=load_sumo_lib(runtime)
+    net=sumolib.net.readNet(parameters.source_file)
+    types={v.get('id'):v.get('vClass','passenger') for v in root.findall('vType')}
+    actual_classes=set()
+    for vehicle in vehicles:
+        route=vehicle.find('route');path=route.get('edges','').split() if route is not None else []
+        if not path:raise ValueError('存在没有路线的车辆')
+        actual=types.get(vehicle.get('type'),'passenger')
+        if not (parameters.method=='detector' and parameters.engine=='dfrouter') and actual!=parameters.vehicle_class:
+            raise ValueError('生成车辆类型与请求车型不符')
+        actual_classes.add(actual)
+        for eid in path:resolve_edge(net,eid,parameters.model_copy(update={'vehicle_class':actual}))
+        for a,b in zip(path,path[1:]):
+            if net.getEdge(b) not in net.getEdge(a).getOutgoing():raise ValueError('生成路线包含不连续路段')
+        depart=number(vehicle.get('depart'),'出发时间')
+        if not parameters.begin<=depart<parameters.end:raise ValueError('生成车辆时间越界')
+    # Read every route, not only the default first route-loading window.
+    await native([find_binary('sumo',runtime.sumo_home),'-n',parameters.source_file,'-r',result,
+        '--route-steps','0','--begin',parameters.begin,'--end',parameters.begin,'--no-step-log','true'],run)
+    write(result,root)
+    return result,len(vehicles),{'sumo_load':'pass','strict_routing':True,'routing_status':'not_applicable_empty' if empty else 'pass',
+        'simulation_executed':False,'vehicle_classes':sorted(actual_classes)}

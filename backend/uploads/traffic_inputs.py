@@ -1,0 +1,53 @@
+"""Immutable role-tagged input assets, isolated by owner and conversation."""
+import hashlib,json,os,re,shutil,uuid
+from pathlib import Path
+from backend.infrastructure.sumo.traffic_io import inspect_input
+from backend.infrastructure.logging import logger
+
+class TrafficInputs:
+    def create_input(self,owner_id,session_id,task_id,role,data,filename):
+        if not isinstance(session_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',session_id):raise ValueError('车流输入需要有效会话')
+        name=self._name(filename);summary=inspect_input(data,name,role)
+        owner=self._owner(owner_id);id_=uuid.uuid4().hex
+        descriptor={'id':id_,'name':name,'filename':name,'type':'demand_input','role':role,'session_id':session_id,**summary}
+        metadata={'owner':owner,'task_id':task_id,'session_id':session_id,'descriptor':descriptor,'sha256':hashlib.sha256(data).hexdigest()}
+        directory=self.root/owner;directory.mkdir(mode=0o700,exist_ok=True)
+        if directory.is_symlink() or directory.resolve()!=directory:raise ValueError('不安全的文件目录')
+        stage=directory/('.tmp-'+uuid.uuid4().hex);stage.mkdir(mode=0o700)
+        try:
+            self._write(stage/'original',data);self._write(stage/'metadata.json',json.dumps(metadata,ensure_ascii=False,allow_nan=False).encode('utf-8'))
+            os.replace(stage,directory/id_)
+        except BaseException:shutil.rmtree(stage);raise
+        logger.info('Traffic input stored session={} role={} records={} sha256={}',session_id,role,summary['records'],metadata['sha256'])
+        return descriptor
+
+    def get_input(self,owner_id,id_,session_id):
+        owner=self._owner(owner_id)
+        if not isinstance(id_,str) or not re.fullmatch(r'[a-f0-9]{32}',id_):raise ValueError('无效输入资源编号')
+        directory=self.root/owner/id_
+        try:
+            for path in (directory.parent,directory,directory/'metadata.json',directory/'original'):
+                if path.is_symlink() or path.resolve()!=path:raise ValueError('不安全的输入路径')
+            from backend.uploads.parsing import MAX_UPLOAD_BYTES
+            if (directory/'metadata.json').stat().st_size>65536 or (directory/'original').stat().st_size>MAX_UPLOAD_BYTES:raise ValueError('存储文件大小异常')
+            metadata=json.loads((directory/'metadata.json').read_text(encoding='utf-8'))
+            descriptor=metadata['descriptor']
+            if metadata.get('owner')!=owner or metadata.get('session_id')!=session_id or descriptor.get('type')!='demand_input' or descriptor.get('id')!=id_:
+                raise ValueError('输入不属于当前用户或会话')
+            if hashlib.sha256((directory/'original').read_bytes()).hexdigest()!=metadata['sha256']:raise ValueError('输入完整性检查失败')
+            return descriptor
+        except (OSError,KeyError,TypeError,json.JSONDecodeError) as exc:raise ValueError('输入资源不可用') from exc
+
+    def input_path(self,owner_id,id_,session_id):
+        self.get_input(owner_id,id_,session_id)
+        return self.root/self._owner(owner_id)/id_/'original'
+
+    def list_inputs(self,owner_id,session_id):
+        directory=self.root/self._owner(owner_id)
+        if not directory.exists():return []
+        result=[]
+        for child in directory.iterdir():
+            if not re.fullmatch(r'[a-f0-9]{32}',child.name):continue
+            try:result.append(self.get_input(owner_id,child.name,session_id))
+            except ValueError:continue
+        return result

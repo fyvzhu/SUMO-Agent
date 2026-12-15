@@ -32,7 +32,8 @@ class SkillRegistry:
 async def _real_network(parameters, output_dir, runtime, version, progress, **output_options):
     from backend.infrastructure.sumo.real_network import generate_real_network
     return await generate_real_network(parameters, output_dir, runtime.netconvert_binary,
-        runtime.sumo_home, runtime.http_timeout_seconds, runtime.user_agent, version, progress, **output_options)
+        runtime.sumo_home, runtime.http_timeout_seconds, runtime.user_agent, version, progress,
+        total_timeout_seconds=runtime.timeout_seconds,**output_options)
 
 
 async def _simplified_network(parameters, output_dir, runtime, version, progress, **output_options):
@@ -53,7 +54,21 @@ def default_registry():
                                QueryParameters, _query_network, read_only=True))
     registry.register(SkillSpec('network-edit-skill', '1.0.0', 'builtin:network-edit-skill',
                                EditParameters, _edit_network))
+    from .visualization_models import VisualizationParameters
+    from backend.infrastructure.sumo.network_visualization import visualization_skill
+    registry.register(SkillSpec('network-visualization-skill','1.0.0','builtin:network-visualization-skill',
+                               VisualizationParameters,visualization_skill,read_only=True))
+    from .traffic_models import TRAFFIC_SKILLS,TrafficParameters
+    for method,name in TRAFFIC_SKILLS.items():
+        registry.register(SkillSpec(name,'1.0.0','builtin:'+name,TrafficParameters,_traffic_entry(method)))
     return registry
+
+def _traffic_entry(method):
+    async def execute(parameters,output_dir,runtime,version,progress,**options):
+        if parameters.method!=method:raise ValueError('车流方式与所调用 Skill 不一致')
+        from backend.infrastructure.sumo.traffic_generation import generate_traffic
+        return await generate_traffic(parameters,output_dir,runtime,version,progress,**options)
+    return execute
 
 
 async def _query_network(parameters, output_dir, runtime, version, progress, **options):

@@ -14,7 +14,7 @@ LABELS = {'set_speed':'修改道路限速','delete_edges':'删除道路','set_la
     'set_permissions':'修改通行权限','set_oneway':'双向改为单向','set_connections':'修改车道连接',
     'crop':'裁剪路网','add_edge':'增加道路'}
 QUERY_LABELS={'summary':'路网整体概况','search_roads':'查找道路','road_details':'道路详情与限速',
-    'search_junctions':'查询路口','lane_details':'查询车道','connections':'查询连接','compare':'对比路网版本','validate':'检查路网'}
+    'search_junctions':'查询路口','lane_details':'查询车道','connections':'查询连接','compare':'对比路网版本','validate':'检查路网','visualize':'查看路网图'}
 
 
 def digest(value):
@@ -217,6 +217,13 @@ class ExecuteNetworkQuery(Action):
     def __init__(self, manager=None): self.manager = manager
     async def run(self, state, action_kwargs):
         slots = state.active_task.slots
+        if slots['_query_payload']['operation']=='visualize':
+            catalog=await self.manager.source_catalog(state.sender_id,slots['network_id'])
+            selected = slots['_query_payload']
+            return ActionResult(messages=[BotMessage(text='可以查看路网图，并缩放、点击道路查看属性。',
+                visualization={'network_id':slots['network_id'],'operation':'edges' if selected.get('edge_ids') else 'network',
+                    'edge_ids':selected.get('edge_ids',[]),'lane_ids':selected.get('lane_ids',[]),
+                    'expected_source_sha256':catalog.source_sha256,'title':'查看路网','stage':'actual'})])
         result = await self.manager.query_network(state.sender_id, slots['network_id'], slots['_query_payload'])
         return ActionResult(messages=[BotMessage(text=render_result(result))])
 

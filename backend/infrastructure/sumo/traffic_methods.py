@@ -1,0 +1,164 @@
+"""Method-specific native pipelines and strict, explicit data semantics."""
+import math
+from collections import defaultdict
+from pathlib import Path
+import xml.etree.ElementTree as ET
+from .traffic_common import add_trip,allowed_edges,demand_root,departures,native,random_pool,resolve_edge,tool
+from .traffic_io import coordinates,interval,is_xml,number,require,snap,table,time_value,write,xml
+from .environment import find_binary
+
+def file_for(parameters,role):
+    if role not in parameters.input_files:raise ValueError('缺少输入文件：'+role)
+    return Path(parameters.input_files[role])
+
+async def random_demand(p,net,run,runtime,rng):
+    pool=await random_pool(p,net,run,runtime)
+    root=demand_root(p);times=departures(p,net,rng)
+    for i,time in enumerate(times):
+        path=rng.choice(pool);add_trip(root,time,path[0],path[-1],i)
+    return write(run.directory/'demand.trips.xml',root),{'boundary_only':True,'candidate_routes':len(pool),
+        'expected_vehicles':p.vehicle_count if p.vehicle_count is not None else len(allowed_edges(net,p))*{'light':.2,'medium':.8,'heavy':1.5}.get(p.traffic_level,0)*(p.end-p.begin)/3600 if p.rate_vph is None else p.rate_vph*(p.end-p.begin)/3600,
+        'requested_departures':len(times)}
+
+async def od_pair(p,net,run,runtime,rng):
+    a=resolve_edge(net,p.origin,p);b=resolve_edge(net,p.destination,p)
+    for eid in p.via_edge_ids:resolve_edge(net,eid,p)
+    root=demand_root(p);times=departures(p,net,rng)
+    for i,time in enumerate(times):add_trip(root,time,a.getID(),b.getID(),i,p.via_edge_ids)
+    return write(run.directory/'demand.trips.xml',root),{'origin':a.getID(),'destination':b.getID(),'requested_departures':len(times)}
+
+async def geo_od(p,net,run,runtime,rng):
+    rows=table(file_for(p,'od_data'));root=demand_root(p);records=[];index=0;seen=set()
+    for row_number,row in enumerate(rows,2):
+        aliases={'O_lon':'origin_lon','O_lat':'origin_lat','D_lon':'destination_lon','D_lat':'destination_lat','O_time_relative':'depart'}
+        row={aliases.get(k,k):v for k,v in row.items()}
+        require(row,['origin_lon','origin_lat','destination_lon','destination_lat'])
+        if row.get('trip_id'):
+            if row['trip_id'] in seen:raise ValueError('OD trip_id 重复')
+            seen.add(row['trip_id'])
+        a=snap(net,row['origin_lon'],row['origin_lat'],p);b=snap(net,row['destination_lon'],row['destination_lat'],p)
+        if row.get('depart') is not None:
+            if 'vehicle_count' in row:raise ValueError('逐车 depart 与聚合 vehicle_count 不能混用')
+            times=[time_value(row['depart'],p.time_origin)]
+            if not p.begin<=times[0]<p.end:raise ValueError('OD 记录出发时间越界')
+        else:
+            require(row,['vehicle_count']);begin,end=interval(row,p)
+            count=number(row['vehicle_count'],'车辆数',integer=True)
+            times=departures(p,net,rng,begin,end,count=count)
+        for time in times:add_trip(root,time,a.getID(),b.getID(),index);index+=1
+        records.append({'row':row_number,'origin':a.getID(),'destination':b.getID(),'vehicles':len(times)})
+    root[:]=[root[0]]+sorted(list(root)[1:],key=lambda e:float(e.get('depart')))
+    return write(run.directory/'demand.trips.xml',root),{'input_records':len(rows),'mapped_records':records,'expected_exact_count':index}
+
+async def taz_od(p,net,run,runtime,rng):
+    from .traffic_zones import build_zones
+    zones=build_zones(file_for(p,'zones'),net,p)
+    zone_ids={t.get('id') for t in zones.findall('taz')}
+    taz=write(run.directory/'districts.taz.xml',zones)
+    source=file_for(p,'od_matrix');relations=ET.Element('data');expected=0
+    if is_xml(source):
+        root=xml(source)
+        for window in root.findall('interval'):
+            begin,end=interval(window.attrib,p);target=ET.SubElement(relations,'interval',begin=str(begin),end=str(end))
+            for row in window.findall('tazRelation'):
+                require(row.attrib,['from','to','count']);count=number(row.get('count'),'OD 数量',integer=True)
+                if row.get('from') not in zone_ids or row.get('to') not in zone_ids:raise ValueError('OD 矩阵引用未知分区')
+                ET.SubElement(target,'tazRelation',{'from':row.get('from'),'to':row.get('to'),'count':str(count)})
+                expected+=count
+    else:
+        for row in table(source):
+            require(row,['origin_zone','destination_zone','vehicle_count']);begin,end=interval(row,p)
+            if row['origin_zone'] not in zone_ids or row['destination_zone'] not in zone_ids:raise ValueError('OD 矩阵引用未知分区，编号区分前导零')
+            count=number(row['vehicle_count'],'OD 数量',integer=True);expected+=count
+            window=ET.SubElement(relations,'interval',begin=str(begin),end=str(end))
+            ET.SubElement(window,'tazRelation',{'from':row['origin_zone'],'to':row['destination_zone'],'count':str(count)})
+    if not list(relations):raise ValueError('OD 矩阵没有有效数据')
+    matrix=write(run.directory/'od.tazrelation.xml',relations);trips=run.directory/'demand.trips.xml'
+    await native([find_binary('od2trips',runtime.sumo_home),'--taz-files',taz,'--tazrelation-files',matrix,
+        '--vtype','traffic_type','--seed',p.seed,'--scale',p.scale,'-o',trips],run)
+    root=xml(trips);root.insert(0,demand_root(p)[0]);write(trips,root)
+    generated=len(root.findall('trip'))
+    if p.scale==1 and generated!=expected:raise ValueError('od2trips 输出数量与矩阵不符')
+    return trips,{'zones':len(zone_ids),'matrix_vehicles':expected,'expected_exact_count':generated,'scale':p.scale}
+
+async def turn_ratio(p,net,run,runtime,rng):
+    source=file_for(p,'turns');turns=ET.Element('turns');groups=defaultdict(float);seen=set()
+    if is_xml(source):
+        root=xml(source);rows=[{**w.attrib,'from_edge':r.get('from'),'to_edge':r.get('to'),'probability':r.get('probability')}
+            for w in root.findall('interval') for r in w.findall('edgeRelation')]
+    else:rows=table(source)
+    if not rows:raise ValueError('转向比例文件没有记录')
+    for row in rows:
+        require(row,['from_edge','to_edge','probability']);begin,end=interval(row,p)
+        a,b=resolve_edge(net,row['from_edge'],p),resolve_edge(net,row['to_edge'],p)
+        if b not in a.getOutgoing():raise ValueError('转向不是当前路网的合法连接')
+        prob=number(row['probability'],'转向比例')
+        if not 0<=prob<=1:raise ValueError('转向比例必须在0到1之间')
+        key=(a.getID(),b.getID(),begin,end)
+        if key in seen:raise ValueError('重复转向比例记录')
+        seen.add(key);groups[(a.getID(),begin,end)]+=prob
+        window=next((w for w in turns if w.get('begin')==str(begin) and w.get('end')==str(end)),None)
+        if window is None:window=ET.SubElement(turns,'interval',begin=str(begin),end=str(end))
+        ET.SubElement(window,'edgeRelation',{'from':a.getID(),'to':b.getID(),'probability':str(prob)})
+    if any(not math.isclose(total,1,abs_tol=1e-6) for total in groups.values()):raise ValueError('每个入口每个时段的转向比例之和必须为1')
+    source=file_for(p,'inflows')
+    rows=([{**f.attrib,'source_edge':f.get('from'),'vehicle_count':f.get('number')} for f in xml(source).findall('flow')]
+        if is_xml(source) else table(source))
+    flows=demand_root(p);count=0
+    for row in rows:
+        require(row,['source_edge']);begin,end=interval(row,p);a=resolve_edge(net,row['source_edge'],p)
+        if row.get('vehicle_count') is not None:times=departures(p,net,rng,begin,end,count=number(row['vehicle_count'],'车辆数',integer=True))
+        else:
+            require(row,['rate_vph']);times=departures(p,net,rng,begin,end,rate=number(row['rate_vph'],'入口流率',positive=True))
+        # Use explicit departures so route construction cannot silently alter the requested quantity.
+        for time in times:
+            ET.SubElement(flows,'flow',id='inflow_'+str(count),**{'from':a.getID(),'begin':str(time),'end':str(min(end,time+.001)),'number':'1','type':'traffic_type'});count+=1
+    sinks=[e.getID() for e in allowed_edges(net,p) if e.is_fringe(e._outgoing)]
+    if not sinks:raise ValueError('未找到合法出口道路')
+    generated=run.directory/'turn.rou.xml'
+    await native([find_binary('jtrrouter',runtime.sumo_home),'-n',p.source_file,'-r',write(run.directory/'inflows.xml',flows),
+        '-t',write(run.directory/'turns.xml',turns),'--sink-edges',','.join(sinks),'--seed',p.seed,'-o',generated],run)
+    return generated,{'turn_relations':len(rows),'expected_exact_count':count,'ratio_validation':'sum_1_and_legal_connections'}
+
+async def gps(p,net,run,runtime,rng):
+    source=file_for(p,'gps');rows=table(source) if not is_xml(source) else [
+        {'vehicle_id':v.get('id'),'timestamp':t.get('time'),'lon':v.get('x'),'lat':v.get('y')}
+        for t in xml(source).findall('timestep') for v in t.findall('vehicle')]
+    groups=defaultdict(list)
+    for row in rows:
+        require(row,['vehicle_id','timestamp','lon','lat']);time=time_value(row['timestamp'],p.time_origin)
+        x,y=coordinates(net,row['lon'],row['lat'],p)
+        # mapTrace may return a prefix when an outlier has no candidates.
+        # Validate every point before calling it and again against its result.
+        if not any(edge.allows(p.vehicle_class) and not edge.getID().startswith(':')
+                for edge,distance in net.getNeighboringEdges(x,y,p.max_snap_distance_m)):
+            raise ValueError('轨迹坐标附近没有允许该车型通行的候选道路')
+        groups[row['vehicle_id']].append((time,x,y))
+    trace=run.directory/'gps.trace';mapping={};lines=[]
+    for index,(vehicle,points) in enumerate(sorted(groups.items())):
+        points.sort();times=[a[0] for a in points]
+        if len(points)<2 or len(set(times))!=len(times):raise ValueError('每辆车至少需要两个不同时间的轨迹点')
+        if not p.begin<=times[0]<p.end or times[-1]>p.end:raise ValueError('轨迹时间超出生成时段')
+        tid='gps_'+str(index);mapping[tid]=(vehicle,times[0]);lines.append(tid+': '+' '.join(f'{x},{y}' for t,x,y in points))
+    trace.write_text('\n'.join(lines)+'\n',encoding='utf-8');matched=run.directory/'matched.rou.xml'
+    await native(tool(runtime,'route/tracemapper.py')+['-n',p.source_file,'-t',str(trace),'-o',str(matched),
+        '--delta',str(p.max_snap_distance_m),'--fill-gaps',str(p.gps_fill_gaps_m),'--vehicle-class',p.vehicle_class,'--direction'],run)
+    routes={r.get('id'):r.get('edges','') for r in xml(matched).findall('route')}
+    if set(routes)!=set(mapping) or any(not r for r in routes.values()):raise ValueError('部分 GPS 轨迹未匹配，未发布不完整车流')
+    from .network_query import _distance
+    for tid,(name,depart) in mapping.items():
+        shapes=[lane.getShape() for edge in routes[tid].split() for lane in resolve_edge(net,edge,p).getLanes() if lane.allows(p.vehicle_class)]
+        if any(min(_distance((x,y),shape) for shape in shapes)>p.max_snap_distance_m for t,x,y in groups[name]):
+            raise ValueError('部分轨迹点没有被最终匹配路线覆盖，未发布不完整车流')
+    root=demand_root(p)
+    for tid,(name,depart) in sorted(mapping.items(),key=lambda kv:(kv[1][1],kv[0])):
+        vehicle=ET.SubElement(root,'vehicle',id=tid,depart=str(depart),type='traffic_type');ET.SubElement(vehicle,'route',edges=routes[tid])
+    return write(run.directory/'gps.vehicles.xml',root),{'input_vehicles':len(mapping),'expected_exact_count':len(mapping),
+        'mapping':{tid:{'source_id':name,'depart':depart} for tid,(name,depart) in mapping.items()},'fill_gaps_m':p.gps_fill_gaps_m,
+        'accuracy':'not_measured_without_ground_truth'}
+
+async def detector(p,net,run,runtime,rng):
+    from .traffic_detector import build_detector_demand
+    return await build_detector_demand(p,net,run,runtime,rng)
+
+BUILDERS={'random':random_demand,'od_pair':od_pair,'geo_od':geo_od,'taz_od':taz_od,'turn_ratio':turn_ratio,'detector':detector,'gps':gps}

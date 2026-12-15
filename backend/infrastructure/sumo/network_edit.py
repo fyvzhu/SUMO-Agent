@@ -324,6 +324,15 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
                 '--output.street-names', 'true', '--offset.disable-normalization', 'true', '--output-file', str(candidate)]
             await execute(command, directory, 'rebuild')
             _, candidate_root = _read(candidate)
+            # PlainXML keeps the existing XY geometry; retain its geographic frame.
+            source_location=root.find('location')
+            if source_location is not None:
+                target_location=candidate_root.find('location')
+                if target_location is None:target_location=ET.SubElement(candidate_root,'location')
+                boundary=target_location.get('convBoundary')
+                target_location.attrib.update(source_location.attrib)
+                if boundary:target_location.set('convBoundary',boundary)
+                ET.ElementTree(candidate_root).write(candidate,encoding='utf-8',xml_declaration=True)
             run.content['edit_diff'] = _diff(_snapshot(root), _snapshot(candidate_root))
             await notify('正在执行 SUMO 加载和路径诊断')
             from .network_processing import condition_network

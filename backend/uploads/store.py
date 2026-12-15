@@ -10,9 +10,10 @@ import uuid
 from pathlib import Path
 
 from .parsing import MAX_UPLOAD_BYTES, merge_boxes, parse_upload
+from .traffic_inputs import TrafficInputs
 
 
-class UploadStore:
+class UploadStore(TrafficInputs):
     def __init__(self, root: str | Path):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)

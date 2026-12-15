@@ -44,17 +44,20 @@ class DialogueEngine:
         if user_message.session_id:
             state.select_session(user_message.session_id)
         for session in state.sessions:
-            if user_message.session_id and session.session_id!=user_message.session_id:
-                continue
             for turn in session.turns:
+                if (user_message.session_id and session.session_id!=user_message.session_id
+                        and turn.user_message.session_id!=user_message.session_id):
+                    continue
                 if turn.user_message.message_id == user_message.message_id:
                     return ProcessResult(sender_id=state.sender_id, message_id=user_message.message_id,
-                                         messages=turn.bot_messages)
+                                         messages=turn.bot_messages,session_id=session.session_id)
         # 1. 开启Session
         self._prepare_session(state)
 
         # 2. 开启turn
         self._begin_turn(state, user_message)
+        logger.info('Dialogue turn started user_id={} session_id={} turn_id={} ordinal={}',
+            state.sender_id,state.current_session_id,state.pending_turn.turn_id,len(state.current_session().turns)+1)
 
         # 3. 判断消息类型
         # 3.1 文本消息类型
@@ -74,16 +77,22 @@ class DialogueEngine:
         if msgs:
             from backend.task.flow.uploads import upload_control
             msgs[-1].upload = upload_control(state)
+            from backend.task.flow.visualization import edit_preview
+            preview=edit_preview(state)
+            if preview:msgs[-1].visualization=preview
         state.pending_turn.bot_messages.extend(msgs)
 
         # 5. 提交
         state.commit_turn()
+        logger.info('Dialogue turn committed session_id={} turn_id={} messages={}',
+            state.current_session_id,state.current_session().turns[-1].turn_id,len(msgs))
 
         # 6. 返回
         return ProcessResult(
             sender_id=user_message.sender_id,
             message_id=user_message.message_id,
-            messages=msgs
+            messages=msgs,
+            session_id=state.current_session_id
         )
 
 
@@ -109,10 +118,12 @@ class DialogueEngine:
         # 2.2 session存在
         # a) 检查session是否可用(规则：会话时间 是否超时) 超时(1)关闭当前session (2)清空session的相关信息 (3)开启session)
         now = time.time()
-        if now - current_session.last_activity_at > 60 * 60:
-            state.close_session()
-            state.reset_running_state_for_new_session()
-            state.start_session()
+        if current_session.closed_at is not None or now - current_session.last_activity_at > 60 * 60:
+            old_id=current_session.session_id
+            idle_seconds=now-current_session.last_activity_at
+            state.expire_session(now)
+            logger.info('Session idle timeout user_id={} old_session={} new_session={} idle_seconds={:.3f}',
+                state.sender_id,old_id,state.current_session_id,idle_seconds)
         # b) 存在且可用 (更新当前session的激活时间)
         else:
             current_session.last_activity_at = now
@@ -191,6 +202,9 @@ class DialogueEngine:
                               flows: FlowsList) -> list[BotMessage]:
 
         obj = user_message.object
+        if obj is not None and obj.type in {'demand_input','demand'}:
+            from backend.task.flow.traffic_objects import handle_traffic_object
+            return await handle_traffic_object(self,state,obj)
         if obj is not None and obj.type == 'upload':
             from backend.task.flow.uploads import handle_uploaded_object
             return await handle_uploaded_object(self, state, user_message)
@@ -215,7 +229,7 @@ class DialogueEngine:
                                 title='路网任务' if obj.type == 'job' else (record.get('filename') or record.get('name') or '路网'),
                                 attributes={key: value for key, value in record.items() if key in allowed})
         state.set_focused_object(verified)
-        if obj.type == 'network' and state.active_task and state.active_task.flow_id in {'network_query','network_edit'}:
+        if obj.type == 'network' and state.active_task and state.active_task.flow_id in {'network_query','network_edit','traffic_generation'}:
             flow = flows.get_flow_by_id(state.active_task.flow_id)
             policy = self.task_handler.processor.policies.get(flow)
             # A filename and UUID can refer to the same source. Canonicalize the
@@ -231,7 +245,7 @@ class DialogueEngine:
                 task.slots.pop('_choices',None)
             policy.apply_updates(state,flow,{'network_id':obj.id},self.task_handler.processor,flows)
             task.slots['_network_aliases']=[value for value in aliases if value]
-            if task.flow_id=='network_query':
+            if task.flow_id in {'network_query','traffic_generation'}:
                 # The user already requested this read-only operation; choosing
                 # its missing resource completes collection, it is not a new intent.
                 result=await self.task_handler.handle(state,commands=[])

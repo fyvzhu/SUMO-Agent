@@ -31,7 +31,7 @@ class DialogueService:
             state=await self.dialogue_repository.load(sender_id)
             session=state.new_session()
             await self.dialogue_repository.save(state)
-            logger.info('Session created session_id={}',session.session_id)
+            logger.info('Session created user_id={} session_id={}',sender_id,session.session_id)
             return self._session_view(session)
 
     @staticmethod
@@ -47,6 +47,18 @@ class DialogueService:
         return {'sessions':[self._session_view(s) for s in reversed(state.sessions)],
                 'current_session_id':state.current_session_id}
 
+    async def delete_session(self,sender_id,session_id):
+        index=hashlib.sha256(sender_id.encode('utf-8')).digest()[0]%len(_LOCKS)
+        async with _LOCKS[index]:
+            state=await self.dialogue_repository.load(sender_id)
+            state.delete_session(session_id)
+            state._snapshot_session()
+            await self.dialogue_repository.save(state)
+            logger.info('Session deleted user_id={} session_id={} selected_session={}',
+                sender_id,session_id,state.current_session_id)
+            return {'deleted_session_id':session_id,'current_session_id':state.current_session_id,
+                'sessions':[self._session_view(s) for s in reversed(state.sessions)]}
+
     async def handle_message(self, user_message: UserMessage) -> ProcessResult:
         """
         核心处理逻辑(IO：很慢/计算:调用LLM以及执行引擎、比较慢)
@@ -60,13 +72,14 @@ class DialogueService:
             if user_message.session_id:
                 dialogue_state.select_session(user_message.session_id)
             for session in dialogue_state.sessions:
-                if user_message.session_id and session.session_id!=user_message.session_id:
-                    continue
                 for turn in session.turns:
+                    if (user_message.session_id and session.session_id!=user_message.session_id
+                            and turn.user_message.session_id!=user_message.session_id):
+                        continue
                     if turn.user_message.message_id == user_message.message_id:
                         if turn.user_message.to_dict() != user_message.to_dict():
                             raise ValueError('message_id 已用于另一条消息，请使用新的消息 ID。')
-                        return ProcessResult(user_message.sender_id, user_message.message_id, turn.bot_messages)
+                        return ProcessResult(user_message.sender_id, user_message.message_id, turn.bot_messages,session.session_id)
             with logger.contextualize(session_id=user_message.session_id or dialogue_state.current_session_id or '-'):
                 process_result = await self.dialogue_engine.handle_dialogue(dialogue_state, user_message)
             current=dialogue_state.current_session()

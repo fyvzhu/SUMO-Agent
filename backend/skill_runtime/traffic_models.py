@@ -1,0 +1,75 @@
+"""Public demand snapshots; filesystem bindings exist only in trusted parameters."""
+from typing import Literal
+from pydantic import BaseModel,ConfigDict,Field,StrictInt,StrictFloat,model_validator
+
+TRAFFIC_SKILLS={
+    'random':'traffic-random-generation-skill','od_pair':'traffic-od-pair-generation-skill',
+    'geo_od':'traffic-geo-od-generation-skill','taz_od':'traffic-taz-od-generation-skill',
+    'turn_ratio':'traffic-turn-ratio-generation-skill','detector':'traffic-detector-generation-skill',
+    'gps':'traffic-gps-generation-skill'}
+METHOD_LABELS=dict(zip(TRAFFIC_SKILLS,['边界随机车流','指定起终点','经纬度 OD 数据','交通分区 OD 矩阵','交叉口转向比例','道路检测器流量','GPS 车辆轨迹']))
+ROLES={'od_data','zones','od_matrix','inflows','turns','detectors','counts','route_pool','gps'}
+REQUIRED_ROLES={'random':(),'od_pair':(),'geo_od':('od_data',),'taz_od':('zones','od_matrix'),
+    'turn_ratio':('inflows','turns'),'detector':('counts',),'gps':('gps',)}
+ROLE_LABELS={'od_data':'经纬度 OD 数据','zones':'交通分区','od_matrix':'分区 OD 矩阵',
+    'inflows':'入口流量','turns':'转向比例','detectors':'检测器位置映射','counts':'检测器计数',
+    'route_pool':'候选路线池','gps':'GPS 轨迹'}
+LEVEL_RATIOS={'light':0.2,'medium':0.8,'heavy':1.5}
+
+class TrafficRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
+    method:Literal['random','od_pair','geo_od','taz_od','turn_ratio','detector','gps']|None=None
+    network_id:str|None=Field(default=None,min_length=1,max_length=128)
+    source_sha256:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
+    traffic_level:Literal['light','medium','heavy']|None=None
+    begin:StrictFloat=Field(default=0,ge=0)
+    end:StrictFloat=Field(default=3600,gt=0)
+    vehicle_count:StrictInt|None=Field(default=None,gt=0)
+    rate_vph:StrictFloat|None=Field(default=None,gt=0)
+    arrival_process:Literal['poisson','uniform','constant']='poisson'
+    vehicle_class:Literal['passenger','bus','truck','bicycle']='passenger'
+    seed:StrictInt=Field(default=42,ge=0,le=2147483647)
+    origin:str|None=Field(default=None,min_length=1,max_length=200)
+    destination:str|None=Field(default=None,min_length=1,max_length=200)
+    via_edge_ids:list[str]=Field(default_factory=list,max_length=1000)
+    inputs:dict[str,str]=Field(default_factory=dict)
+    crs:Literal['EPSG:4326','local_xy']='EPSG:4326'
+    time_origin:str|None=Field(default=None,max_length=80)
+    engine:Literal['route_sampler','dfrouter']='route_sampler'
+    max_snap_distance_m:StrictFloat=Field(default=100,gt=0)
+    gps_fill_gaps_m:StrictFloat=Field(default=0,ge=0)
+    scale:StrictFloat=Field(default=1,gt=0)
+
+    @model_validator(mode='after')
+    def valid_values(self):
+        if self.end<=self.begin:raise ValueError('结束时间必须晚于开始时间')
+        if self.vehicle_count is not None and self.rate_vph is not None:raise ValueError('车辆总数和小时流率只能选择一种')
+        if set(self.inputs)-ROLES:raise ValueError('未知车流文件角色')
+        import re
+        if any(not re.fullmatch(r'(?:upload:|resource:)?[A-Za-z0-9_-]{1,128}',v) for v in self.inputs.values()):
+            raise ValueError('输入必须是已登记资源编号，不能是路径')
+        return self
+
+    def required_missing(self):
+        missing=[]
+        if not self.method:missing.append('method')
+        if not self.network_id:missing.append('network_id')
+        if self.method in {'random','od_pair'}:
+            if self.vehicle_count is None and self.rate_vph is None and not self.traffic_level:missing.append('traffic_level')
+        if self.method=='od_pair':missing.extend(k for k in ('origin','destination') if not getattr(self,k))
+        if self.method:missing.extend('inputs.'+r for r in REQUIRED_ROLES[self.method] if r not in self.inputs)
+        if self.method=='detector' and self.engine=='dfrouter' and 'detectors' not in self.inputs:missing.append('inputs.detectors')
+        return missing
+
+    def validate_complete(self):
+        missing=self.required_missing()
+        if getattr(self,'source_file',None):missing=[k for k in missing if k!='network_id']
+        if missing:raise ValueError('车流参数尚缺：'+', '.join(missing))
+
+class TrafficParameters(TrafficRequest):
+    source_file:str
+    input_files:dict[str,str]=Field(default_factory=dict)
+    def validate_complete(self):
+        missing=[k for k in self.required_missing() if k!='network_id' and not (k.startswith('inputs.') and k[7:] in self.input_files)]
+        if missing:raise ValueError('车流参数尚缺：'+', '.join(missing))
+        if not self.source_sha256:raise ValueError('执行需要源路网版本摘要')

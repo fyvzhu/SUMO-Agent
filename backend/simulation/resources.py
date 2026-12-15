@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from backend.model.network_record import NetworkRecord
 
-ARTIFACT_KINDS = frozenset({"network", "osm", "metadata", "log"})
+ARTIFACT_KINDS = frozenset({"network", "osm", "poly", "metadata", "log", "routes"})
 
 
 class JobConflictError(ValueError):
@@ -41,6 +41,14 @@ def job_view(row) -> dict:
         'FAILED': failure_message(row.error),
         'CANCELED': '路网生成任务已取消。',
     }.get(row.status)
+    parameters=json.loads(row.parameters_json)
+    if parameters.get('network_type')=='traffic':
+        notification={'SUCCESS':'车流已生成并通过必要校验，可在右侧“仿真资源栏”的“车流”中查看和下载。',
+            'FAILED':'车流生成失败，未加入仿真资源。详细原因已记录在后端日志中。','CANCELED':'车流生成任务已取消。'}.get(row.status)
+        if row.status=='SUCCESS' and row.progress=='completed_empty_demand':
+            notification='本次有效需求为0辆，已保存并通过加载校验。可在右侧查看，或调整车流程度、数量及生成时长。'
+    if row.status=='SUCCESS' and parameters.get('network_type')=='background':
+        notification='背景处理已完成，可在右侧查看背景结果并下载查看包。'
     return {
         "id": row.id, "job_id": row.id, "network_id": row.network_id,
         "request_id": row.request_id, "status": row.status, "progress": row.progress,
@@ -68,8 +76,17 @@ def public_metadata(raw: dict) -> dict:
                                "max_lon", "max_lat", "minlon", "minlat", "maxlon", "maxlat"}
                        and numeric(child) for key, child in value.items())
         return False
-    allowed = ("nodes", "edges", "tls_count", "bbox", "validated")
+    allowed = ("nodes", "edges", "tls_count", "bbox", "validated", "background_supported", "vehicle_count", "begin", "end")
     result = {key: value for key, value in raw.items() if key in allowed and numeric(value)}
+    if raw.get('network_type')=='traffic' or raw.get('method') in {'random','od_pair','geo_od','taz_od','turn_ratio','detector','gps'}:
+        result.update({k:raw[k] for k in ('method','arrival_process','source_sha256') if isinstance(raw.get(k),str)})
+        result['resource_type']='demand'
+        report=raw.get('validation',{})
+        fields={'expected_exact_count','expected_vehicles','requested_departures','boundary_only','sumo_load','strict_routing',
+            'simulation_executed','fit_scope','observations','engine','input_vehicles','input_records','candidate_routes',
+            'mapping_count','scale','matrix_vehicles','zones','fill_gaps_m','accuracy','routing_status'}
+        result['traffic_validation']={k:v for k,v in report.items() if k in fields and (isinstance(v,(str,bool,int,float)) or v is None)}
+    # Background diagnostics remain in internal manifests/logs, never public UI metadata.
     if raw.get('download_source') in {'osm_map', 'overpass'}:
         result['download_source'] = raw['download_source']
     if raw.get('quality_status') in {'pass', 'review_required', 'fail'}:
@@ -78,6 +95,7 @@ def public_metadata(raw: dict) -> dict:
         result['network_type'] = raw['network_type']
     elif raw.get('skill') == 'simplified-network-generation-skill':
         result['network_type'] = 'simplified'
+    elif raw.get('network_type')=='background':result['network_type']='real'
     report = raw.get('validation')
     if isinstance(report, dict):
         statuses = {'pass','review_required','fail','not_applicable'}
@@ -114,12 +132,13 @@ def public_metadata(raw: dict) -> dict:
 
 def network_view(row) -> dict:
     kinds = json.loads(row.artifacts_json)
-    raw_filename = kinds.get('network')
+    raw_filename = kinds.get('network') or kinds.get('routes')
     filename = (PureWindowsPath(raw_filename).name if isinstance(raw_filename,str)
                 and not PureWindowsPath(raw_filename).is_absolute()
                 and not Path(raw_filename).is_absolute() else None)
     return {
         "id": row.id, "network_id": row.id, "job_id": row.job_id,
+        'type':'demand' if json.loads(row.parameters_json).get('network_type')=='traffic' else 'network',
         'filename':filename, 'name':filename or json.loads(row.parameters_json).get('network_name') or row.id,
         "status": row.status, "parameters": json.loads(row.parameters_json),
         'session_id':json.loads(row.parameters_json).get('session_id'),
@@ -144,14 +163,15 @@ class ResourceAccess:
                 allowed.add(None)
         return allowed
 
-    async def list_networks(self, owner_id: str,session_id=None) -> list:
+    async def list_networks(self, owner_id: str,session_id=None,resource_type='network') -> list:
         allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             rows = (await session.scalars(select(NetworkRecord).where(
                 NetworkRecord.owner_id == owner_key(owner_id),
                 NetworkRecord.status == "SUCCESS",
             ).order_by(NetworkRecord.created_at.desc()))).all()
-            return [network_view(row) for row in rows if session_id is None or json.loads(row.parameters_json).get('session_id') in allowed]
+            return [network_view(row) for row in rows if (session_id is None or json.loads(row.parameters_json).get('session_id') in allowed)
+                and (json.loads(row.parameters_json).get('network_type')=='traffic')==(resource_type=='traffic')]
 
     async def get_network(self, owner_id: str, network_id: str,session_id=None) -> dict | None:
         allowed=await self._allowed_sessions(owner_id,session_id)

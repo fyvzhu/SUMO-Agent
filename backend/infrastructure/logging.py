@@ -1,7 +1,10 @@
-"""One terminal sink for application, Python logging and ASGI logs."""
+"""Contextual console and rotating UTF-8 file logs for application and ASGI."""
+import inspect
 import logging
 import re
 import sys
+import traceback
+from pathlib import Path
 
 from loguru import logger
 
@@ -19,19 +22,31 @@ class InterceptHandler(logging.Handler):
             level = logger.level(record.levelname).name
         except ValueError:
             level = record.levelno
-        logger.opt(exception=record.exc_info).log(level, redact(record.getMessage()))
+        frame, depth = inspect.currentframe(), 0
+        while frame and (depth == 0 or frame.f_code.co_filename == logging.__file__):
+            frame = frame.f_back
+            depth += 1
+        logger.opt(depth=depth, exception=record.exc_info).log(level, redact(record.getMessage()))
 
 
-def configure_logging(level='INFO'):
+def configure_logging(level='INFO', log_dir=None, rotation='10 MB', retention='7 days'):
     # Idempotent under repeated lifespan entry and Windows development reload.
     logger.remove()
     logger.configure(extra={'request_id': '-', 'job_id': '-', 'session_id':'-'})
     def scrub(record):
         record['message'] = redact(record['message'])
+        if record['exception']:
+            exception = record['exception']
+            record['message'] += '\n' + redact(''.join(traceback.format_exception(*exception)))
+            record['exception'] = None
         return True
-    logger.add(sys.stderr, level=level, backtrace=False, diagnose=False, filter=scrub,
-        format='<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> '
-               '| request={extra[request_id]} job={extra[job_id]} session={extra[session_id]} | {name}:{function}:{line} | {message}')
+    directory = Path(log_dir) if log_dir is not None else Path(__file__).resolve().parents[1] / 'log'
+    directory.mkdir(parents=True, exist_ok=True)
+    fmt = ('<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> '
+           '| request={extra[request_id]} job={extra[job_id]} session={extra[session_id]} | {name}:{function}:{line} | {message}')
+    logger.add(sys.stderr, level=level, backtrace=False, diagnose=False, filter=scrub, format=fmt)
+    logger.add(directory/'app.log', level=level, encoding='utf-8', colorize=False,
+               rotation=rotation, retention=retention, backtrace=False, diagnose=False, filter=scrub, format=fmt)
     handler = InterceptHandler()
     logging.basicConfig(handlers=[handler], level=level, force=True)
     for name in ('uvicorn', 'uvicorn.error', 'uvicorn.access'):

@@ -9,6 +9,7 @@ from sqlalchemy import text
 from backend.api.router.chat_router import router as chat_router
 from backend.api.router.network_router import router as network_router
 from backend.api.router.upload_router import router as upload_router
+from backend.api.router.traffic_router import router as traffic_router
 from backend.api.dependencies import init_dialogue_engine
 from backend.config.config import settings
 from backend.infrastructure import database
@@ -18,20 +19,27 @@ from backend.skill_runtime.runtime import SkillRuntime
 from backend.simulation import NetworkJobManager
 from backend.infrastructure.logging import configure_logging, logger
 
+# Configure before ASGI startup so startup failures also reach the file sink.
+configure_logging(settings.log_level, settings.log_dir, settings.log_rotation, settings.log_retention)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    configure_logging(settings.log_level)
     logger.info('Starting SUMO Agent')
     database.init_db_engine()
     manager = None
     try:
         await database.create_tables()
+        logger.info('Database initialization succeeded')
         runtime = SkillRuntime(
             settings.skill_root, timeout_seconds=settings.skill_timeout_seconds,
             http_timeout_seconds=settings.http_timeout_seconds,
             netconvert_binary=settings.netconvert_binary, sumo_home=settings.sumo_home,
             user_agent=settings.osm_user_agent,
+            background_timeout_seconds=settings.background_timeout_seconds,
+            background_http_timeout_seconds=settings.background_http_timeout_seconds,
+            background_attempts=settings.background_attempts,
+            background_cache_ttl_seconds=settings.background_cache_ttl_seconds,
+            background_cache_root=settings.background_cache_root,
         )
         manager = NetworkJobManager(database.async_session, settings.output_root,
                                     runtime, settings.max_concurrent_jobs, legacy_workspace_root=settings.workspace_root)
@@ -40,7 +48,11 @@ async def lifespan(app: FastAPI):
         init_dialogue_engine(manager)
         await manager.start()
         app.state.job_manager = manager
+        logger.info('SUMO Agent startup succeeded; background cache={} logs={}',settings.background_cache_root,settings.log_dir)
         yield
+    except Exception:
+        logger.exception('SUMO Agent application lifecycle failed')
+        raise
     finally:
         if manager is not None:
             await manager.close()
@@ -52,6 +64,7 @@ app = FastAPI(title='SUMO Agent', description='本地单用户交通路网工作
 app.include_router(chat_router)
 app.include_router(network_router)
 app.include_router(upload_router)
+app.include_router(traffic_router)
 
 
 @app.middleware('http')

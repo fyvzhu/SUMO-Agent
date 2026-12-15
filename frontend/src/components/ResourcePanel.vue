@@ -2,10 +2,10 @@
 import { computed, ref } from 'vue'
 import ResourceCard from './ResourceCard.vue'
 const props = defineProps({ resources: Array, categories: Array, jobs: Array, busy: Boolean, loading: Boolean, error: String, canceling: Object, downloading: String, disabled: Boolean })
-defineEmits(['send', 'download', 'cancel', 'inspect'])
+defineEmits(['send', 'download', 'cancel', 'inspect','preview','bundle'])
 const activeType = ref('network')
 const category = computed(() => props.categories.find((item) => item.type === activeType.value) ?? props.categories[0])
-const visibleResources = computed(() => props.resources.filter((item) => item.type === activeType.value))
+const visibleResources = computed(() => props.resources.filter((item) => item.type === activeType.value || activeType.value==='demand' && item.type==='demand_input'))
 </script>
 
 <template>
@@ -16,7 +16,7 @@ const visibleResources = computed(() => props.resources.filter((item) => item.ty
     <div id="resource-list" class="sidebar-list" role="tabpanel" :aria-labelledby="`tab-${category.type}`">
       <p v-if="loading && !visibleResources.length" class="sidebar-empty">正在加载资源…</p>
       <p v-else-if="!visibleResources.length" class="sidebar-empty">{{ category.empty }}</p>
-      <ResourceCard v-for="resource in visibleResources" :key="`${resource.type}:${resource.id}`" :resource="resource" :category="category" :busy="busy" :disabled="disabled" :downloading="downloading" @send="$emit('send', $event)" @download="(resource, kind) => $emit('download', resource, kind)" />
+      <ResourceCard v-for="resource in visibleResources" :key="`${resource.type}:${resource.id}`" :resource="resource" :category="category" :busy="busy" :disabled="disabled" :downloading="downloading" @send="$emit('send', $event)" @download="(resource, kind) => $emit('download', resource, kind)" @preview="$emit('preview',$event)" @bundle="(resource,style)=>$emit('bundle',resource,style)" />
     </div>
   </aside>
 </template>

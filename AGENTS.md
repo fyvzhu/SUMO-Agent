@@ -1,0 +1,19 @@
+# 项目开发约束
+
+- 开始或恢复工作先读 HANDOFF.md 与 AGENT_LEARNINGS.md，以实际源码和测试证据核实状态；不得把已讨论方案当成已实现功能。
+- 保留 E_Agent 的多轮澄清、会话记忆、任务挂起/恢复及60分钟滑动空闲超时；不同 Session 的上下文、选择对象和资源必须隔离，详见 AGENT_LEARNINGS.md。
+- 生产代码不得导入 tests 或依赖测试夹具。复用已有测试与正式实现，数据库测试使用隔离 MySQL，禁止清理业务库；验证命令见 HANDOFF.md。
+- 保持 API 的 user_id 为规范名称；内部 sender_id 存储与旧客户端兼容有意保留，勿机械全局替换；详见 AGENT_LEARNINGS.md。
+- 采用 SKILL.md frontmatter + scripts/references/assets 和显式 SkillRegistry；不得恢复独立 skill.yaml，不从文档动态执行任意代码；详见 AGENT_LEARNINGS.md。
+- 意图规划保留“规则、Task结构、Chitchat结构”，使用受约束工具输出；现有轨道仅 task/chitchat，勿靠堆砌提示词或放松校验修补结构错误；详见 AGENT_LEARNINGS.md。
+- 已提供完整参数时跳过重复收集；缺参按当前模式逐步澄清。生成/修改必须由服务端核验用户确认，不让模型代签；详见 AGENT_LEARNINGS.md。
+- 上传按钮只放在具体参数/文件收集消息下，文案“上传相关文件”；界面保持左会话、中聊天、右资源，不显示 Turn、任务记录或背景处理状态；详见 AGENT_LEARNINGS.md。
+- 简化路网固定双向，只收集 nx×ny、道路长度和车道数，保留边界延伸道路；界面不额外称其“开放路网”；详见 AGENT_LEARNINGS.md。
+- 真实路网保留六种区域入口，不添加人为面积上限；区分范围外包矩形与精确裁剪。保留道路名称、共享校验及连通核心/连接修复；详见 AGENT_LEARNINGS.md。
+- 默认输出到当前用户/session/新时间目录；显式指定目录使用受控绑定，禁止覆盖已有文件、绕过归属或版本检查；详见 AGENT_LEARNINGS.md。
+- 背景默认自动独立准备，失败不影响合格道路发布；保留缓存校验、分类重试、独立时限及工具预检查，诊断留日志/manifest；详见 AGENT_LEARNINGS.md。
+- 统一复用 Loguru 控制台＋backend/log/app.log；日志记录操作结果和真实原因，并保留关联编号、调用位置及脱敏；详见 AGENT_LEARNINGS.md。
+- 安装依赖前检查本项目 .venv，缺少才安装；实际新增依赖登记 new_requirements.txt，运行依赖维护 requirements.txt；详见 AGENT_LEARNINGS.md。
+- 用户要求先讨论时不提前实现；已授权范围内完成代码和相应验证，勿用“文件存在/加载通过”代替实际功能、拥堵或真实数据精度验证；详见 AGENT_LEARNINGS.md。
+- 保留已有未提交改动；提交、推送、合并、清理数据或停止用户服务须有对应授权；不读取或记录凭据。Windows/编码及安全执行经验见 AGENT_LEARNINGS.md。
+

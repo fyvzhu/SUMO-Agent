@@ -83,11 +83,13 @@ class BotMessage:
     text: str | None = None  # 主要回复消息的内容
     object: FocusedObject | None = None  # 扩展字段
     upload: dict | None = None
+    visualization: dict | None = None
 
     def to_dict(self) -> Dict[str, Any]:
         result = {"text": self.text, "object": self.object.to_dict() if self.object else None}
         if self.upload is not None:
             result['upload'] = dict(self.upload)
+        if self.visualization is not None:result['visualization']=dict(self.visualization)
         return result
 
     @classmethod
@@ -96,6 +98,7 @@ class BotMessage:
             text=data.get('text'),
             object=FocusedObject.from_dict(data['object']) if data.get('object') else None,
             upload=data.get('upload'),
+            visualization=data.get('visualization'),
         )
 
 
@@ -104,6 +107,7 @@ class ProcessResult:
     sender_id: str  # 用户ID
     message_id: str  # 消息ID(内部生成)
     messages: list[BotMessage]  # 回复消息（机器人回复的所有消息都给前端）
+    session_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -113,3 +117,4 @@ class ChatHistoryMessage:
     text: str | None = None
     object: FocusedObject | None = None
     upload: dict | None = None
+    visualization: dict | None = None

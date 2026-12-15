@@ -15,6 +15,8 @@ UPLOAD_STEPS = {'polygon': 'collect_polygon_upload', 'od_extent': 'collect_od_up
 
 def upload_for_history(control) -> dict | None:
     """Hide old mode-menu controls; retain consumed file prompts with current copy."""
+    if isinstance(control,dict) and control.get('traffic_role'):
+        return {**control,'label':'上传相关文件'}
     if not isinstance(control, dict) or control.get('area_mode') not in FILE_MODES:
         return None
     return {**control, 'label': '上传相关文件'}
@@ -22,6 +24,10 @@ def upload_for_history(control) -> dict | None:
 
 def upload_control(state) -> dict | None:
     task = state.active_task
+    if task and task.flow_id=='traffic_generation' and task.step_id=='collect' and task.slots.get('_next_upload_role'):
+        role=task.slots['_next_upload_role']
+        token=hashlib.sha256(json.dumps([task.task_id,role,task.slots.get('inputs',{}),state.current_session_id],sort_keys=True).encode()).hexdigest()
+        return {'task_id':token,'label':'上传相关文件','accept':'.csv,.xml,.geojson,.json,.zip','traffic_role':role}
     if (task is None or task.flow_id != "real_network_generation"
             or task.slots.get("network_type", "real") != "real"):
         return None
@@ -47,6 +53,15 @@ async def handle_uploaded_object(engine, state, user_message) -> list[BotMessage
     if store is None:
         raise ValueError("当前上传服务不可用。")
     task = state.active_task
+    if task.flow_id=='traffic_generation':
+        descriptor=await asyncio.to_thread(store.get_input,state.sender_id,obj.id,state.current_session_id)
+        role=control['traffic_role']
+        if descriptor['role']!=role:raise ValueError('文件角色与当前收集要求不一致')
+        flow=engine.task_handler.flows.get_flow_by_id(task.flow_id)
+        policy=engine.task_handler.processor.policies.get(flow)
+        policy.apply_updates(state,flow,{'inputs':{role:'upload:'+obj.id}},engine.task_handler.processor,engine.task_handler.flows)
+        messages=await engine.task_handler.handle(state,commands=[])
+        return [BotMessage(text=f"已接收{descriptor['name']}，共{descriptor['records']}条记录。"),*messages]
     descriptor = await asyncio.to_thread(store.get, state.sender_id, obj.id, task.task_id)
     mode = task.slots.get("area_mode")
     if mode not in descriptor["available_modes"]:

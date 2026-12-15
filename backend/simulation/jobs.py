@@ -17,9 +17,10 @@ from backend.simulation.worker import Worker
 from backend.simulation.output_paths import OutputStore
 from backend.infrastructure.logging import logger
 from backend.simulation.network_operations import NetworkOperations
+from backend.simulation.traffic_operations import TrafficOperations
 
 
-class NetworkJobManager(NetworkOperations, ResourceAccess, Worker):
+class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Worker):
     supports_sessions=True
     def __init__(self, session_factory, workspace_root: Path, skill_runtime, max_concurrent: int = 1,
                  legacy_workspace_root: Path | None = None):
@@ -32,6 +33,8 @@ class NetworkJobManager(NetworkOperations, ResourceAccess, Worker):
         self._semaphore = asyncio.Semaphore(max_concurrent)
         self._lock = asyncio.Lock()
         self._tasks = {}
+        self._background_tasks = {}
+        self._background_semaphore = asyncio.Semaphore(1)
         self._events = {}
         self._started = False
         self._closing = False
@@ -50,7 +53,7 @@ class NetworkJobManager(NetworkOperations, ResourceAccess, Worker):
             parameters['session_id']=session_id
         explicit_output = parameters.pop('output_dir', None)
         network_type = parameters.get('network_type', 'real')
-        if network_type not in {'real', 'simplified', 'edited'}:
+        if network_type not in {'real', 'simplified', 'edited','background','traffic'}:
             raise ValueError('Unknown network type')
         def check(value):
             if isinstance(value, str) and (Path(value).is_absolute() or PureWindowsPath(value).is_absolute()):

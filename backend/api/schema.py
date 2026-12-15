@@ -1,27 +1,27 @@
 """HTTP contracts for the local, single-user SUMO workbench."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 from backend.domain.messages import ChatHistoryMessage
+from backend.api.identity import UserIdentityRequest
 
 
 class ChatObject(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    type: Literal['network', 'job']
+    type: Literal['network', 'job','demand','demand_input']
     id: str = Field(min_length=1, max_length=128)
     title: str | None = Field(default=None, max_length=300)
     attributes: dict = Field(default_factory=dict)
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(UserIdentityRequest):
     model_config = ConfigDict(extra='forbid')
-    sender_id: str = Field(min_length=1, max_length=128)
     message_id: str | None = Field(default=None, min_length=1, max_length=128)
     text: str | None = Field(default=None, max_length=8000)
     object: ChatObject | None = None
     session_id: str | None = Field(default=None,min_length=1,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
 
-    @field_validator('sender_id', 'text', mode='before')
+    @field_validator('text', mode='before')
     @classmethod
     def trim(cls, value):
         return value.strip() if isinstance(value, str) else value
@@ -37,14 +37,16 @@ class ChatBotMessage(BaseModel):
     text: str | None = None
     object: ChatObject | None = None
     upload: dict | None = None
+    visualization: dict | None = None
 
 
 class ChatResponse(BaseModel):
-    sender_id: str
+    user_id: str = Field(validation_alias=AliasChoices('user_id','sender_id'))
+    session_id: str | None = None
     message_id: str
     messages: list[ChatBotMessage]
 
 
 class ChatMessageResponse(BaseModel):
-    sender_id: str
+    user_id: str = Field(validation_alias=AliasChoices('user_id','sender_id'))
     messages: list[ChatHistoryMessage]

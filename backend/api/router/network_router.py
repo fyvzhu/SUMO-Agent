@@ -1,23 +1,51 @@
-"""Local single-user prototype: sender_id isolates ownership, not authenticated identity."""
+"""Local prototype: user_id isolates ownership, not authenticated identity."""
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse,Response
+from pydantic import BaseModel,ConfigDict,Field
+from backend.skill_runtime.visualization_models import VisualizationRequest
 
 from backend.api.dependencies import get_job_manager
 from backend.simulation import ArtifactUnavailableError, JobConflictError, NetworkJobManager
-from backend.simulation.resources import owner_key, public_metadata, safe_text
+from backend.simulation.resources import public_metadata, safe_text
 from backend.skill_runtime.query_models import QueryRequest
+from backend.api.identity import validated_owner
 
 router = APIRouter(prefix="/api", tags=["networks"])
 
 
-def validated_owner(sender_id: str = Query(min_length=1, max_length=512)) -> str:
+@router.post('/networks/{network_id}/visualization')
+async def visualize_network(network_id:str,request:VisualizationRequest,user_id:str=Depends(validated_owner),
+        session_id:str|None=Query(default=None,max_length=80),manager:NetworkJobManager=Depends(get_job_manager)):
+    try:return await manager.visualize_network(user_id,network_id,request.model_dump(exclude_none=True),session_id)
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+    except JobConflictError as exc:raise HTTPException(409,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+class BackgroundRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    request_id:str=Field(min_length=1,max_length=128)
+
+
+@router.post('/networks/{network_id}/background')
+async def enrich_background(network_id:str,request:BackgroundRequest,user_id:str=Depends(validated_owner),
+        session_id:str|None=Query(default=None,max_length=80),manager:NetworkJobManager=Depends(get_job_manager)):
+    try:return await manager.submit_background(user_id,network_id,request.request_id,session_id)
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+    except JobConflictError as exc:raise HTTPException(409,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.get('/networks/{network_id}/view-bundle')
+async def view_bundle(network_id:str,user_id:str=Depends(validated_owner),style:str=Query(default='simple',pattern='^(simple|context)$'),
+        session_id:str|None=Query(default=None,max_length=80),manager:NetworkJobManager=Depends(get_job_manager)):
     try:
-        owner_key(sender_id)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    return sender_id
+        data=await manager.view_bundle(user_id,network_id,style,session_id)
+        return Response(data,media_type='application/zip',headers={'Content-Disposition':f'attachment; filename="network_{style}.zip"'})
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
 
 
 @router.post('/networks/{network_id}/query')
@@ -37,7 +65,7 @@ async def list_networks(sender_id: str = Depends(validated_owner),
     try:
         return {"networks": await manager.list_networks(sender_id,session_id=session_id)}
     except ValueError as exc:
-        raise HTTPException(422, "Invalid sender_id") from exc
+        raise HTTPException(422, "Invalid user_id") from exc
 
 
 @router.get("/networks/{network_id}")
@@ -60,7 +88,7 @@ async def list_jobs(sender_id: str = Depends(validated_owner),
     try:
         return {"jobs": await manager.list_jobs(sender_id,session_id=session_id)}
     except ValueError as exc:
-        raise HTTPException(422, "Invalid sender_id") from exc
+        raise HTTPException(422, "Invalid user_id") from exc
 
 
 @router.get("/jobs/{job_id}")

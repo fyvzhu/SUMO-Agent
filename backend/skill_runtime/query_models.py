@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat
 class QueryRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     operation: Literal['summary', 'search_roads', 'road_details', 'search_junctions',
-                       'lane_details', 'connections', 'compare', 'validate'] = 'summary'
+                       'lane_details', 'connections', 'compare', 'validate','visualize'] = 'summary'
     road_name: str | None = None
     edge_ids: list[str] = Field(default_factory=list)
     lane_ids: list[str] = Field(default_factory=list)

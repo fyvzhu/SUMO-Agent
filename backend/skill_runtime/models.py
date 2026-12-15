@@ -42,6 +42,16 @@ class RealNetworkParameters(BaseModel):
     include_pedestrians: StrictBool = False
     network_name: str | None = Field(default=None, max_length=80)
 
+    @model_validator(mode='before')
+    @classmethod
+    def migrate_background_flag(cls,value):
+        # Existing durable requests may contain the retired flag. Both values now
+        # mean the mandatory background pipeline; it is not a collectable field.
+        if isinstance(value,dict) and 'include_background' in value:
+            value=dict(value)
+            if type(value.pop('include_background')) is not bool:raise ValueError('Invalid legacy background flag')
+        return value
+
     @field_validator("area_mode", "tls_type", mode="before")
     @classmethod
     def normalize_choice(cls, value: Any) -> Any:

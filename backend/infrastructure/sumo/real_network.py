@@ -162,18 +162,25 @@ def _map_eligible(box):
     return (east - west) * (north - south) <= 0.01
 
 
-async def _download_osm(client: httpx.AsyncClient, box: list[float]) -> tuple[bytes, str]:
+async def _download_osm(client: httpx.AsyncClient, box: list[float],include_background=False,attempts=3) -> tuple[bytes, str]:
     west, south, east, north = box
     read_timeout = client.timeout.read
     query_timeout = 180 if read_timeout is None else max(1, min(180, int(read_timeout) - 5))
     query = f'[out:xml][timeout:{query_timeout}];way["highway"]({south:.8f},{west:.8f},{north:.8f},{east:.8f});(._;>;);out body;'
+    if include_background:
+        area=f'({south:.8f},{west:.8f},{north:.8f},{east:.8f})'
+        selectors=['way["highway"]','way["building"]','way["landuse"]','way["natural"]','way["waterway"]',
+            'relation["type"="multipolygon"]["building"]','relation["type"="multipolygon"]["landuse"]',
+            'relation["type"="multipolygon"]["natural"]','relation["type"="multipolygon"]["water"]']
+        query=f'[out:xml][timeout:{query_timeout}];('+''.join(s+area+';' for s in selectors)+');(._;>>;);out body;'
     failures = []
     providers = ([OSM_MAP_ENDPOINT] if _map_eligible(box) else []) + list(OVERPASS_ENDPOINTS)
     disabled = set()
     started = time.monotonic()
     # Try the alternatives before repeatedly waiting on an unavailable server.
     # Back off between rounds, not between independent providers.
-    for attempt in range(3):
+    last_error=None
+    for attempt in range(attempts):
         retry_after = 0.0
         for endpoint in providers:
             if endpoint in disabled:
@@ -190,12 +197,13 @@ async def _download_osm(client: httpx.AsyncClient, box: list[float]) -> tuple[by
                             endpoint, len(data), time.monotonic() - started)
                 return data, endpoint
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+                last_error=exc
                 detail = f'{type(exc).__name__}: {exc}'
                 failures.append(f'{endpoint}: {detail}')
                 logger.warning('OSM attempt failed endpoint={} attempt={} reason={}', endpoint, attempt + 1, detail)
                 if isinstance(exc, httpx.HTTPStatusError):
                     code = exc.response.status_code
-                    if code in {400, 401, 403, 404, 405, 410}:
+                    if 400 <= code < 500 and code not in {408,425,429}:
                         disabled.add(endpoint)
                     if code == 429:
                         try:
@@ -206,9 +214,9 @@ async def _download_osm(client: httpx.AsyncClient, box: list[float]) -> tuple[by
                     disabled.add(endpoint)  # An absent database cannot recover in two seconds.
         if len(disabled) == len(providers):
             break
-        if attempt < 2:
+        if attempt < attempts-1:
             await asyncio.sleep(max(2 ** (attempt + 1), retry_after))
-    raise NetworkStageError('download', '下载 OSM 失败（可用下载服务均已尝试）：' + '；'.join(failures))
+    raise NetworkStageError('download', '下载 OSM 失败（可用下载服务均已尝试）：' + '；'.join(failures)) from last_error
 
 
 def _network_statistics(path: Path, vehicle_classes: list[str]) -> dict[str, int]:
@@ -220,7 +228,10 @@ async def generate_real_network(
     sumo_home: str, http_timeout_seconds: int, user_agent: str, skill_version: str,
     progress: Callable[[str], Awaitable[None]] | None = None,
     manifest_name: str = 'manifest.json', allow_existing_output: bool = False,
+    total_timeout_seconds: float = 240, source_network: Path | None = None, source_sha256: str | None = None,
+    source_osm: Path | None = None,
 ) -> SkillResult:
+    started=time.monotonic()
     parameters.validate_complete()
     binary = find_netconvert(netconvert_binary, sumo_home)
     run = OutputRun(output_dir, manifest_name, allow_existing_output)
@@ -254,7 +265,12 @@ async def generate_real_network(
                 box = parameters.resolved_bbox()
             await notify('正在从 OpenStreetMap 下载道路数据')
             stage = 'download'
-            osm_data, endpoint = await _download_osm(client, box)
+            cached=Path(source_osm).read_bytes() if source_osm else None
+            if cached:
+                _validate_osm(cached)
+                osm_data,endpoint=cached,'owned_source_osm'
+            else:
+                osm_data, endpoint = await _download_osm(client, box)
         osm_path = run.reserve('.osm.xml', 'real_network')
         osm_path.write_bytes(osm_data)
         net_path = run.reserve('.net.xml', 'real_network')
@@ -268,21 +284,27 @@ async def generate_real_network(
             command.append('--sidewalks.guess')
         await notify('正在调用 netconvert 转换真实路网')
         stage = 'conversion'
+        if source_network is not None:
+            import hashlib
+            data=Path(source_network).read_bytes()
+            if not source_sha256 or hashlib.sha256(data).hexdigest()!=source_sha256:
+                raise ValueError('补充背景的源路网版本已变化')
+            net_path.write_bytes(data)
         with tempfile.TemporaryDirectory(prefix='sumo-netconvert-') as temporary:
             log_path = Path(temporary) / 'netconvert.log'
             try:
-                run.content['conversion_log'] = await run_process(command, log_path)
+                run.content['conversion_log'] = await run_process(command, log_path) if source_network is None else 'Reused immutable validated source network for background enrichment'
             finally:
                 if log_path.is_file():
                     run.content['conversion_log'] = log_path.read_text(encoding='utf-8')
                     run.save()
         from .network_names import preserve_osm_names
-        await asyncio.to_thread(preserve_osm_names, net_path, osm_path)
+        if source_network is None:await asyncio.to_thread(preserve_osm_names, net_path, osm_path)
         await notify('正在检查结构、SUMO 加载、连通性和严格路径探测')
         stage = 'validation'
         from .network_processing import condition_network
         processing = await condition_network(net_path, parameters.vehicle_classes, sumo_home,
-            netconvert_binary=netconvert_binary, progress=progress)
+            netconvert_binary=netconvert_binary, progress=progress,extract_core=source_network is None)
         report = processing['validation']
         # SUMO embeds local command paths in comments; remove comments before publication.
         ET.parse(net_path).write(net_path, encoding='utf-8', xml_declaration=True)
@@ -291,6 +313,7 @@ async def generate_real_network(
             'validated': True, 'validation': report, 'processing': processing, 'quality_status': report['status'], 'validation_status': report['status'],
             'status': 'SUCCESS', 'timezone': 'Asia/Shanghai',
             'artifacts': {'osm': osm_path.name, 'network': net_path.name},
+            'background':{'status':'pending'},
             'finished_at': datetime.now(timezone.utc).isoformat(),
             'bbox': box, **report['statistics'], 'sumo_version': sumo_version,
             'netconvert_binary': str(binary), 'netconvert_command': command,
