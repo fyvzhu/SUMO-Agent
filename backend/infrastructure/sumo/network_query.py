@@ -305,8 +305,7 @@ class NetworkCatalog:
     def apply_name_overlay(self, mapping: dict[str, dict | str]) -> None:
         """Apply trusted names after the caller verifies source topology/geometry.
 
-        This is an in-memory enrichment hook for legacy NET files. It does not
-        infer lineage or validate the external reconstruction: the server must
+        This in-memory enrichment does not infer lineage or validate its source: the server must
         compare the candidate's edge endpoints and every lane shape first.
         All entries are checked before changing indexes. Reapplying an edge
         replaces that edge's previous overlay while retaining declared NET/OSM

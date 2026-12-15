@@ -11,5 +11,5 @@ def edit_preview(state):
         'task_id':task.task_id,'plan_fingerprint':task.summary_fingerprint,
         'expected_source_sha256':payload['source_sha256'],'edge_ids':edges,
         'junction_ids':[v for v in (new.get('from_junction'),new.get('to_junction')) if v],
-        'lane_ids':payload.get('lane_ids',[]),'plan':{k:v for k,v in payload.items() if k not in {'source_sha256','vehicle_classes'}},
+        'lane_ids':payload.get('lane_ids',[]),'plan':{k:v for k,v in payload.items() if k not in {'source_sha256','vehicle_classes','output_dir'}},
         'title':'查看修改目标与计划','stage':'planned'}

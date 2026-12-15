@@ -151,10 +151,3 @@ class TurnPlanner:
                     ('system', '上一次结构校验未通过。请只调用一次规划工具，遵守其字段类型和命令约束；不编造用户参数。校验提示：'+detail),
                 ], template_format='jinja2')
                 chain = prompt_template | structured
-
-
-if __name__ == '__main__':
-    # print(type(json.dumps([])))  # "[]"
-    data = [{"name": "zs"}]
-
-    print(json.dumps(data))  # "[{"name": "zs"}]"

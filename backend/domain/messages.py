@@ -48,7 +48,7 @@ class FocusedObject:
 
 @dataclass(slots=True)
 class UserMessage:
-    sender_id: str  # 用户ID(必填字段)
+    user_id: str  # 用户ID(必填字段)
     message_id: str  # 消息ID(必填字段)
     type: MessageType  # 消息类型（text or object）必填字段
     text: str | None = None  # 文本消息
@@ -57,7 +57,7 @@ class UserMessage:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "sender_id": self.sender_id,
+            "user_id": self.user_id,
             "message_id": self.message_id,
             "type": self.type.value,
             "text": self.text,
@@ -69,7 +69,7 @@ class UserMessage:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "UserMessage":
         return cls(
-            sender_id=data['sender_id'],
+            user_id=data['user_id'],
             message_id=data['message_id'],
             type=MessageType(data['type']),
             text=data.get('text'),
@@ -104,7 +104,7 @@ class BotMessage:
 
 @dataclass
 class ProcessResult:
-    sender_id: str  # 用户ID
+    user_id: str  # 用户ID
     message_id: str  # 消息ID(内部生成)
     messages: list[BotMessage]  # 回复消息（机器人回复的所有消息都给前端）
     session_id: str | None = None

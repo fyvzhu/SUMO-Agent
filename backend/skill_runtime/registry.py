@@ -33,7 +33,7 @@ async def _real_network(parameters, output_dir, runtime, version, progress, **ou
     from backend.infrastructure.sumo.real_network import generate_real_network
     return await generate_real_network(parameters, output_dir, runtime.netconvert_binary,
         runtime.sumo_home, runtime.http_timeout_seconds, runtime.user_agent, version, progress,
-        total_timeout_seconds=runtime.timeout_seconds,**output_options)
+        **output_options)
 
 
 async def _simplified_network(parameters, output_dir, runtime, version, progress, **output_options):

@@ -43,7 +43,6 @@ class Session:
     turns: list[Turn] = field(default_factory=list)  # 当前会话的多轮
     title: str = '新会话'
     context: dict = field(default_factory=dict)
-    legacy_resources: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -52,7 +51,7 @@ class Session:
             "last_activity_at": self.last_activity_at,
             "closed_at": self.closed_at,
             "turns": [turn.to_dict() for turn in self.turns],
-            "title":self.title, "context":self.context, 'legacy_resources':self.legacy_resources
+            "title":self.title, "context":self.context
         }
 
     @classmethod
@@ -63,13 +62,13 @@ class Session:
             last_activity_at=data['last_activity_at'],
             closed_at=data.get('closed_at'),
             turns=[Turn.from_dict(turn_dict) for turn_dict in data.get('turns',[])],
-            title=data.get('title','新会话'),context=data.get('context',{}),legacy_resources=data.get('legacy_resources',True)
+            title=data.get('title','新会话'),context=data.get('context',{})
         )
 
 
 @dataclass(slots=True)
 class DialogueState:
-    sender_id: str  # 必须传入
+    user_id: str  # 必须传入
     active_task: TaskContext | None = None  # 当前执行的业务任务
     paused_tasks: list[TaskContext] = field(default_factory=list)  # 当期暂停的业务任务（多个）
     active_system_task: SystemContext | None = None  # 当前执行的系统流程
@@ -80,7 +79,7 @@ class DialogueState:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "sender_id": self.sender_id,
+            "user_id": self.user_id,
             "active_task": self.active_task.to_dict() if self.active_task else None,
             "paused_tasks": [paused_task.to_dict() for paused_task in self.paused_tasks],
             "active_system_task": self.active_system_task.to_dict() if self.active_system_task else None,
@@ -92,7 +91,7 @@ class DialogueState:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "DialogueState":
         return cls(
-            sender_id=data['sender_id'],
+            user_id=data['user_id'],
             active_task=TaskContext.from_dict(data['active_task']) if data.get('active_task') else None,
             paused_tasks=[TaskContext.from_dict(paused_task_dict) for paused_task_dict in data['paused_tasks']],
             active_system_task=SystemContext.from_dict(data['active_system_task']) if data.get(
@@ -171,10 +170,6 @@ class DialogueState:
                 return True
 
         return False
-
-    def cancel_active_task(self):
-        self.active_task = None
-        self.active_system_task = None
 
     # --------------槽位相关--------------------------
     def set_slots(self, slots: Dict[str, Any]):

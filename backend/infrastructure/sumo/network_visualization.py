@@ -1,5 +1,5 @@
 """Deterministic read-only geometry; Canvas and PNG export share this payload."""
-import asyncio,copy,json,math
+import asyncio,json,math
 from pathlib import Path
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.models import SkillResult

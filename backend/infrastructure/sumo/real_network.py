@@ -20,7 +20,6 @@ from backend.skill_runtime.output import OutputRun
 
 from .environment import find_netconvert
 from .process_runner import run_process
-from .validation import inspect_network, validate_network
 from .errors import NetworkStageError
 from backend.infrastructure.logging import logger
 
@@ -48,7 +47,8 @@ async def _request(client: httpx.AsyncClient, method: str, url: str, limit: int,
             logger.warning('OSM HTTP failure endpoint={} status={} content_type={} body={}',
                 url, response.status_code, response.headers.get('content-type'),
                 bytes(snippet).decode('utf-8', errors='replace').replace('\n', ' ')[:1000])
-            response.raise_for_status()
+            detail=bytes(snippet).decode('utf-8',errors='replace').strip()
+            raise httpx.HTTPStatusError(f'HTTP {response.status_code}: {detail}',request=response.request,response=response)
         length = response.headers.get("content-length", "")
         if limit and length.isdigit() and int(length) > limit:
             raise RuntimeError(f"远端响应超过大小限制 {limit // 1024} KiB")
@@ -60,7 +60,7 @@ async def _request(client: httpx.AsyncClient, method: str, url: str, limit: int,
         return bytes(data)
 
 
-async def _geocode(client: httpx.AsyncClient, location: str) -> tuple[float, float, dict]:
+async def resolve_place_center(client: httpx.AsyncClient, location: str) -> tuple[float, float, dict]:
     for attempt in range(2):
         try:
             raw = await _request(client, "GET", NOMINATIM, 256 * 1024, params={
@@ -89,7 +89,7 @@ async def _geocode(client: httpx.AsyncClient, location: str) -> tuple[float, flo
     return lon, lat, {"display_name": item.get("display_name"), "osm_type": item.get("osm_type"), "osm_id": item.get("osm_id")}
 
 
-async def _geocode_area(client: httpx.AsyncClient, location: str) -> tuple[list[float], dict]:
+async def resolve_place_area(client: httpx.AsyncClient, location: str) -> tuple[list[float], dict]:
     raw = await _request(client, "GET", NOMINATIM, 256 * 1024, params={
         "q": location, "format": "jsonv2", "limit": 5, "dedupe": 1,
     })
@@ -110,13 +110,21 @@ async def _geocode_area(client: httpx.AsyncClient, location: str) -> tuple[list[
         box = validate_bbox([west, south, east, north])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(f'Nominatim 区域边界无效：{exc}') from exc
-    logger.info('Resolved place={} bbox={} osm_type={} osm_id={}',
+    feature_box=list(box)
+    surroundings={}
+    # A landmark's footprint (e.g. Tiananmen gate) is not a road network.
+    # Preserve administrative/locality extents; disclose landmark surroundings
+    # in the confirmation before this expanded rectangle is submitted.
+    category=item.get('category',item.get('class'))
+    if category and category not in {'boundary','place'}:
+        mid_lat=(south+north)/2
+        dy=math.degrees(.8/6371.0088);dx=dy/math.cos(math.radians(mid_lat))
+        box=validate_bbox([west-dx,south-dy,east+dx,north+dy])
+        surroundings={'feature_bbox':feature_box,'surroundings_m':800}
+    logger.info('地名解析成功 place={} bbox={} osm_type={} osm_id={}',
                 location, box, item.get('osm_type'), item.get('osm_id'))
     return box, {'display_name': item.get('display_name'), 'osm_type': item.get('osm_type'),
-                 'osm_id': item.get('osm_id'), 'extent_source': 'nominatim_boundingbox'}
-
-
-resolve_place_area = _geocode_area
+                 'osm_id': item.get('osm_id'), 'extent_source': 'landmark_surroundings' if surroundings else 'nominatim_boundingbox',**surroundings}
 
 
 def _xml_root(data: bytes, kind: str) -> ET.Element:
@@ -156,25 +164,27 @@ def _validate_osm(data: bytes) -> None:
 
 def _map_eligible(box):
     # This selects a provider, not a restriction on accepted user extents.
-    # Standard OSM map calls accept at most 0.25 square degrees. Be conservative
-    # to avoid dense-city node limits; larger extents go straight to Overpass.
+    # Start with Overpass for city-scale extents; the map endpoint can still
+    # serve them in complete, merged tiles if Overpass is unavailable.
     west, south, east, north = box
-    return (east - west) * (north - south) <= 0.01
+    return (east-west)*(north-south)<=.25
 
 
-async def _download_osm(client: httpx.AsyncClient, box: list[float],include_background=False,attempts=3) -> tuple[bytes, str]:
+async def _download_osm(client: httpx.AsyncClient, box: list[float],include_background=True,attempts=3) -> tuple[bytes, str]:
     west, south, east, north = box
     read_timeout = client.timeout.read
     query_timeout = 180 if read_timeout is None else max(1, min(180, int(read_timeout) - 5))
-    query = f'[out:xml][timeout:{query_timeout}];way["highway"]({south:.8f},{west:.8f},{north:.8f},{east:.8f});(._;>;);out body;'
+    area=f'({south:.8f},{west:.8f},{north:.8f},{east:.8f})'
+    query = f'[out:xml][timeout:{query_timeout}];(way["highway"]{area};relation["type"="restriction"]{area};);(._;>;);out body;'
     if include_background:
         area=f'({south:.8f},{west:.8f},{north:.8f},{east:.8f})'
-        selectors=['way["highway"]','way["building"]','way["landuse"]','way["natural"]','way["waterway"]',
+        selectors=['way["highway"]','relation["type"="restriction"]','way["building"]','way["landuse"]','way["natural"]','way["waterway"]','way["leisure"]',
             'relation["type"="multipolygon"]["building"]','relation["type"="multipolygon"]["landuse"]',
             'relation["type"="multipolygon"]["natural"]','relation["type"="multipolygon"]["water"]']
         query=f'[out:xml][timeout:{query_timeout}];('+''.join(s+area+';' for s in selectors)+');(._;>>;);out body;'
     failures = []
-    providers = ([OSM_MAP_ENDPOINT] if _map_eligible(box) else []) + list(OVERPASS_ENDPOINTS)
+    providers = ([OSM_MAP_ENDPOINT]+list(OVERPASS_ENDPOINTS) if _map_eligible(box)
+                 else list(OVERPASS_ENDPOINTS)+[OSM_MAP_ENDPOINT])
     disabled = set()
     started = time.monotonic()
     # Try the alternatives before repeatedly waiting on an unavailable server.
@@ -186,21 +196,21 @@ async def _download_osm(client: httpx.AsyncClient, box: list[float],include_back
             if endpoint in disabled:
                 continue
             try:
-                logger.info('OSM download attempt={} endpoint={} bbox={}', attempt + 1, endpoint, box)
+                logger.info('正在下载 OSM 道路和背景数据 attempt={} endpoint={} bbox={}', attempt + 1, endpoint, box)
                 if endpoint == OSM_MAP_ENDPOINT:
-                    data = await _request(client, 'GET', endpoint, MAX_OSM_BYTES,
-                        params={'bbox': ','.join(map(str, box))})
+                    from .osm_map import download_map
+                    data = await download_map(client,box,_request,_xml_root,endpoint)
                 else:
                     data = await _request(client, "POST", endpoint, MAX_OSM_BYTES, data={"data": query})
                 _validate_osm(data)
-                logger.info('OSM downloaded endpoint={} bytes={} elapsed={:.2f}s',
+                logger.info('OSM 道路和背景数据下载成功 endpoint={} bytes={} elapsed={:.2f}s',
                             endpoint, len(data), time.monotonic() - started)
                 return data, endpoint
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:
                 last_error=exc
                 detail = f'{type(exc).__name__}: {exc}'
                 failures.append(f'{endpoint}: {detail}')
-                logger.warning('OSM attempt failed endpoint={} attempt={} reason={}', endpoint, attempt + 1, detail)
+                logger.warning('OSM 下载失败 endpoint={} attempt={} reason={}', endpoint, attempt + 1, detail)
                 if isinstance(exc, httpx.HTTPStatusError):
                     code = exc.response.status_code
                     if 400 <= code < 500 and code not in {408,425,429}:
@@ -219,19 +229,12 @@ async def _download_osm(client: httpx.AsyncClient, box: list[float],include_back
     raise NetworkStageError('download', '下载 OSM 失败（可用下载服务均已尝试）：' + '；'.join(failures)) from last_error
 
 
-def _network_statistics(path: Path, vehicle_classes: list[str]) -> dict[str, int]:
-    return inspect_network(path, vehicle_classes)[0]
-
-
 async def generate_real_network(
     parameters: RealNetworkParameters, output_dir: Path, netconvert_binary: str,
     sumo_home: str, http_timeout_seconds: int, user_agent: str, skill_version: str,
     progress: Callable[[str], Awaitable[None]] | None = None,
     manifest_name: str = 'manifest.json', allow_existing_output: bool = False,
-    total_timeout_seconds: float = 240, source_network: Path | None = None, source_sha256: str | None = None,
-    source_osm: Path | None = None,
 ) -> SkillResult:
-    started=time.monotonic()
     parameters.validate_complete()
     binary = find_netconvert(netconvert_binary, sumo_home)
     run = OutputRun(output_dir, manifest_name, allow_existing_output)
@@ -250,27 +253,18 @@ async def generate_real_network(
         geocoding = None
         headers = {'User-Agent': user_agent, 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'}
         async with httpx.AsyncClient(timeout=http_timeout_seconds, headers=headers, follow_redirects=False) as client:
-            if parameters.area_mode == 'place_radius':
-                await notify('正在解析地点并检查歧义')
-                lon, lat, geocoding = await _geocode(client, parameters.location)
-                box = parameters.resolved_bbox(lon, lat)
-            elif parameters.area_mode == 'place_area':
+            if parameters.area_mode == 'place_area':
                 await notify('正在解析地点区域边界并检查歧义')
                 if parameters.bbox is not None:
                     box = parameters.resolved_bbox()
-                    geocoding = {'extent_source': 'confirmed_nominatim_boundingbox', 'location': parameters.location}
+                    geocoding = {'extent_source': 'confirmed_place_extent', 'location': parameters.location}
                 else:
                     box, geocoding = await resolve_place_area(client, parameters.location)
             else:
                 box = parameters.resolved_bbox()
             await notify('正在从 OpenStreetMap 下载道路数据')
             stage = 'download'
-            cached=Path(source_osm).read_bytes() if source_osm else None
-            if cached:
-                _validate_osm(cached)
-                osm_data,endpoint=cached,'owned_source_osm'
-            else:
-                osm_data, endpoint = await _download_osm(client, box)
+            osm_data, endpoint = await _download_osm(client, box)
         osm_path = run.reserve('.osm.xml', 'real_network')
         osm_path.write_bytes(osm_data)
         net_path = run.reserve('.net.xml', 'real_network')
@@ -284,27 +278,22 @@ async def generate_real_network(
             command.append('--sidewalks.guess')
         await notify('正在调用 netconvert 转换真实路网')
         stage = 'conversion'
-        if source_network is not None:
-            import hashlib
-            data=Path(source_network).read_bytes()
-            if not source_sha256 or hashlib.sha256(data).hexdigest()!=source_sha256:
-                raise ValueError('补充背景的源路网版本已变化')
-            net_path.write_bytes(data)
         with tempfile.TemporaryDirectory(prefix='sumo-netconvert-') as temporary:
             log_path = Path(temporary) / 'netconvert.log'
             try:
-                run.content['conversion_log'] = await run_process(command, log_path) if source_network is None else 'Reused immutable validated source network for background enrichment'
+                run.content['conversion_log'] = await run_process(command, log_path)
             finally:
                 if log_path.is_file():
                     run.content['conversion_log'] = log_path.read_text(encoding='utf-8')
                     run.save()
         from .network_names import preserve_osm_names
-        if source_network is None:await asyncio.to_thread(preserve_osm_names, net_path, osm_path)
+        await asyncio.to_thread(preserve_osm_names, net_path, osm_path)
+        logger.info('真实路网转换成功 network={}',net_path)
         await notify('正在检查结构、SUMO 加载、连通性和严格路径探测')
         stage = 'validation'
         from .network_processing import condition_network
         processing = await condition_network(net_path, parameters.vehicle_classes, sumo_home,
-            netconvert_binary=netconvert_binary, progress=progress,extract_core=source_network is None)
+            netconvert_binary=netconvert_binary, progress=progress,extract_core=True)
         report = processing['validation']
         # SUMO embeds local command paths in comments; remove comments before publication.
         ET.parse(net_path).write(net_path, encoding='utf-8', xml_declaration=True)

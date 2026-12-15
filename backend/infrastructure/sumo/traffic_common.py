@@ -1,12 +1,11 @@
 """Native process runner and deterministic, auditable demand construction."""
-import asyncio,hashlib,math,random,sys
+import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from .environment import find_binary
 from .process_runner import run_process
 from .traffic_io import number,write,xml
 from backend.infrastructure.logging import logger
-from backend.skill_runtime.traffic_models import LEVEL_RATIOS
 
 def load_sumo_lib(runtime):
     import importlib,importlib.util
@@ -40,7 +39,7 @@ def allowed_edges(net,parameters):return [e for e in net.getEdges() if not e.get
 
 def demand_rate(parameters,net):
     if parameters.rate_vph is not None:return parameters.rate_vph
-    return len(allowed_edges(net,parameters))*LEVEL_RATIOS[parameters.traffic_level]
+    raise ValueError('需求等级必须先经过路网负载标定，不能按 Edge 数量推算流率')
 
 def departures(parameters,net,rng,begin=None,end=None,count=None,rate=None):
     begin=parameters.begin if begin is None else begin;end=parameters.end if end is None else end
@@ -97,11 +96,23 @@ async def route_and_validate(parameters,run,runtime,generated,allow_empty=False)
         if not allow_empty:raise ValueError('车流构建器没有产生有效需求，未发布空结果')
         root=input_root;write(result,root)
         logger.info('Valid zero-demand sample; routing is not applicable, SUMO load still required')
+    elif parameters.method=='random':
+        # The random builder routes before its full-horizon load measurement.
+        # Preserve those exact vehicles/times; validation below still checks
+        # permissions, every connection and actual loading of every route.
+        root=input_root;write(result,root)
     else:
         await native([find_binary('duarouter',runtime.sumo_home),'-n',parameters.source_file,'-r',generated,
-            '-o',result,'--seed',parameters.seed,'--begin',parameters.begin,'--end',parameters.end],run)
+            '-o',result,'--seed',parameters.seed,'--begin',parameters.begin,'--end',parameters.end,
+            '--precision','6'],run)
         root=xml(result)
     vehicles=root.findall('vehicle')
+    if parameters.method=='random':
+        def measured_signature(tree):
+            return [(v.get('id'),float(v.get('depart')),v.get('type'),v.get('departLane'),
+                     v.find('route').get('edges')) for v in tree.findall('vehicle')]
+        if measured_signature(input_root)!=measured_signature(root):
+            raise ValueError('最终发布路线与负载试跑的车辆/出发时间/车型/车道不一致，未发布未经验证的结果')
     if root.findall('flow'):raise ValueError('车流输出尚未展开为明确车辆，无法核对数量')
     sumolib=load_sumo_lib(runtime)
     net=sumolib.net.readNet(parameters.source_file)

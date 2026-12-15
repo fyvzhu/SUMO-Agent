@@ -19,7 +19,7 @@
 | `od_extent` | 上传含 `O_lon,O_lat,D_lon,D_lat` 的 CSV | 全部起终点覆盖范围并增加缓冲 |
 | `taz_extent` | 上传分区 GeoJSON 或完整 Shapefile ZIP | 支持分区编号选择；ZIP 需含同名 shp/shx/dbf/prj |
 
-模式参数互斥；半径必须大于 0，应用不设置下载面积或半径上限；不支持跨日期变更线或极点的范围。半径、多边形和交通分区等输入先解析为外包 bbox，不能宣称精确边界裁剪。上传文件限 10 MiB，GeoJSON 无 CRS 时默认 WGS84，显式 CRS 和 Shapefile 投影通过 pyproj 转换；无效、文件体积或复杂度超限的上传会明确拒绝，文件上传限制不代表下载区域限制。旧 `place_radius` 仅兼容历史会话，不在新菜单中提供。
+模式参数互斥；半径必须大于 0，应用不设置下载面积或半径上限；不支持跨日期变更线或极点的范围。半径、多边形和交通分区等输入先解析为外包 bbox，不能宣称精确边界裁剪。上传文件限 10 MiB，GeoJSON 无 CRS 时默认 WGS84，显式 CRS 和 Shapefile 投影通过 pyproj 转换；无效、文件体积或复杂度超限的上传会明确拒绝，文件上传限制不代表下载区域限制。仅接受当前六种模式。
 
 简化路网仅收集 `nx×ny` 路口节点数、`road_length_m` 相邻路口间距和 `lanes` 每方向车道数。固定双向，横纵间距相同；内部默认速度 13.89 m/s、priority 路口，不额外询问单/双向、速度或信号灯。
 
@@ -29,17 +29,21 @@ LangChain 使用 `with_structured_output` 和 Pydantic schema，通过结构化�
 
 执行链：`Action → MySQL 持久 Job → 本进程 async worker → 受控 SkillRuntime → netconvert 或 netgenerate → 共用验证`。两个独立技能是 `real-network-generation-skill` 和 `simplified-network-generation-skill`。加载器读取 `SKILL.md` 的 YAML frontmatter，独立 `skill.yaml` 已移除；执行函数仍由受控注册表映射，元数据不能导入任意代码。`scripts/` 提供 CLI 入口，`references/` 和 `assets/` 按需存放说明与输入示例。
 
-`network-visualization-skill` 提供只读路网图、精确目标高亮和实际修改前后差异；网页支持缩放、移动、点击道路、车道/连接图层和 PNG 导出。修改确认消息绑定会话、任务、计划及源文件版本。真实路网通过道路校验后发布，后台默认独立准备并验证环境背景 `.poly.xml`，不询问用户是否生成；背景失败不改变路网成功状态，界面不显示背景处理状态。背景使用校验缓存、分类重试和独立时限，后续查看/仿真时再选择是否显示。查看包不自动加载车流。
+`network-visualization-skill` 提供只读路网图、精确目标高亮和实际修改前后差异；网页支持缩放、移动、点击道路、车道/连接图层和 PNG 导出。修改确认消息绑定会话、任务、计划及源文件版本。真实路网默认下载包含道路与建筑、水域等要素的OSM，用同一份OSM依次生成NET/POLY并验证共同加载，不询问是否生成背景。不使用背景缓存或第二次背景下载；任务等待本地背景转换，失败时保留合格道路并明确提示。后续查看/仿真时可选择是否显示背景。查看包不自动加载车流。
 
-Loguru 同时输出控制台与 `backend/log/app.log`（UTF-8，默认10 MB轮转、保留7天）。请求、任务和会话编号可关联长链路，失败记录包括原因及调用栈。配置见 `.env.example` 的 `LOG_*`、`BACKGROUND_*`。缓存默认位于 `workspace/cache/background/`；仅经 SUMO 加载检查的背景可发布，不能保证外部服务永不失败。
+Loguru 同时输出终端stdout与 `backend/log/app.log`（UTF-8，默认10 MB轮转、保留7天）。进程、请求、任务和会话编号可关联长链路，下载/转换成功及失败记录包含真实原因和调用位置。配置见 `.env.example` 的 `LOG_*`、`BACKGROUND_TIMEOUT_SECONDS`、`REAL_NETWORK_TIMEOUT_SECONDS`。测试使用独立日志目录，避免与服务争用轮转文件；仅经SUMO加载检查的背景可发布。
 
 新增 `traffic_generation` Flow 与七个独立 `traffic-*-generation-skill`：边界随机、指定起终点、经纬度 OD、分区 OD、转向比例、检测器计数、GPS 轨迹。随机默认选择路网和轻/中/重，固定边界采样、泊松发车、0–3600 秒、passenger、seed42；指定总数时使用固定数量的随机出发时刻。输入在收集消息下上传或从右侧发送，绑定用户、会话和源路网版本。产物在右侧“车流”查看/下载。routeSampler 需要 NumPy，新增安装记录见根目录 new_requirements.txt；其他已存在依赖不重复安装。具体字段和例子见 [使用教程](md文档/教程.md)。
 
+随机等级通过有预算的原生 SUMO 递增试跑标定，依据实测流量峰值、低负载参照速度、停驶和排队选择发车率；不再用 Edge 数量系数。缓存绑定 NET 内容（含信号）、车型、工具及采样参数，实际待发布路线按请求时段完整试跑；最多3次反馈调整后仍未达到目标会明确提示。资源卡区分计划量、进入量、完成量和等待发车，并显示实际速度、排队总长与延迟。`TRAFFIC_*` 配置参见 `.env.example`。
+
 确认提交后在聊天中显示正在处理；任务成功、失败或取消后追加一次简要结果通知，重新加载历史时根据持久化 Job 重建，不因轮询重复追加。失败通知区分下载、转换和必要校验。右侧只展示成功资源，不再显示任务记录或异常堆栈；执行中的任务可在聊天消息下取消。
 
-新产物保存在根 `outputs/<安全用户标识>__<归属摘要>/<session_id>/output_年月日_时分秒_微秒/`。每个新任务分配独立目录，相同会话内相同请求重放沿用原任务；同一时刻的冲突通过排他创建和微秒递增处理。成功目录内只有 `manifest.json`、`real_network_<时间后缀>.osm.xml`、`real_network_<时间后缀>.net.xml`，文件前缀固定；network_name 保留在参数和摘要中。manifest 保存任务、参数、来源、统计和转换日志，原 metadata/log 下载接口继续可用。旧 `workspace/` 和旧版输出目录保留在原位并仍可下载，不自动移动或覆盖。
+新产物保存在根 `outputs/<安全用户标识>__<归属摘要>/<session_id>/output_年月日_时分秒_微秒/`。生成、编辑及车流任务的确认摘要均显示默认目录或用户指定目录；指定目录仍受归属绑定和禁止覆盖约束。相同会话内相同请求重放沿用原任务；同一时刻的冲突通过排他创建和微秒递增处理。真实路网产物包含manifest、OSM、NET、转换成功的POLY；简化路网及其派生编辑不下载背景。真实文件名使用 `real_network_<时间后缀>`。manifest 保存任务、参数、来源、统计和转换日志。旧目录只通过显式迁移工具转换，运行时不回退，原文件不覆盖。
 
-页面采用左侧会话管理、中间聊天、右侧仿真资源三栏布局。左栏支持新建、选择和删除会话，标题下显示 `session_id`；删除同步到后端，保留生成文件和任务记录。聊天历史、当前任务、挂起任务、已选路网及资源列表按会话隔离。会话通过现有 MySQL 对话 JSON 持久化，无需增加表结构。HTTP 接口 `GET /api/sessions?user_id=...` 列出会话，`POST /api/sessions` 接收 `{ "user_id": "U0001" }` 创建会话，`DELETE /api/sessions/{session_id}?user_id=...` 删除自己的会话；聊天、历史、资源和上传请求可带 `session_id`。前端和 HTTP 响应统一使用 `user_id`；兼容旧 `sender_id` 请求及已有存储字段，两者同时提供时不允许冲突。旧客户端未提供 session_id 时仍兼容当前会话。当前流程结束后，执行器恢复同一会话最近挂起的任务，并重新核验生成或修改确认。
+所有产物任务在开场介绍指定目录的方法，在确认摘要中显示当前目录及更改方式，例如“输出目录为 D:\SUMO输出”。目录可选，不会额外强制追问；更改后需重新确认。目录不可用会说明实际原因并保留任务参数，不会擅自切换到默认目录。新增产物Flow需声明`supports_output_dir: true`及`output_dir`输入槽，统一复用`backend/task/flow/output.py`，不单独复制引导文案。
+
+页面采用左侧会话管理、中间聊天、右侧仿真资源三栏布局。左栏支持新建、选择和删除会话，标题下显示 `session_id`；删除同步到后端，保留生成文件和任务记录。聊天历史、当前任务、挂起任务、已选路网及资源列表按会话隔离。HTTP 接口 `GET /api/sessions?user_id=...` 列出会话，`POST /api/sessions` 接收 `{ "user_id": "U0001" }` 创建会话，`DELETE /api/sessions/{session_id}?user_id=...` 删除自己的会话；前端为聊天、历史、资源和上传携带当前 `session_id`。API、领域模型、持久JSON和数据库列统一使用 `user_id`，不接受旧身份别名；所有后台生成必须显式绑定会话。当前流程结束后，执行器恢复同一会话最近挂起的任务，并重新核验生成或修改确认。
 
 保留 E_Agent 的 60 分钟滑动会话空闲超时：仅用户消息更新活动时间，浏览历史、切换会话和轮询资源不续期。严格超过 3600 秒后，下一条消息清除旧任务和焦点、关闭旧会话并创建新会话；HTTP 返回实际 session_id，前端自动切换。历史和输出不删除，过期快照不可恢复，过期上传不会写入文件。后端记录 turn_id、每轮顺序及请求/任务/会话日志，前端省略 Turn 标题。
 
@@ -89,7 +93,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 | `DATABASE_URL` | 空；MySQL `mysql+aiomysql` URL |
 | `SKILL_ROOT` | 后端 `sumo_skills/`，存放具体技能包 |
 | `OUTPUT_ROOT` | 仓库根 `outputs/`，新任务输出 |
-| `WORKSPACE_ROOT` | 仓库根 `workspace/`，旧资源读取 |
+| `WORKSPACE_ROOT` | 仓库根 `workspace/`，路网处理备份与诊断 |
 | `SUMO_HOME` | 空；可填写 SUMO 安装目录 |
 | `NETCONVERT_BINARY` | `netconvert`；可指定可执行文件绝对路径 |
 | `SKILL_TIMEOUT_SECONDS` | `240` |
@@ -132,7 +136,7 @@ npm run dev
 
 正式应用不依赖 `tests/`：后端启动、Flow 和 Skill 加载、路网生成与前端构建均不需要该目录，发布时可以不包含它。测试代码单向调用正式代码；运行依赖使用根 `requirements.txt` 和前端 `package.json` 安装。隔离回归会在不含 `tests/` 的临时源码副本中检查后端导入、Flow/Skill 加载、实际网格生成，并在提供专用测试库时验证应用启动和健康检查。
 
-从仓库根目录使用标准库 `unittest discover` 运行测试，无需 pytest。离线单元测试使用模拟依赖和本地 fixture；数据库部分仅做 MySQL 集成测试，使用独立的 `TEST_DATABASE_URL`，不回退到业务 `DATABASE_URL`。测试库名必须以 `sumo_agent_test_` 开头，由用户或管理员提前创建并授权；测试会清理测试表，应使用专用测试账号和空测试库，不能连接业务库。未配置 `TEST_DATABASE_URL` 时数据库集成测试自动 skip，离线单元测试继续执行；检查输出中的跳过原因，不能把跳过当作 MySQL 已验证。命令见 [启动命令.md](启动命令.md)。
+完整回归使用 `.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py`，分配唯一的 `sumo_agent_test_*` 新库，不回退业务库。测试仅清理本次登记的数据；迁移专项只删除自己创建的唯一子库。另运行 `node --test tests/frontend_upload_regression.mjs` 与 `npm --prefix frontend run build`。直接 discover 未配置隔离库时会跳过数据库项，不能称完整验证。可复用命令与联调入口见 [测试说明](tests/README.md)。
 
 真实 OSM 和 LLM 验证应显式单独运行，分别需要外网/SUMO 与模型服务/密钥；离线验证不会证明这些服务可用。
 

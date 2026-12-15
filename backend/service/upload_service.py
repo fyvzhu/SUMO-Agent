@@ -15,11 +15,11 @@ class UploadParseError(ValueError):
     """Malformed or unsupported bytes; HTTP 422."""
 
 
-async def handle_upload(service, sender_id: str, task_id: str, message_id: str,
+async def handle_upload(service, user_id: str, task_id: str, message_id: str,
                         data: bytes, filename: str,session_id: str | None=None) -> ProcessResult:
     from backend.service.dialogue_service import _LOCKS
 
-    if not sender_id or not task_id or not message_id:
+    if not user_id or not task_id or not message_id:
         raise ValueError("上传需要用户、任务和消息 ID。")
     store = getattr(service.dialogue_engine.job_manager, "upload_store", None)
     if store is None:
@@ -31,9 +31,9 @@ async def handle_upload(service, sender_id: str, task_id: str, message_id: str,
     except ValueError as exc:
         raise UploadParseError(str(exc)) from exc
     digest = hashlib.sha256(data).hexdigest()
-    index = hashlib.sha256(sender_id.encode("utf-8")).digest()[0] % len(_LOCKS)
+    index = hashlib.sha256(user_id.encode("utf-8")).digest()[0] % len(_LOCKS)
     async with _LOCKS[index]:
-        state = await service.dialogue_repository.load(sender_id)
+        state = await service.dialogue_repository.load(user_id)
         if session_id:
             state.select_session(session_id)
         for session in state.sessions:
@@ -48,7 +48,7 @@ async def handle_upload(service, sender_id: str, task_id: str, message_id: str,
                         or obj.attributes.get("file_sha256") != digest or obj.attributes.get("name") != name
                         or obj.attributes.get("task_id") != task_id):
                     raise ValueError("message_id 已用于另一条消息，请使用新的消息 ID。")
-                return ProcessResult(sender_id, message_id, turn.bot_messages,session.session_id)
+                return ProcessResult(user_id, message_id, turn.bot_messages,session.session_id)
         if not data:
             raise UploadParseError("上传文件不能为空，且不得超过 10 MiB。")
         session = state.current_session()
@@ -56,7 +56,7 @@ async def handle_upload(service, sender_id: str, task_id: str, message_id: str,
         if session is not None:
             if session.closed_at is not None or received_at - session.last_activity_at > 60 * 60:
                 service.dialogue_engine._prepare_session(state)
-                message=UserMessage(sender_id,message_id,MessageType.OBJECT,session_id=session_id,
+                message=UserMessage(user_id,message_id,MessageType.OBJECT,session_id=session_id,
                     object=FocusedObject(id='expired-upload',type='upload',title=name,
                         attributes={'task_id':task_id,'file_sha256':digest,'name':name}))
                 state.begin_turn(message)
@@ -64,28 +64,28 @@ async def handle_upload(service, sender_id: str, task_id: str, message_id: str,
                 state.pending_turn.bot_messages.extend(messages)
                 state.commit_turn();state._snapshot_session()
                 logger.info('Expired upload recorded user_id={} session_id={} turn_id={}',
-                    sender_id,state.current_session_id,state.current_session().turns[-1].turn_id)
+                    user_id,state.current_session_id,state.current_session().turns[-1].turn_id)
                 await service.dialogue_repository.save(state)
-                return ProcessResult(sender_id,message_id,messages,state.current_session_id)
+                return ProcessResult(user_id,message_id,messages,state.current_session_id)
         control = upload_control(state)
-        if state.sender_id != sender_id or control is None or control["task_id"] != task_id:
+        if state.user_id != user_id or control is None or control["task_id"] != task_id:
             raise ValueError("上传按钮已失效，请使用当前任务消息下的上传按钮。")
         # Accept activity at intake, before parsing/fsync can cross the idle boundary.
         # Failed parsing does not save this state; a retry keeps the original deadline.
         if session is not None:
             session.last_activity_at=received_at
         logger.info('Upload intake accepted user_id={} session_id={} message_id={}',
-            sender_id,state.current_session_id,message_id)
+            user_id,state.current_session_id,message_id)
         try:
             if control.get('traffic_role'):
-                descriptor=await asyncio.to_thread(store.create_input,sender_id,state.current_session_id,
+                descriptor=await asyncio.to_thread(store.create_input,user_id,state.current_session_id,
                     state.active_task.task_id,control['traffic_role'],data,filename)
             else:
-                descriptor = await asyncio.to_thread(store.create, sender_id, data, filename,
+                descriptor = await asyncio.to_thread(store.create, user_id, data, filename,
                                                       state.active_task.task_id)
         except ValueError as exc:
             raise UploadParseError(str(exc)) from exc
-        message = UserMessage(sender_id=sender_id, message_id=message_id, type=MessageType.OBJECT,
+        message = UserMessage(user_id=user_id, message_id=message_id, type=MessageType.OBJECT,
             session_id=session_id,
             object=FocusedObject(id=descriptor["id"], type="upload", title=descriptor["name"],
                 attributes={"task_id": task_id, "file_sha256": digest, "name": name}))

@@ -291,24 +291,8 @@ slots:
     description: _traffic_submitted
     read_only: true
 flows:
-  onboarding:
-    routable: false
-    name: 欢迎引导
-    description: SUMO Agent 欢迎引导
-    steps:
-    - id: start
-      type: start
-      next: respond
-    - id: respond
-      type: action
-      action: action_response
-      args:
-        text: 你好，我是 SUMO Agent，可以生成真实路网或固定双向的简化网格路网。
-      next: end
-    - id: end
-      type: end
-      next: []
   real_network_generation:
+    supports_output_dir: true
     name: 路网生成
     description: 生成或获取 SUMO 路网。真实/OSM/城市地图走 real；规则、网格、简化、n×m 路口走 simplified。只说生成路网时先询问类型，不能默认真实。
     policy: real_network
@@ -374,8 +358,6 @@ flows:
         then: collect_bbox
       - if: slots.get('area_mode') == 'place_area'
         then: collect_place
-      - if: slots.get('area_mode') == 'place_radius'
-        then: collect_location
       - if: slots.get('area_mode') == 'coordinate_radius'
         then: collect_center_lon
       - if: slots.get('area_mode') in ['polygon','od_extent','taz_extent']
@@ -385,14 +367,8 @@ flows:
       type: collect
       slot_name: location
       response:
-        text: 请提供城市、区县等完整地名。系统将解析并核对对应范围，不需要提供半径。
+        text: 请提供城市、区县等完整地名。系统将解析核对相应范围，并获取其路网。
       next: prepare_summary
-    - id: collect_location
-      type: collect
-      slot_name: location
-      response:
-        text: 请提供地点或地址（兼容历史地点半径任务）。
-      next: collect_radius
     - id: collect_center_lon
       type: collect
       slot_name: center_lon
@@ -415,9 +391,7 @@ flows:
       type: collect
       slot_name: bbox
       response:
-        text: '请提供边界框参数，顺序为：
-
-          [西边界经度,南边界纬度,东边界经度,北边界纬度]
+        text: '请提供边界框参数：[西侧经度,南侧纬度,东侧经度,北侧纬度]
 
           例如：bbox=[116.39,39.90,116.41,39.92]'
       next: prepare_summary
@@ -497,9 +471,7 @@ flows:
       args:
         text: '请确认路网生成参数：
 
-          {{ slots.summary }}
-
-          回复“确认”后提交任务；回复“取消”可取消。'
+          {{ slots.summary }}'
       next: wait_confirmation
     - id: wait_confirmation
       type: action
@@ -519,7 +491,10 @@ flows:
     - id: submit
       type: action
       action: action_generate_real_network
-      next: end
+      next:
+      - if: slots.get('_output_directory_error') == True
+        then: wait_confirmation
+      - else: end
     - id: cancel
       type: action
       action: action_cancel_network_generation
@@ -532,6 +507,7 @@ flows:
     description: 只读查询已有路网概况、中文道路名、道路详情、路口、车道、连接、两个版本差异或校验。
     policy: network_operations
     input_slots: &id001
+    - output_dir
     - network_id
     - network_reference
     - network_name
@@ -588,6 +564,7 @@ flows:
       type: end
       next: []
   network_edit:
+    supports_output_dir: true
     name: 路网修改
     description: 修改已有路网的限速、道路、车道数、通行权限、方向、车道连接，裁剪或增加道路。不会重新下载路网。
     policy: network_operations
@@ -629,10 +606,12 @@ flows:
       next: []
 
   traffic_generation:
+    supports_output_dir: true
     name: 车流生成
     description: 为已有路网生成车流：边界随机轻中重、指定起终点、经纬度OD、分区OD矩阵、转向比例、检测器计数或GPS轨迹。
     policy: traffic
     input_slots:
+    - output_dir
     - upload_role
     - method
     - network_id

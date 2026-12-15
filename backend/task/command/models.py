@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict
 
 
@@ -42,9 +42,3 @@ COMMAND_NAME_TO_CLASS = {
     "cancel_flow": CancelFlowCommand,
     "resume_flow": ResumeFlowCommand,
 }
-
-if __name__ == '__main__':
-    # c = CancelFlowCommand(command="xxxx")
-    c = Command(command="xxxx")
-
-    print(isinstance(c, StartFlowCommand))

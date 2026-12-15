@@ -7,6 +7,21 @@ from backend.skill_runtime.edit_models import EditParameters
 
 
 class NetworkOperations:
+    async def has_real_network_source(self, owner_id, network_id):
+        """An edited grid stays synthetic even when it happens to have coordinates."""
+        visited = set()
+        while network_id and network_id not in visited:
+            visited.add(network_id)
+            record = await self.get_network(owner_id, network_id)
+            if record is None:
+                return False
+            parameters = record['parameters']
+            network_type = parameters.get('network_type', 'real')
+            if network_type != 'edited':
+                return network_type == 'real'
+            network_id = parameters.get('parent_network_id')
+        return False
+
     async def visualize_network(self,owner_id,network_id,parameters,session_id=None):
         from backend.skill_runtime.visualization_models import VisualizationRequest
         from backend.simulation.resources import JobConflictError
@@ -50,22 +65,6 @@ class NetworkOperations:
         return {**result.metadata['result'],'network_id':network_id,'filename':record.get('filename'),
             }
 
-    async def submit_background(self,owner_id,network_id,request_id,session_id=None):
-        record=await self.get_network(owner_id,network_id,session_id=session_id)
-        if record is None:raise LookupError('找不到此会话中的路网。')
-        catalog=await self.source_catalog(owner_id,network_id)
-        if catalog._inverse is None:raise ValueError('此路网没有有效地理投影，不能附加真实环境背景。')
-        points=[p for e in catalog.edges.values() for p in (catalog._geographic(catalog._geometry(e)) or [])]
-        if not points:raise ValueError('此路网没有有效地理范围。')
-        bbox=[min(p[0] for p in points),min(p[1] for p in points),max(p[0] for p in points),max(p[1] for p in points)]
-        # A single straight road may have a zero-width geographic envelope.
-        for index in (0,1):
-            if bbox[index] == bbox[index+2]:
-                bbox[index]-=0.0001; bbox[index+2]+=0.0001
-        return await self.submit_network(owner_id,{'network_type':'background','area_mode':'bbox','bbox':bbox,
-            'include_background':True,'vehicle_classes':record['parameters'].get('vehicle_classes',['passenger']),
-            'source_sha256':catalog.source_sha256,'parent_network_id':network_id},request_id,session_id=session_id)
-
     async def view_bundle(self,owner_id,network_id,style,session_id=None):
         import io,zipfile,xml.etree.ElementTree as ET
         if style not in {'simple','context'}:raise ValueError('未知显示样式')
@@ -73,7 +72,7 @@ class NetworkOperations:
         if record is None:raise LookupError('找不到路网。')
         net=await self.artifact(owner_id,network_id,'network')
         poly=await self.artifact(owner_id,network_id,'poly') if style=='context' else None
-        if style=='context' and poly is None:raise ValueError('该路网暂无背景，请先补充背景。')
+        if style=='context' and poly is None:raise ValueError('该路网暂无可用背景。')
         root=ET.Element('configuration');inputs=ET.SubElement(root,'input')
         ET.SubElement(inputs,'net-file',value=net.name)
         if poly:ET.SubElement(inputs,'additional-files',value=poly.name)
@@ -99,11 +98,6 @@ class NetworkOperations:
             raise ValueError('找不到此路网，或你无权访问。')
         osm = await self.artifact(owner_id, network_id, 'osm')
         catalog = await asyncio.to_thread(NetworkCatalog, path, osm)
-        if osm and not catalog.summary()['named_edge_count']:
-            from backend.infrastructure.sumo.network_names import legacy_name_overlay
-            record = await self.get_network(owner_id,network_id)
-            overlay = await legacy_name_overlay(catalog,record['parameters'],self.skill_runtime)
-            catalog.apply_name_overlay(overlay)
         return catalog
 
     async def query_network(self, owner_id, network_id, parameters):
@@ -133,6 +127,8 @@ class NetworkOperations:
         path = await self.artifact(owner_id, network_id, 'network')
         if path is None:
             raise ValueError('找不到源路网，或你无权访问。')
+        parameters=dict(parameters)
+        output_dir=parameters.pop('output_dir',None)
         model = EditParameters.model_validate({**parameters, 'source_file': str(path)})
         model.validate_complete()
         if hashlib.sha256(await asyncio.to_thread(path.read_bytes)).hexdigest() != model.source_sha256:
@@ -140,5 +136,6 @@ class NetworkOperations:
         data = model.model_dump(mode='json', exclude_none=True)
         data.pop('source_file')
         data.pop('name_overlay',None)
+        if output_dir is not None:data['output_dir']=output_dir
         return await self.submit_network(owner_id, {**data, 'network_type':'edited',
             'parent_network_id': network_id}, request_id,session_id=session_id)

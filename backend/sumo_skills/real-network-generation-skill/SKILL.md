@@ -14,7 +14,6 @@ metadata:
 参数使用 `backend.skill_runtime.models.RealNetworkParameters`，禁止未知字段。数值参数必须为 JSON 数值，拒绝布尔值和数值字符串；`include_pedestrians` 必须为 JSON 布尔值，不转换 `"false"` 等文本。
 
 - `area_mode: place_area`：提供 `location`，使用 Nominatim 返回的区域外包矩形；多候选需补充详细地点，不额外收集半径。确认时保存解析后的 bbox，执行重用同一范围。
-- `area_mode: place_radius`：仅兼容旧任务，提供 `location` 和 `radius_km`。
 - `area_mode: coordinate_radius`：提供 `center_lon`、`center_lat`、`radius_km`。
 - `area_mode: bbox`：提供 `bbox: [west, south, east, north]`。
 - `area_mode: polygon / od_extent / taz_extent`：仅接收服务端解析后的 `bbox`，可附 `upload_id`、`zone_ids` 来源信息，不接收文件系统路径。文件几何和分区的外包矩形不表示精确裁剪。
@@ -22,7 +21,7 @@ metadata:
 - `vehicle_classes` 默认 `[passenger]`，仅支持 passenger、bus、truck、bicycle、pedestrian。
 - `tls_type` 仅 static/actuated，默认 static。
 - `include_pedestrians` 默认 false，启用时添加 `--sidewalks.guess`，同时保留 pedestrian 类道路。
-- 背景默认自动准备，不是用户参数。道路下载、转换和校验完成后先发布路网；后台以独立时限获取建筑、绿地、水域等要素，用最终 NET 投影执行 polyconvert 并验证共同加载。缓存与工具预检查减少重复请求，临时网络错误分类重试；背景失败不改变路网成功状态，不在前端显示处理状态，详细原因记录在日志和 manifest。兼容旧持久任务的 include_background 标记，但其取值不能关闭默认后台准备。
+- 仅真实路网默认自动准备背景，不是用户参数。初次下载包含道路、建筑、绿地、水域等要素的OSM；道路转换和校验后，用同一OSM和最终NET执行polyconvert并验证共同加载，完成本地背景转换后任务才结束。不保留背景缓存或第二次背景HTTP下载；背景失败保留合格道路并明确提示，原因记录在终端、日志和manifest。简化路网及其编辑版本不下载背景。
 - `network_name` 为可选的参数/摘要名称，不接受路径、扩展名或 Windows 保留设备名；产物文件前缀固定为 real_network。
 
 草稿可缺少区域条件，通过 `required_missing()` 获取待补字段。执行时必须完整校验。
@@ -64,10 +63,10 @@ manifest 用 download_source（osm_map/overpass）、download_endpoint 记录实
 
 - `real_network_<年月日_时分秒_微秒>.osm.xml`
 - `real_network_<年月日_时分秒_微秒>.net.xml`
-- `real_network_<年月日_时分秒_微秒>.poly.xml`：后台独立准备，通过 SUMO 加载才附加到已发布路网；没有支持要素时保留合法空文件。背景失败只记录诊断，道路文件仍可使用。
+- `real_network_<年月日_时分秒_微秒>.poly.xml`：用同一份OSM自动转换，经SUMO共同加载校验后发布；没有支持要素时保留合法空文件。背景失败保留合格道路并提示，不能宣称背景生成成功。
 - `manifest.json`：参数、bbox、节点/边/信号灯数量、SUMO/技能版本、来源、署名以及 `conversion_log`。仅在可行驶路网校验通过后标记 `validated: true`。metadata/log 两个逻辑产物都由 manifest 提供，HTTP 日志下载会提取转换日志文本。
 
-作业输出位于 `outputs/<安全用户标识>__<归属摘要>/output_<时间后缀>/`，目录和文件时间后缀一致，使用 Asia/Shanghai。成功后移除执行占位文件，目录内只保留上述三份文件；作业执行器补充任务 ID、归属、最终状态及错误。旧 workspace 产物继续按数据库中的已保存路径读取。
+作业输出位于 `outputs/<安全用户标识>__<归属摘要>/<session_id>/output_<时间后缀>/`，目录和文件时间后缀一致，使用 Asia/Shanghai。成功后移除执行占位文件，保留 OSM、NET、manifest；背景验证成功后附加 POLY。作业执行器补充任务 ID、归属、最终状态及错误。旧目录需通过显式迁移工具转换，不在运行时回退。
 
 提供总超时、HTTP 超时和 asyncio 取消。取消或超时会回收 netconvert 子进程；中间文件保留，不能作为成功产物使用。
 

@@ -190,8 +190,11 @@ class Worker:
                             logger.info('Background finished network={} status={} road_status=SUCCESS',network_id,diagnostic['status'])
 
     async def _run(self, job_id):
-        with logger.contextualize(job_id=job_id):
-            logger.info('Network job started')
+        async with self.session_factory() as session:
+            job=await session.get(JobRecord,job_id)
+            parameters=json.loads(job.parameters_json) if job else {}
+        with logger.contextualize(job_id=job_id,session_id=parameters.get('session_id','-')):
+            logger.info('路网或车流任务开始 network_type={}',parameters.get('network_type','real'))
             await self._execute(job_id)
 
     async def _execute(self, job_id):
@@ -215,7 +218,7 @@ class Worker:
                             skill_name=TRAFFIC_SKILLS[parameters['method']]
                         else:
                             skill_name = {'real': 'real-network-generation-skill', 'simplified': 'simplified-network-generation-skill',
-                                          'edited': 'network-edit-skill','background':'real-network-generation-skill'}[network_type]
+                                          'edited': 'network-edit-skill'}[network_type]
                         parent_id = parameters.pop('parent_network_id', None)
                         job.status, job.progress = "RUNNING", "preparing"
                         job.started_at = job.updated_at = datetime.utcnow()
@@ -225,11 +228,11 @@ class Worker:
                     raise ValueError('Reserved output directory is missing')
                 if network_type == 'edited':
                     # Resolve the owner-bound source again at execution, never accept a client path.
-                    source = await self.artifact(stored_metadata['sender_id'], parent_id, 'network')
+                    source = await self.artifact(stored_metadata['user_id'], parent_id, 'network')
                     if source is None:
                         raise ValueError('Source network is unavailable')
                     parameters['source_file'] = str(source)
-                    catalog = await self.source_catalog(stored_metadata['sender_id'],parent_id)
+                    catalog = await self.source_catalog(stored_metadata['user_id'],parent_id)
                     parameters['name_overlay'] = {eid:{'name':detail['name'],'aliases':detail['aliases']}
                         for eid in catalog.edges if (detail:=catalog.road_details([eid])['matches'][0])['name']
                         and any(e['source']=='verified_overlay' for e in detail['name_sources'])}
@@ -242,27 +245,23 @@ class Worker:
                                 progress=safe_text(stage, self.workspace_root)[:255], updated_at=datetime.utcnow()))
                             await session.commit()
                 options = ({'manifest_name': binding['manifest_name'], 'allow_existing_output': True} if binding else {})
-                if network_type in {'real','background'}:options['defer_background']=True
                 if network_type=='traffic':
-                    if not await self.get_network(stored_metadata['sender_id'],parent_id,session_id=session_id):
+                    if not await self.get_network(stored_metadata['user_id'],parent_id,session_id=session_id):
                         raise ValueError('车流源路网不属于当前会话')
-                    source=await self.artifact(stored_metadata['sender_id'],parent_id,'network')
+                    source=await self.artifact(stored_metadata['user_id'],parent_id,'network')
                     if source is None:raise ValueError('车流源路网不可用')
                     parameters['source_file']=str(source)
-                    parameters['input_files']=await self.traffic_input_files(stored_metadata['sender_id'],parameters.get('inputs',{}),session_id)
-                if network_type=='background':
-                    source=await self.artifact(stored_metadata['sender_id'],parent_id,'network')
-                    if source is None:raise ValueError('补充背景的源路网不可用')
-                    options.update(source_network=source,source_sha256=parameters.pop('source_sha256'),
-                        source_osm=await self.artifact(stored_metadata['sender_id'],parent_id,'osm'))
+                    parameters['input_files']=await self.traffic_input_files(stored_metadata['user_id'],parameters.get('inputs',{}),session_id)
                 result = await self.skill_runtime.invoke(skill_name, parameters,
                     directory, cancel_event=self._events[job_id], progress=progress, **options)
                 if self._events[job_id].is_set():
                     raise asyncio.CancelledError()
                 if network_type=='edited':
                     from backend.skill_runtime.models import SkillResult
-                    result=SkillResult(result.artifacts,{**result.metadata,'background_supported':catalog._inverse is not None})
-                    if catalog._inverse is not None:
+                    real_source = await self.has_real_network_source(stored_metadata['user_id'], parent_id)
+                    background_supported = real_source and catalog._inverse is not None
+                    result=SkillResult(result.artifacts,{**result.metadata,'background_supported':background_supported})
+                    if background_supported:
                         result=SkillResult(result.artifacts,{**result.metadata,'background':{
                             'status':'pending','parent_network_id':parent_id,'crop':parameters.get('operation')=='crop'}})
                 validated = (getattr(result, "validated", False) is True
@@ -285,7 +284,10 @@ class Worker:
                     artifacts[kind] = path.relative_to(directory).as_posix()
                 background=result.metadata.get('background',{})
                 progress='completed'
+                if network_type=='real' and background.get('status')=='failed':progress='completed_background_unavailable'
                 if network_type=='traffic' and result.metadata.get('vehicle_count')==0:progress='completed_empty_demand'
+                elif network_type=='traffic' and result.metadata.get('validation',{}).get('target_met') is False:
+                    progress='completed_target_unmet'
                 await self._finish(job_id, "SUCCESS", progress, result=(artifacts, {**result.metadata, 'network_type': network_type}))
                 if result.metadata.get('background',{}).get('status')=='pending' and 'poly' not in artifacts:
                     self._schedule_background(job.network_id)
@@ -293,7 +295,7 @@ class Worker:
             await self._finish(job_id, "CANCELED", "canceled")
             raise
         except Exception as exc:
-            logger.exception('Network job {} failed', job_id)
+            logger.exception('路网或车流任务失败 job={} 原因={}', job_id,str(exc))
             await self._finish(job_id, "FAILED", "failed",
                                error=safe_text(f'{type(exc).__name__}: {exc}', self.workspace_root))
 
@@ -312,7 +314,7 @@ class Worker:
                         logger.exception('Unable to reconcile canceled manifest for job {}', job.id)
                     return  # Reconciliation must not change the original terminal timestamps.
                 now = datetime.utcnow()
-                sender_id = json.loads(network.metadata_json).get('sender_id')
+                user_id = json.loads(network.metadata_json).get('user_id')
                 if result:
                     artifacts, metadata = result
                     network.artifacts_json = json.dumps(artifacts)
@@ -325,15 +327,16 @@ class Worker:
                 job.updated_at = job.finished_at = now
                 network.status, network.updated_at = status, now
                 try:
-                    self._write_job_manifest(job, network, sender_id)
+                    self._write_job_manifest(job, network, user_id)
                 except (OSError, ValueError, TypeError):
                     if status == 'SUCCESS':
                         raise  # A required manifest must finalize before publishing success.
                     logger.exception('Unable to update manifest for job {}', job_id)
                 await session.commit()
-                logger.info('Network job finished id={} status={} stage={}', job_id, status, progress)
+                logger.info('路网或车流任务{} id={} status={} stage={} 原因={}',
+                    '完成' if status=='SUCCESS' else '失败' if status=='FAILED' else '已取消',job_id,status,progress,error or '-')
 
-    def _write_job_manifest(self, job, network, sender_id=None):
+    def _write_job_manifest(self, job, network, user_id=None):
         binding = json.loads(network.metadata_json).get('_output_binding')
         directory = self.output_store.resolve(job.owner_id, network.id, network.output_dir, binding)
         filename = binding['manifest_name'] if binding else 'manifest.json'
@@ -353,7 +356,7 @@ class Worker:
                         parameters=json.loads(job.parameters_json),
                         created_at=job.created_at.isoformat() + 'Z',
                         finished_at=job.finished_at.isoformat() + 'Z' if job.finished_at else None)
-        sender_id = sender_id if sender_id is not None else json.loads(network.metadata_json).get('sender_id')
-        if sender_id is not None:
-            manifest['sender_id'] = sender_id
+        user_id = user_id if user_id is not None else json.loads(network.metadata_json).get('user_id')
+        if user_id is not None:
+            manifest['user_id'] = user_id
         write_manifest(directory, manifest, filename)

@@ -34,7 +34,6 @@ export const visualizeNetwork = (userId,id,descriptor,signal,sessionId) => {
   const body=Object.fromEntries(['operation','edge_ids','lane_ids','junction_ids','other_network_id','expected_source_sha256','task_id','plan_fingerprint'].filter(k=>descriptor[k]!==undefined).map(k=>[k,descriptor[k]]))
   return request(`/api/networks/${segment(id)}/visualization?${query(userId,sessionId)}`,{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
 }
-export const enrichBackground = (userId,id,requestId,signal,sessionId) => request(`/api/networks/${segment(id)}/background?${query(userId,sessionId)}`,{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:requestId})})
 export async function downloadViewBundle(userId,id,style,signal,sessionId) {
   const response=await fetch(`/api/networks/${segment(id)}/view-bundle?${query(userId,sessionId)}&style=${style}`,{signal})
   if(!response.ok){const data=await response.json();throw new Error(data.detail||'查看包下载失败')}
@@ -83,7 +82,6 @@ export async function downloadArtifact(userId, id, kind, signal) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export const networkId = (network) => network.id ?? network.network_id
-export const jobId = (job) => job.id ?? job.job_id
-export const networkTitle = (network) => network.name || network.title || `真实路网 ${networkId(network)}`
+export const networkId = (network) => network.id
+export const jobId = (job) => job.id
 export const displayValue = (value) => value === undefined || value === null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)

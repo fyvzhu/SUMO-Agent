@@ -1,6 +1,5 @@
 """Immutable role-tagged input assets, isolated by owner and conversation."""
 import hashlib,json,os,re,shutil,uuid
-from pathlib import Path
 from backend.infrastructure.sumo.traffic_io import inspect_input
 from backend.infrastructure.logging import logger
 

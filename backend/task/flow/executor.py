@@ -3,9 +3,11 @@ from backend.domain.state import DialogueState
 from backend.task.flow.flows import FlowsList
 from backend.task.action.runner import ActionRunner, ActionCall
 from backend.domain.messages import BotMessage
-from backend.task.flow.steps import FlowStep, StartedFlowStep, CollectedFlowStep, ActionFlowStep, EndFlowStep
+from backend.task.flow.steps import StartedFlowStep, CollectedFlowStep, ActionFlowStep, EndFlowStep
 from backend.task.flow.links import FlowStepStaticLink, FlowStepConditionalLink, FlowStepFallbackLink
-from backend.domain.contexts import CollectedSystemContext
+from backend.domain.contexts import (CollectedSystemContext, StartedSystemContext,
+                                     InterruptedSystemContext, ResumedSystemContext)
+from backend.task.flow.output import add_output_guidance
 from backend.task.flow.conditions import evaluate_condition
 from backend.task.action.base import ActionResult
 
@@ -43,6 +45,10 @@ class FlowExecutor:
                 if policy and state.active_task:
                     policy.on_output_updates(state)
                 state.set_slots(result.slot_updates)
+            if isinstance(current, (StartedSystemContext, InterruptedSystemContext, ResumedSystemContext)) and state.active_task:
+                target = flows.get_flow_by_id(state.active_task.flow_id)
+                if target is not None and target.supports_output_dir:
+                    add_output_guidance(state.active_task, result.messages)
             messages.extend(result.messages)
             if state.current_active_task() is current and isinstance(step, ActionFlowStep):
                 self._advance_next_step(state, step)

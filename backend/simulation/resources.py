@@ -1,4 +1,4 @@
-"""Persistent resource views. sender_id is ownership isolation, not authentication."""
+"""Persistent resource views. user_id is ownership isolation, not authentication."""
 import hashlib
 import json
 import math
@@ -22,7 +22,7 @@ class ArtifactUnavailableError(JobConflictError):
 
 def owner_key(owner_id: str) -> str:
     if not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id) > 512:
-        raise ValueError("sender_id must be a non-empty string of at most 512 characters")
+        raise ValueError("user_id must be a non-empty string of at most 512 characters")
     return hashlib.sha256(owner_id.encode("utf-8")).hexdigest()
 
 
@@ -42,13 +42,15 @@ def job_view(row) -> dict:
         'CANCELED': '路网生成任务已取消。',
     }.get(row.status)
     parameters=json.loads(row.parameters_json)
+    if row.status=='SUCCESS' and row.progress=='completed_background_unavailable':
+        notification='路网已生成并通过必要校验，但背景文件转换失败。道路文件仍可下载，具体原因已记录在生成日志中。'
     if parameters.get('network_type')=='traffic':
         notification={'SUCCESS':'车流已生成并通过必要校验，可在右侧“仿真资源栏”的“车流”中查看和下载。',
             'FAILED':'车流生成失败，未加入仿真资源。详细原因已记录在后端日志中。','CANCELED':'车流生成任务已取消。'}.get(row.status)
         if row.status=='SUCCESS' and row.progress=='completed_empty_demand':
             notification='本次有效需求为0辆，已保存并通过加载校验。可在右侧查看，或调整车流程度、数量及生成时长。'
-    if row.status=='SUCCESS' and parameters.get('network_type')=='background':
-        notification='背景处理已完成，可在右侧查看背景结果并下载查看包。'
+        if row.status=='SUCCESS' and row.progress=='completed_target_unmet':
+            notification='车流已生成，但实测未达到请求的负载等级。实际进入量、速度、排队和完成量可在右侧车流资源中查看。'
     return {
         "id": row.id, "job_id": row.id, "network_id": row.network_id,
         "request_id": row.request_id, "status": row.status, "progress": row.progress,
@@ -81,11 +83,29 @@ def public_metadata(raw: dict) -> dict:
     if raw.get('network_type')=='traffic' or raw.get('method') in {'random','od_pair','geo_od','taz_od','turn_ratio','detector','gps'}:
         result.update({k:raw[k] for k in ('method','arrival_process','source_sha256') if isinstance(raw.get(k),str)})
         result['resource_type']='demand'
-        report=raw.get('validation',{})
+        # Persisting and returning a public record use this same projection.
+        # Keep the canonical public fields stable through both passes.
+        report={}
+        for field in ('traffic_validation','validation'):
+            if isinstance(raw.get(field),dict):report.update(raw[field])
+        for field in ('target_level','achieved_level','target_met','rate_vph','load_metrics'):
+            if field in raw:report[field]=raw[field]
         fields={'expected_exact_count','expected_vehicles','requested_departures','boundary_only','sumo_load','strict_routing',
             'simulation_executed','fit_scope','observations','engine','input_vehicles','input_records','candidate_routes',
             'mapping_count','scale','matrix_vehicles','zones','fill_gaps_m','accuracy','routing_status'}
         result['traffic_validation']={k:v for k,v in report.items() if k in fields and (isinstance(v,(str,bool,int,float)) or v is None)}
+        for key in ('target_level','achieved_level'):
+            if report.get(key) in {'light','medium','heavy','unobserved'}:
+                result[key]=report[key]
+        if isinstance(report.get('target_met'),bool):result['target_met']=report['target_met']
+        if isinstance(report.get('rate_vph'),(int,float)) and math.isfinite(report['rate_vph']):
+            result['rate_vph']=report['rate_vph']
+        metrics=report.get('load_metrics',{})
+        metric_fields={'planned','inserted','completed','running','waiting_to_depart','not_released',
+            'mean_speed_mps','speed_ratio','speed_limit_ratio','halting_fraction','mean_queue_m',
+            'max_queue_m','mean_depart_delay_s','mean_pending_depart_delay_s','mean_time_loss_s','throughput_vph'}
+        result['load_metrics']={k:v for k,v in metrics.items() if k in metric_fields
+            and isinstance(v,(int,float)) and math.isfinite(v)}
     # Background diagnostics remain in internal manifests/logs, never public UI metadata.
     if raw.get('download_source') in {'osm_map', 'overpass'}:
         result['download_source'] = raw['download_source']
@@ -95,7 +115,6 @@ def public_metadata(raw: dict) -> dict:
         result['network_type'] = raw['network_type']
     elif raw.get('skill') == 'simplified-network-generation-skill':
         result['network_type'] = 'simplified'
-    elif raw.get('network_type')=='background':result['network_type']='real'
     report = raw.get('validation')
     if isinstance(report, dict):
         statuses = {'pass','review_required','fail','not_applicable'}
@@ -149,39 +168,23 @@ def network_view(row) -> dict:
 
 
 class ResourceAccess:
-    async def _allowed_sessions(self,owner_id,session_id):
-        allowed={session_id}
-        if session_id is None:
-            return allowed
-        from backend.model.dialogue_state_record import DialogueStateRecord
-        async with self.session_factory() as session:
-            record=await session.get(DialogueStateRecord,owner_key(owner_id))
-        if record:
-            sessions=json.loads(record.state_json).get('sessions',[])
-            archive=next((s['session_id'] for s in sessions if s.get('legacy_resources',True)),None)
-            if archive==session_id:
-                allowed.add(None)
-        return allowed
-
     async def list_networks(self, owner_id: str,session_id=None,resource_type='network') -> list:
-        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             rows = (await session.scalars(select(NetworkRecord).where(
                 NetworkRecord.owner_id == owner_key(owner_id),
                 NetworkRecord.status == "SUCCESS",
             ).order_by(NetworkRecord.created_at.desc()))).all()
-            return [network_view(row) for row in rows if (session_id is None or json.loads(row.parameters_json).get('session_id') in allowed)
+            return [network_view(row) for row in rows if (session_id is None or json.loads(row.parameters_json).get('session_id') == session_id)
                 and (json.loads(row.parameters_json).get('network_type')=='traffic')==(resource_type=='traffic')]
 
     async def get_network(self, owner_id: str, network_id: str,session_id=None) -> dict | None:
-        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             row = await session.scalar(select(NetworkRecord).where(
                 NetworkRecord.id == network_id,
                 NetworkRecord.owner_id == owner_key(owner_id),
                 NetworkRecord.status == "SUCCESS",
             ))
-            return network_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') in allowed) else None
+            return network_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') == session_id) else None
 
     async def artifact(self, owner_id: str, network_id: str, kind: str) -> Path | None:
         key = owner_key(owner_id)

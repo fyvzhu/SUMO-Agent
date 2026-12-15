@@ -36,19 +36,22 @@ async def lifespan(app: FastAPI):
             netconvert_binary=settings.netconvert_binary, sumo_home=settings.sumo_home,
             user_agent=settings.osm_user_agent,
             background_timeout_seconds=settings.background_timeout_seconds,
-            background_http_timeout_seconds=settings.background_http_timeout_seconds,
-            background_attempts=settings.background_attempts,
-            background_cache_ttl_seconds=settings.background_cache_ttl_seconds,
-            background_cache_root=settings.background_cache_root,
+            real_network_timeout_seconds=settings.real_network_timeout_seconds,
+            traffic_cache_root=settings.traffic_cache_root,
+            traffic_probe_seconds=settings.traffic_probe_seconds,
+            traffic_probe_limit=settings.traffic_probe_limit,
+            traffic_calibration_timeout_seconds=settings.traffic_calibration_timeout_seconds,
+            traffic_measure_timeout_seconds=settings.traffic_measure_timeout_seconds,
+            traffic_max_vehicles=settings.traffic_max_vehicles,
         )
         manager = NetworkJobManager(database.async_session, settings.output_root,
-                                    runtime, settings.max_concurrent_jobs, legacy_workspace_root=settings.workspace_root)
+                                    runtime, settings.max_concurrent_jobs)
         from backend.uploads import UploadStore
         manager.upload_store = UploadStore(settings.upload_root)
         init_dialogue_engine(manager)
         await manager.start()
         app.state.job_manager = manager
-        logger.info('SUMO Agent startup succeeded; background cache={} logs={}',settings.background_cache_root,settings.log_dir)
+        logger.info('SUMO Agent 启动成功；真实路网时限={}s 日志目录={}',settings.real_network_timeout_seconds,settings.log_dir)
         yield
     except Exception:
         logger.exception('SUMO Agent application lifecycle failed')

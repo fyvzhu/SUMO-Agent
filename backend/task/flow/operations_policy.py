@@ -6,7 +6,7 @@ FIELDS = {'network_id','network_reference','network_name','query_action','edit_o
     'center_lon','center_lat','radius_m','junction_id','road_names','other_network_id',
     'speed_kmh','num_lanes','allow','disallow','keep_edge_ids','crop_edge_ids','crop_bbox',
     'connections_json','new_edge_json','selection_index','reference_location','scope_all',
-    'user_confirmation','limit','offset'}
+    'user_confirmation','limit','offset','output_dir'}
 
 
 class OperationsPolicy:

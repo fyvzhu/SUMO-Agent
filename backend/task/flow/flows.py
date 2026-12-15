@@ -26,6 +26,7 @@ class Flow:
     instructions: str = ''
     output_slots: list[str] = field(default_factory=list)
     routable: bool = True
+    supports_output_dir: bool = False
 
     def start_step(self) -> StartedFlowStep | None:
         """

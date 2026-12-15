@@ -1,7 +1,7 @@
 # Network input uploads
 
-`UploadStore(root).create(sender_id, data, filename, task_id)` validates bytes and
-stores an immutable original with canonical JSON metadata. `get(sender_id,
+`UploadStore(root).create(user_id, data, filename, task_id)` validates bytes and
+stores an immutable original with canonical JSON metadata. `get(user_id,
 upload_id, task_id=None, zone_ids=None)` returns a safe descriptor and can narrow
 the bounding rectangle to selected zones. Pass the persistent task identity when
 creating and reading task-bound uploads. No descriptor contains a storage path.

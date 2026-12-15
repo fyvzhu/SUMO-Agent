@@ -91,6 +91,7 @@ class FlowLoader:
                     instructions=flow_dict.get('instructions', ''),
                     output_slots=list(flow_dict.get('output_slots', [])),
                     routable=flow_dict.get('routable', True),
+                    supports_output_dir=flow_dict.get('supports_output_dir', False),
 
                 )
             )
@@ -107,12 +108,3 @@ class FlowLoader:
         if not isinstance(outputs, list) or any(not isinstance(name, str) for name in outputs):
             raise ValueError('Flow output_slots must be a list of names')
         return [declarations[name] for name in names]
-
-
-if __name__ == '__main__':
-    base_path = Path(__file__).parents[2]
-    user_flow_path = base_path / 'flow_config' / 'user_flows.yml'
-    system_flow_path = base_path / 'flow_config' / 'system_flows.yml'
-    loader = FlowLoader()
-    flows_list = loader.load_many([user_flow_path, system_flow_path])
-    print(flows_list)

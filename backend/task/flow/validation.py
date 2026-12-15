@@ -2,7 +2,7 @@
 from dataclasses import asdict
 from backend.task.flow.conditions import parse_condition
 from backend.task.flow.steps import StartedFlowStep, EndFlowStep, ActionFlowStep, CollectedFlowStep
-from backend.task.flow.links import FlowStepConditionalLink, FlowStepStaticLink, FlowStepFallbackLink
+from backend.task.flow.links import FlowStepConditionalLink
 
 def validate_graphs(flows, action_names=None):
     if action_names is None:
@@ -12,6 +12,10 @@ def validate_graphs(flows, action_names=None):
     if len(ids) != len(set(ids)):
         raise ValueError('Duplicate flow ids')
     for flow in flows.flows:
+        if type(flow.supports_output_dir) is not bool:
+            raise ValueError(f'{flow.id}: supports_output_dir must be a boolean')
+        if flow.supports_output_dir and 'output_dir' not in {slot.name for slot in flow.slots}:
+            raise ValueError(f'{flow.id}: output directory capability requires the output_dir input slot')
         steps = {step.id: step for step in flow.steps}
         starts = [step for step in flow.steps if isinstance(step, StartedFlowStep)]
         if len(steps) != len(flow.steps) or len(starts) != 1:

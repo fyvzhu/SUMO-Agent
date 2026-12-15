@@ -1,6 +1,5 @@
 """Count-based reconstruction: city candidate-route fitting or detector flow routing."""
 from collections import defaultdict
-from pathlib import Path
 import xml.etree.ElementTree as ET
 from .traffic_io import interval,is_xml,number,require,table,write,xml
 from .traffic_common import demand_root,native,random_pool,resolve_edge,tool

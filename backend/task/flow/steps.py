@@ -154,12 +154,3 @@ TYPE_TO_FLOW_STEP: Dict[str, type[FlowStep]] = {
     "end": EndFlowStep,
     "collect": CollectedFlowStep
 }
-
-if __name__ == '__main__':
-    data = {
-        "id": "111",
-        "type": "start",
-        "next": [],
-        "description": "1111111"
-    }
-    print(FlowStep.from_dict(data))

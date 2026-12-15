@@ -1,6 +1,7 @@
 """Contextual console and rotating UTF-8 file logs for application and ASGI."""
 import inspect
 import logging
+import os
 import re
 import sys
 import traceback
@@ -31,6 +32,8 @@ class InterceptHandler(logging.Handler):
 
 def configure_logging(level='INFO', log_dir=None, rotation='10 MB', retention='7 days'):
     # Idempotent under repeated lifespan entry and Windows development reload.
+    if hasattr(sys.stdout,'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8',errors='backslashreplace',line_buffering=True)
     logger.remove()
     logger.configure(extra={'request_id': '-', 'job_id': '-', 'session_id':'-'})
     def scrub(record):
@@ -40,11 +43,12 @@ def configure_logging(level='INFO', log_dir=None, rotation='10 MB', retention='7
             record['message'] += '\n' + redact(''.join(traceback.format_exception(*exception)))
             record['exception'] = None
         return True
-    directory = Path(log_dir) if log_dir is not None else Path(__file__).resolve().parents[1] / 'log'
+    directory = (Path(log_dir) if log_dir is not None else
+                 Path(os.environ['LOG_DIR']) if os.environ.get('LOG_DIR') else Path(__file__).resolve().parents[1] / 'log')
     directory.mkdir(parents=True, exist_ok=True)
     fmt = ('<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> '
-           '| request={extra[request_id]} job={extra[job_id]} session={extra[session_id]} | {name}:{function}:{line} | {message}')
-    logger.add(sys.stderr, level=level, backtrace=False, diagnose=False, filter=scrub, format=fmt)
+           '| pid={process.id} request={extra[request_id]} job={extra[job_id]} session={extra[session_id]} | {name}:{function}:{line} | {message}')
+    logger.add(sys.stdout, level=level, backtrace=False, diagnose=False, filter=scrub, format=fmt)
     logger.add(directory/'app.log', level=level, encoding='utf-8', colorize=False,
                rotation=rotation, retention=retention, backtrace=False, diagnose=False, filter=scrub, format=fmt)
     handler = InterceptHandler()

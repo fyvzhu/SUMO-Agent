@@ -1,5 +1,5 @@
 """Strict demand data adapters shared by uploads and native generators."""
-import csv,io,json,math
+import csv,io,math
 from datetime import datetime
 from pathlib import Path
 import xml.etree.ElementTree as ET

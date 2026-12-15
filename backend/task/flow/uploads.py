@@ -32,8 +32,7 @@ def upload_control(state) -> dict | None:
             or task.slots.get("network_type", "real") != "real"):
         return None
     mode = task.slots.get("area_mode")
-    # collect_upload is retained for already persisted pre-upgrade file prompts.
-    if mode not in FILE_MODES or task.step_id not in {UPLOAD_STEPS[mode], 'collect_upload'}:
+    if mode not in FILE_MODES or task.step_id != UPLOAD_STEPS[mode]:
         return None
     token = hashlib.sha256(json.dumps([task.task_id, mode, task.step_id, task.slots.get('_upload_revision', 0)],
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -47,14 +46,14 @@ async def handle_uploaded_object(engine, state, user_message) -> list[BotMessage
     if (obj is None or obj.type != "upload" or not control
             or obj.attributes.get("task_id") != control["task_id"]):
         raise ValueError("上传按钮已失效，请使用当前任务消息下的上传按钮。")
-    if user_message.sender_id != state.sender_id:
+    if user_message.user_id != state.user_id:
         raise ValueError("上传文件不属于当前用户。")
     store = getattr(engine.job_manager, "upload_store", None)
     if store is None:
         raise ValueError("当前上传服务不可用。")
     task = state.active_task
     if task.flow_id=='traffic_generation':
-        descriptor=await asyncio.to_thread(store.get_input,state.sender_id,obj.id,state.current_session_id)
+        descriptor=await asyncio.to_thread(store.get_input,state.user_id,obj.id,state.current_session_id)
         role=control['traffic_role']
         if descriptor['role']!=role:raise ValueError('文件角色与当前收集要求不一致')
         flow=engine.task_handler.flows.get_flow_by_id(task.flow_id)
@@ -62,7 +61,7 @@ async def handle_uploaded_object(engine, state, user_message) -> list[BotMessage
         policy.apply_updates(state,flow,{'inputs':{role:'upload:'+obj.id}},engine.task_handler.processor,engine.task_handler.flows)
         messages=await engine.task_handler.handle(state,commands=[])
         return [BotMessage(text=f"已接收{descriptor['name']}，共{descriptor['records']}条记录。"),*messages]
-    descriptor = await asyncio.to_thread(store.get, state.sender_id, obj.id, task.task_id)
+    descriptor = await asyncio.to_thread(store.get, state.user_id, obj.id, task.task_id)
     mode = task.slots.get("area_mode")
     if mode not in descriptor["available_modes"]:
         raise ValueError("文件类型不适用于当前区域模式，请更换文件或区域模式。")

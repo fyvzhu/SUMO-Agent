@@ -12,18 +12,79 @@ def file_for(parameters,role):
     return Path(parameters.input_files[role])
 
 async def random_demand(p,net,run,runtime,rng):
+    from .traffic_calibration import calibrate, classify_load, measure, normalize_metrics
     pool=await random_pool(p,net,run,runtime)
-    root=demand_root(p);times=departures(p,net,rng)
-    for i,time in enumerate(times):
-        path=rng.choice(pool);add_trip(root,time,path[0],path[-1],i)
-    return write(run.directory/'demand.trips.xml',root),{'boundary_only':True,'candidate_routes':len(pool),
-        'expected_vehicles':p.vehicle_count if p.vehicle_count is not None else len(allowed_edges(net,p))*{'light':.2,'medium':.8,'heavy':1.5}.get(p.traffic_level,0)*(p.end-p.begin)/3600 if p.rate_vph is None else p.rate_vph*(p.end-p.begin)/3600,
-        'requested_departures':len(times)}
+    calibration=None;rate=p.rate_vph
+    level=p.traffic_level if p.vehicle_count is None and rate is None else None
+    if level:
+        calibration=await calibrate(p,net,pool,run,runtime)
+        rate=calibration['rates'][level]
+    attempts=[]
+    for attempt in range(4):
+        if (p.vehicle_count if p.vehicle_count is not None else rate*(p.end-p.begin)/3600)>runtime.traffic_max_vehicles:
+            raise ValueError('随机需求超过本次车辆预算，请缩短时段或明确较低流率')
+        # Restart the same seeded stream for each trial, including cache hits.
+        import random
+        sample_rng=random.Random(p.seed)
+        root=demand_root(p);times=departures(p,net,sample_rng,rate=rate)
+        if len(times)>runtime.traffic_max_vehicles:
+            raise ValueError('随机抽样超出本次车辆预算，请降低流率或缩短时段')
+        for i,time in enumerate(times):
+            path=sample_rng.choice(pool)
+            vehicle=ET.SubElement(root,'vehicle',id='traffic_'+str(i),depart=f'{time:.6f}',
+                                 type='traffic_type',departLane='best')
+            ET.SubElement(vehicle,'route',edges=' '.join(path))
+        raw=write(run.directory/f'unrouted-{attempt}.rou.xml',root)
+        generated=run.directory/f'demand-{attempt}.rou.xml'
+        if times:
+            await native([find_binary('duarouter',runtime.sumo_home),'-n',p.source_file,'-r',raw,
+                '-o',generated,'--seed',p.seed,'--begin',p.begin,'--end',p.end,'--precision','6'],run)
+            if len(xml(generated).findall('vehicle'))!=len(times):
+                raise ValueError('严格路由改变了请求车辆数，未发布缩减后的需求')
+        else:
+            write(generated,root)
+        # SUMO uses millisecond time internally. Measure the actual routed XML,
+        # rather than continuous departures that a later router would quantize.
+        metrics=await measure(p,generated,run.directory/f'load-{attempt}',runtime,planned=len(times))
+        if calibration:
+            metrics=normalize_metrics(metrics,calibration['free_flow_reference'])
+        achieved=classify_load(metrics);target_met=achieved==level if level else None
+        attempts.append({'rate_vph':rate,'achieved_level':achieved,'metrics':metrics})
+        # Short horizons can legitimately end before queues develop. Do not
+        # multiply demand to fabricate a jam within a one-second request.
+        if not level or target_met or achieved=='unobserved' or p.end-p.begin<runtime.traffic_probe_seconds or attempt==3:
+            break
+        ranks={'light':0,'medium':1,'heavy':2}
+        next_rate=rate*(.7 if ranks[achieved]>ranks[level] else 1.5)
+        if next_rate*(p.end-p.begin)/3600>runtime.traffic_max_vehicles:
+            break
+        rate=next_rate
+    report={'boundary_only':True,'candidate_routes':len(pool),
+        'expected_vehicles':p.vehicle_count if p.vehicle_count is not None else rate*(p.end-p.begin)/3600,
+        'requested_departures':len(times),'rate_vph':rate,'simulation_executed':True,
+        'load_metrics':metrics,'achieved_level':achieved,'target_level':level,'target_met':target_met,
+        'feedback_attempts':attempts}
+    if calibration:
+        report.update(calibration_cache=calibration['cache'],capacity_vph=calibration['capacity_vph'],
+                      calibration_key=calibration['cache_key'])
+        run.content['calibration']=calibration
+    return generated,report
 
 async def od_pair(p,net,run,runtime,rng):
     a=resolve_edge(net,p.origin,p);b=resolve_edge(net,p.destination,p)
     for eid in p.via_edge_ids:resolve_edge(net,eid,p)
-    root=demand_root(p);times=departures(p,net,rng)
+    rate=p.rate_vph
+    if p.vehicle_count is None and rate is None:
+        from .traffic_calibration import calibrate
+        targets=[a,*[resolve_edge(net,eid,p) for eid in p.via_edge_ids],b]
+        path=[]
+        for origin,destination in zip(targets,targets[1:]):
+            segment=net.getShortestPath(origin,destination,vClass=p.vehicle_class)[0]
+            if not segment:raise ValueError('指定起终点或途经道路不可达')
+            path.extend(e.getID() for e in (segment if not path else segment[1:]))
+        calibration=await calibrate(p,net,[path],run,runtime)
+        rate=calibration['rates'][p.traffic_level]
+    root=demand_root(p);times=departures(p,net,rng,rate=rate)
     for i,time in enumerate(times):add_trip(root,time,a.getID(),b.getID(),i,p.via_edge_ids)
     return write(run.directory/'demand.trips.xml',root),{'origin':a.getID(),'destination':b.getID(),'requested_departures':len(times)}
 

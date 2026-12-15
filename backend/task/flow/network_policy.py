@@ -31,7 +31,7 @@ class NetworkPolicy:
             elif 'center_lon' in updates or 'center_lat' in updates:
                 updates['area_mode'] = 'coordinate_radius'
             elif 'location' in updates:
-                updates['area_mode'] = ('place_radius' if 'radius_km' in updates or task.slots.get('area_mode') == 'place_radius' else 'place_area')
+                updates['area_mode'] = 'place_area'
         if 'network_type' not in updates:
             if set(updates) & {'nx', 'ny', 'road_length_m', 'lanes'}:
                 updates['network_type'] = 'simplified'
@@ -43,7 +43,7 @@ class NetworkPolicy:
         if 'area_mode' in updates and updates['area_mode'] != proposed.get('area_mode'):
             for key in ('location', 'bbox', 'center_lon', 'center_lat', 'upload_id', 'zone_ids'):
                 proposed.pop(key, None)
-            if updates['area_mode'] not in {'place_radius', 'coordinate_radius'}:
+            if updates['area_mode'] != 'coordinate_radius':
                 proposed.pop('radius_km', None)
         proposed.update(updates)
         if 'location' in updates and proposed.get('area_mode') == 'place_area':

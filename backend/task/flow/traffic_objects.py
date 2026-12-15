@@ -5,11 +5,11 @@ from backend.domain.messages import BotMessage
 async def handle_traffic_object(engine,state,obj):
     manager=engine.job_manager;task=state.active_task
     if obj.type=='demand_input':
-        try:record=await asyncio.to_thread(manager.upload_store.get_input,state.sender_id,obj.id,state.current_session_id)
+        try:record=await asyncio.to_thread(manager.upload_store.get_input,state.user_id,obj.id,state.current_session_id)
         except (ValueError,AttributeError):return [BotMessage(text='找不到此会话中的输入资源。')]
         role,reference=record['role'],'upload:'+obj.id
     else:
-        record=await manager.get_network(state.sender_id,obj.id,session_id=state.current_session_id)
+        record=await manager.get_network(state.user_id,obj.id,session_id=state.current_session_id)
         if not record or record['parameters'].get('network_type')!='traffic':return [BotMessage(text='找不到此会话中的车流资源。')]
         role,reference='route_pool','resource:'+obj.id
     if not task or task.flow_id!='traffic_generation':

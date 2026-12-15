@@ -20,18 +20,18 @@ class DialogueService:
         self.dialogue_repository = dialogue_state_repository
         self.dialogue_engine = dialogue_engine
 
-    async def handle_upload(self, sender_id: str, task_id: str, message_id: str,
+    async def handle_upload(self, user_id: str, task_id: str, message_id: str,
                             data: bytes, filename: str,session_id: str | None=None) -> ProcessResult:
         from backend.service.upload_service import handle_upload
-        return await handle_upload(self, sender_id, task_id, message_id, data, filename,session_id)
+        return await handle_upload(self, user_id, task_id, message_id, data, filename,session_id)
 
-    async def create_session(self,sender_id):
-        index=hashlib.sha256(sender_id.encode('utf-8')).digest()[0]%len(_LOCKS)
+    async def create_session(self,user_id):
+        index=hashlib.sha256(user_id.encode('utf-8')).digest()[0]%len(_LOCKS)
         async with _LOCKS[index]:
-            state=await self.dialogue_repository.load(sender_id)
+            state=await self.dialogue_repository.load(user_id)
             session=state.new_session()
             await self.dialogue_repository.save(state)
-            logger.info('Session created user_id={} session_id={}',sender_id,session.session_id)
+            logger.info('Session created user_id={} session_id={}',user_id,session.session_id)
             return self._session_view(session)
 
     @staticmethod
@@ -42,20 +42,20 @@ class DialogueService:
         return {'session_id':session.session_id,'title':title,'started_at':session.started_at,
             'updated_at':session.last_activity_at,'message_count':len(session.turns)}
 
-    async def list_sessions(self,sender_id):
-        state=await self.dialogue_repository.load(sender_id)
+    async def list_sessions(self,user_id):
+        state=await self.dialogue_repository.load(user_id)
         return {'sessions':[self._session_view(s) for s in reversed(state.sessions)],
                 'current_session_id':state.current_session_id}
 
-    async def delete_session(self,sender_id,session_id):
-        index=hashlib.sha256(sender_id.encode('utf-8')).digest()[0]%len(_LOCKS)
+    async def delete_session(self,user_id,session_id):
+        index=hashlib.sha256(user_id.encode('utf-8')).digest()[0]%len(_LOCKS)
         async with _LOCKS[index]:
-            state=await self.dialogue_repository.load(sender_id)
+            state=await self.dialogue_repository.load(user_id)
             state.delete_session(session_id)
             state._snapshot_session()
             await self.dialogue_repository.save(state)
             logger.info('Session deleted user_id={} session_id={} selected_session={}',
-                sender_id,session_id,state.current_session_id)
+                user_id,session_id,state.current_session_id)
             return {'deleted_session_id':session_id,'current_session_id':state.current_session_id,
                 'sessions':[self._session_view(s) for s in reversed(state.sessions)]}
 
@@ -66,9 +66,9 @@ class DialogueService:
         :return:
         """
 
-        index = hashlib.sha256(user_message.sender_id.encode('utf-8')).digest()[0] % len(_LOCKS)
+        index = hashlib.sha256(user_message.user_id.encode('utf-8')).digest()[0] % len(_LOCKS)
         async with _LOCKS[index]:
-            dialogue_state = await self.dialogue_repository.load(user_message.sender_id)
+            dialogue_state = await self.dialogue_repository.load(user_message.user_id)
             if user_message.session_id:
                 dialogue_state.select_session(user_message.session_id)
             for session in dialogue_state.sessions:
@@ -79,7 +79,7 @@ class DialogueService:
                     if turn.user_message.message_id == user_message.message_id:
                         if turn.user_message.to_dict() != user_message.to_dict():
                             raise ValueError('message_id 已用于另一条消息，请使用新的消息 ID。')
-                        return ProcessResult(user_message.sender_id, user_message.message_id, turn.bot_messages,session.session_id)
+                        return ProcessResult(user_message.user_id, user_message.message_id, turn.bot_messages,session.session_id)
             with logger.contextualize(session_id=user_message.session_id or dialogue_state.current_session_id or '-'):
                 process_result = await self.dialogue_engine.handle_dialogue(dialogue_state, user_message)
             current=dialogue_state.current_session()
@@ -89,9 +89,9 @@ class DialogueService:
             await self.dialogue_repository.save(dialogue_state)
             return process_result
 
-    async def load_chat_history(self, sender_id: str,session_id: str | None=None) -> list[ChatHistoryMessage]:
+    async def load_chat_history(self, user_id: str,session_id: str | None=None) -> list[ChatHistoryMessage]:
         # 1. 获取用户的所有对话状态信息
-        state: DialogueState = await self.dialogue_repository.load(sender_id)
+        state: DialogueState = await self.dialogue_repository.load(user_id)
 
         chat_messages: list[ChatHistoryMessage] = []
         for session in state.sessions:

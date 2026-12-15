@@ -21,14 +21,12 @@ from backend.simulation.traffic_operations import TrafficOperations
 
 
 class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Worker):
-    supports_sessions=True
-    def __init__(self, session_factory, workspace_root: Path, skill_runtime, max_concurrent: int = 1,
-                 legacy_workspace_root: Path | None = None):
+    def __init__(self, session_factory, workspace_root: Path, skill_runtime, max_concurrent: int = 1):
         if not isinstance(max_concurrent, int) or max_concurrent < 1:
             raise ValueError("max_concurrent must be a positive integer")
         self.session_factory = session_factory
         self.workspace_root = Path(workspace_root).resolve()
-        self.output_store = OutputStore(self.workspace_root, legacy_workspace_root)
+        self.output_store = OutputStore(self.workspace_root)
         self.skill_runtime = skill_runtime
         self._semaphore = asyncio.Semaphore(max_concurrent)
         self._lock = asyncio.Lock()
@@ -39,21 +37,20 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
         self._started = False
         self._closing = False
 
-    async def submit_network(self, owner_id: str, parameters: dict, request_id: str,session_id: str | None=None) -> dict:
+    async def submit_network(self, owner_id: str, parameters: dict, request_id: str, session_id: str) -> dict:
+        import re
+        if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', session_id):
+            raise ValueError('Invalid session identifier')
         key = owner_key(owner_id)
         if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 512:
             raise ValueError("request_id must be a non-empty string of at most 512 characters")
         if not isinstance(parameters, dict):
             raise ValueError("parameters must be an object")
         parameters = dict(parameters)
-        if session_id is not None:
-            import re
-            if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',session_id):
-                raise ValueError('Invalid session identifier')
-            parameters['session_id']=session_id
+        parameters['session_id']=session_id
         explicit_output = parameters.pop('output_dir', None)
         network_type = parameters.get('network_type', 'real')
-        if network_type not in {'real', 'simplified', 'edited','background','traffic'}:
+        if network_type not in {'real', 'simplified', 'edited','traffic'}:
             raise ValueError('Unknown network type')
         def check(value):
             if isinstance(value, str) and (Path(value).is_absolute() or PureWindowsPath(value).is_absolute()):
@@ -70,7 +67,7 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
         if explicit_output is not None:
             parameters['output_dir'] = str(Path(explicit_output).expanduser().resolve())
         encoded = json.dumps(parameters, ensure_ascii=False, sort_keys=True, allow_nan=False)
-        request_key = hashlib.sha256(((session_id+':') if session_id else '').encode('utf-8')+request_id.encode("utf-8")).hexdigest()
+        request_key = hashlib.sha256((session_id+':').encode('utf-8')+request_id.encode("utf-8")).hexdigest()
         async with self._lock:
             if not self._started or self._closing:
                 raise JobConflictError("Job manager is not running")
@@ -82,7 +79,12 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
                 job_id, network_id = str(uuid4()), str(uuid4())
                 binding = None
                 if explicit_output is not None:
-                    directory, binding = self.output_store.allocate_custom(owner_id, explicit_output, network_id)
+                    from backend.simulation.output_paths import OutputDirectoryError
+                    try:
+                        directory, binding = self.output_store.allocate_custom(owner_id, explicit_output, network_id)
+                    except OSError as exc:
+                        logger.warning('指定输出目录准备失败 directory={} reason={}',explicit_output,str(exc))
+                        raise OutputDirectoryError(str(exc)) from exc
                 else:
                     directory = self.output_store.allocate(owner_id,session_id)
                 now = datetime.utcnow()
@@ -91,7 +93,7 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
                     progress="queued", parameters_json=encoded, created_at=now, updated_at=now)
                 network = NetworkRecord(id=network_id, owner_id=key, job_id=job_id,
                     status="PENDING", parameters_json=encoded,
-                    metadata_json=json.dumps({'sender_id': owner_id, **({'_output_binding': binding} if binding else {})}),
+                    metadata_json=json.dumps({'user_id': owner_id, **({'_output_binding': binding} if binding else {})}),
                     artifacts_json="{}", output_dir=str(directory), created_at=now, updated_at=now)
                 session.add_all([job, network])
                 try:
@@ -128,18 +130,16 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
         return job_view(row)
 
     async def get_job(self, owner_id, job_id,session_id=None) -> dict | None:
-        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             row = await session.scalar(select(JobRecord).where(
                 JobRecord.id == job_id, JobRecord.owner_id == owner_key(owner_id)))
-            return job_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') in allowed) else None
+            return job_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') == session_id) else None
 
     async def list_jobs(self, owner_id,session_id=None) -> list:
-        allowed=await self._allowed_sessions(owner_id,session_id)
         async with self.session_factory() as session:
             rows = (await session.scalars(select(JobRecord).where(
                 JobRecord.owner_id == owner_key(owner_id)).order_by(JobRecord.created_at.desc()))).all()
-            return [job_view(row) for row in rows if session_id is None or json.loads(row.parameters_json).get('session_id') in allowed]
+            return [job_view(row) for row in rows if session_id is None or json.loads(row.parameters_json).get('session_id') == session_id]
 
     async def cancel_job(self, owner_id, job_id) -> dict | None:
         async with self._lock:

@@ -14,9 +14,9 @@ CREATE TABLE IF NOT EXISTS users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS dialogue_states (
-    sender_id VARCHAR(128) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
     state_json LONGTEXT NOT NULL,
-    PRIMARY KEY (sender_id)
+    PRIMARY KEY (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS simulation_jobs (

@@ -8,6 +8,8 @@ from backend.task.flow.parameters import (normalized_parameters, fingerprint,
     explicit_confirmation, awaiting_confirmation, parameter_model)
 from backend.infrastructure.logging import logger
 from .session_scope import session_scope
+from backend.task.flow.output import output_summary, output_directory_error
+from backend.simulation.output_paths import OutputDirectoryError
 
 
 class PrepareNetworkSummary(Action):
@@ -45,7 +47,7 @@ class PrepareNetworkSummary(Action):
         if task.slots.get('upload_id') and self.job_manager is not None:
             store = getattr(self.job_manager, 'upload_store', None)
             if store is not None:
-                descriptor = await asyncio.to_thread(store.get, state.sender_id, task.slots['upload_id'],
+                descriptor = await asyncio.to_thread(store.get, state.user_id, task.slots['upload_id'],
                     task.task_id, task.slots.get('zone_ids'))
                 if task.slots.get('area_mode') not in descriptor['available_modes']:
                     raise ValueError('上传文件不支持所选生成模式')
@@ -57,14 +59,11 @@ class PrepareNetworkSummary(Action):
             raise ValueError(f'Missing required network parameters: {missing}')
         task.slots.pop('user_confirmation', None)
         task.slots['summary'] = model.summary()
-        if network_type == 'real':
-            task.slots['summary'] += f'；名称 {model.network_name or "real_network"}'
-        if task.slots.get('area_mode') == 'place_area':
-            task.slots['summary'] += '\n解析范围 bbox：' + str(task.slots['bbox']) + '（按地名覆盖边界框下载）'
+        if task.slots.get('_resolved_place',{}).get('surroundings_m'):
+            task.slots['summary'] += '\n该地名对应地标建筑，下载范围包含建筑边界外 800 m 的周边道路。'
         if task.slots.get('_upload_descriptor'):
             task.slots['summary'] += '\n输入文件：' + task.slots['_upload_descriptor']['name'] + '；按覆盖边界框获取道路。'
-        default_path=f'自动创建 outputs/用户标识/{state.current_session_id}/output_时间后缀/'
-        task.slots['summary'] += '\n输出目录：' + (task.slots.get('output_dir') or default_path)
+        task.slots['summary'] += '\n' + output_summary(task.slots,state.current_session_id)
         task.summary_fingerprint = fingerprint(task.slots)
         task.summary_message_id = state.pending_turn.user_message.message_id
         task.summary_turn_id = state.pending_turn.user_message.message_id
@@ -124,10 +123,13 @@ class GenerateRealNetwork(Action):
         parameters = normalized_parameters(task.slots)
         request_id = task.action_request_id or state.pending_turn.user_message.message_id
         task.action_request_id = request_id
-        result = self.job_manager.submit_network(owner_id=state.sender_id,
-            parameters=parameters, request_id=request_id,**session_scope(self.job_manager,state))
-        if hasattr(result, '__await__'):
-            result = await result
+        task.slots.pop('_output_directory_error', None)
+        try:
+            result = await self.job_manager.submit_network(owner_id=state.user_id,
+                parameters=parameters, request_id=request_id,**session_scope(self.job_manager,state))
+        except OutputDirectoryError as exc:
+            task.slots['_output_directory_error'] = True
+            return ActionResult(messages=[BotMessage(text=output_directory_error(task, exc))])
         if not isinstance(result, dict):
             raise ValueError('submit_network returned an invalid result')
         job_id = result.get('job_id')

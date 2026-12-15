@@ -41,9 +41,9 @@ metadata:
 
 NET 本身的名称属性/param 是名称证据。OSM 标签仅通过 NET 的明确 `origId`/`origID`、
 `osm:way:id`、`osm_way_id` 或 `osmid` 元数据关联；普通 edge ID 即使形似 OSM way ID
-也不构成关联证据。可在可信服务器验证重建网络的拓扑与各车道完整几何后，调用
-`apply_name_overlay({edge_id: {name, aliases, provenance}})` 为旧 NET 补充内存名称；
-该钩子本身不会执行验证，公共查询不能调用它，也不会写回原文件。
+也不构成关联证据。生成时保留当前 OSM 名称，编辑与可视化使用经过服务端核验的名称映射。
+`apply_name_overlay({edge_id: {name, aliases, provenance}})` 仅接收可信当前映射；
+不再从旧 NET 重建名称。公共查询不能提交该映射，也不会写回原文件。
 
 ## 几何与只读约束
 

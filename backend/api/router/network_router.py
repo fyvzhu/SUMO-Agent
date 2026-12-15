@@ -3,7 +3,6 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse,Response
-from pydantic import BaseModel,ConfigDict,Field
 from backend.skill_runtime.visualization_models import VisualizationRequest
 
 from backend.api.dependencies import get_job_manager
@@ -24,20 +23,6 @@ async def visualize_network(network_id:str,request:VisualizationRequest,user_id:
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
-class BackgroundRequest(BaseModel):
-    model_config=ConfigDict(extra='forbid')
-    request_id:str=Field(min_length=1,max_length=128)
-
-
-@router.post('/networks/{network_id}/background')
-async def enrich_background(network_id:str,request:BackgroundRequest,user_id:str=Depends(validated_owner),
-        session_id:str|None=Query(default=None,max_length=80),manager:NetworkJobManager=Depends(get_job_manager)):
-    try:return await manager.submit_background(user_id,network_id,request.request_id,session_id)
-    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
-    except JobConflictError as exc:raise HTTPException(409,str(exc)) from exc
-    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
-
-
 @router.get('/networks/{network_id}/view-bundle')
 async def view_bundle(network_id:str,user_id:str=Depends(validated_owner),style:str=Query(default='simple',pattern='^(simple|context)$'),
         session_id:str|None=Query(default=None,max_length=80),manager:NetworkJobManager=Depends(get_job_manager)):
@@ -50,30 +35,30 @@ async def view_bundle(network_id:str,user_id:str=Depends(validated_owner),style:
 
 @router.post('/networks/{network_id}/query')
 async def query_network(network_id: str, request: QueryRequest,
-                        sender_id: str = Depends(validated_owner),
+                        user_id: str = Depends(validated_owner),
                         manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        return await manager.query_network(sender_id, network_id, request.model_dump(exclude_none=True))
+        return await manager.query_network(user_id, network_id, request.model_dump(exclude_none=True))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/networks")
-async def list_networks(sender_id: str = Depends(validated_owner),
+async def list_networks(user_id: str = Depends(validated_owner),
                         session_id: str | None=Query(default=None,max_length=80),
                         manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        return {"networks": await manager.list_networks(sender_id,session_id=session_id)}
+        return {"networks": await manager.list_networks(user_id,session_id=session_id)}
     except ValueError as exc:
         raise HTTPException(422, "Invalid user_id") from exc
 
 
 @router.get("/networks/{network_id}")
-async def get_network(network_id: str, sender_id: str = Depends(validated_owner),
+async def get_network(network_id: str, user_id: str = Depends(validated_owner),
                       session_id: str | None=Query(default=None,max_length=80),
                       manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        result = await manager.get_network(sender_id, network_id,session_id=session_id)
+        result = await manager.get_network(user_id, network_id,session_id=session_id)
     except ValueError as exc:
         raise HTTPException(404, "Network not found") from exc
     if result is None:
@@ -82,21 +67,21 @@ async def get_network(network_id: str, sender_id: str = Depends(validated_owner)
 
 
 @router.get("/jobs")
-async def list_jobs(sender_id: str = Depends(validated_owner),
+async def list_jobs(user_id: str = Depends(validated_owner),
                     session_id: str | None=Query(default=None,max_length=80),
                     manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        return {"jobs": await manager.list_jobs(sender_id,session_id=session_id)}
+        return {"jobs": await manager.list_jobs(user_id,session_id=session_id)}
     except ValueError as exc:
         raise HTTPException(422, "Invalid user_id") from exc
 
 
 @router.get("/jobs/{job_id}")
-async def get_job(job_id: str, sender_id: str = Depends(validated_owner),
+async def get_job(job_id: str, user_id: str = Depends(validated_owner),
                   session_id: str | None=Query(default=None,max_length=80),
                   manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        result = await manager.get_job(sender_id, job_id,session_id=session_id)
+        result = await manager.get_job(user_id, job_id,session_id=session_id)
     except ValueError as exc:
         raise HTTPException(404, "Job not found") from exc
     if result is None:
@@ -105,10 +90,10 @@ async def get_job(job_id: str, sender_id: str = Depends(validated_owner),
 
 
 @router.post("/jobs/{job_id}/cancel")
-async def cancel_job(job_id: str, sender_id: str = Depends(validated_owner),
+async def cancel_job(job_id: str, user_id: str = Depends(validated_owner),
                      manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        result = await manager.cancel_job(sender_id, job_id)
+        result = await manager.cancel_job(user_id, job_id)
     except JobConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
@@ -120,10 +105,10 @@ async def cancel_job(job_id: str, sender_id: str = Depends(validated_owner),
 
 @router.get("/networks/{network_id}/artifacts/{kind}", response_class=FileResponse)
 async def get_artifact(network_id: str, kind: str,
-                       sender_id: str = Depends(validated_owner),
+                       user_id: str = Depends(validated_owner),
                        manager: NetworkJobManager = Depends(get_job_manager)):
     try:
-        path = await manager.artifact(sender_id, network_id, kind)
+        path = await manager.artifact(user_id, network_id, kind)
     except ArtifactUnavailableError as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:

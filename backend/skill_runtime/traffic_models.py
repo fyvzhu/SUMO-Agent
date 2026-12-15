@@ -14,10 +14,10 @@ REQUIRED_ROLES={'random':(),'od_pair':(),'geo_od':('od_data',),'taz_od':('zones'
 ROLE_LABELS={'od_data':'经纬度 OD 数据','zones':'交通分区','od_matrix':'分区 OD 矩阵',
     'inflows':'入口流量','turns':'转向比例','detectors':'检测器位置映射','counts':'检测器计数',
     'route_pool':'候选路线池','gps':'GPS 轨迹'}
-LEVEL_RATIOS={'light':0.2,'medium':0.8,'heavy':1.5}
 
 class TrafficRequest(BaseModel):
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
+    output_dir:str|None=Field(default=None,min_length=1,max_length=4096)
     method:Literal['random','od_pair','geo_od','taz_od','turn_ratio','detector','gps']|None=None
     network_id:str|None=Field(default=None,min_length=1,max_length=128)
     source_sha256:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')

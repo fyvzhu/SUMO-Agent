@@ -33,12 +33,15 @@ class Settings(BaseSettings):
     log_rotation: str = '10 MB'
     log_retention: str = '7 days'
     background_timeout_seconds: float = Field(default=120, gt=0)
-    background_http_timeout_seconds: float = Field(default=20, gt=0)
-    background_attempts: int = Field(default=2, ge=1, le=5)
-    background_cache_ttl_seconds: float = Field(default=86400, gt=0)
-    background_cache_root: Path = PROJECT_ROOT / 'workspace' / 'cache' / 'background'
+    real_network_timeout_seconds: float = Field(default=900, gt=0)
+    traffic_cache_root: Path = PROJECT_ROOT / 'workspace' / 'cache' / 'traffic'
+    traffic_probe_seconds: float = Field(default=900, gt=0)
+    traffic_probe_limit: int = Field(default=7, ge=2, le=12)
+    traffic_calibration_timeout_seconds: float = Field(default=90, gt=0)
+    traffic_measure_timeout_seconds: float = Field(default=90, gt=0)
+    traffic_max_vehicles: int = Field(default=100000, gt=0)
 
-    @field_validator('skill_root', 'workspace_root', 'output_root', 'upload_root', 'log_dir', 'background_cache_root', mode='before')
+    @field_validator('skill_root', 'workspace_root', 'output_root', 'upload_root', 'log_dir', 'traffic_cache_root', mode='before')
     @classmethod
     def absolute_paths(cls, value):
         path = Path(value).expanduser()

@@ -11,7 +11,6 @@ from backend.skill_runtime.models import SimplifiedNetworkParameters, SkillResul
 from backend.skill_runtime.output import OutputRun
 from .environment import find_binary
 from .process_runner import run_process
-from .validation import validate_network
 
 
 async def generate_simplified_network(parameters: SimplifiedNetworkParameters, output_dir: Path,

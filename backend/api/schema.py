@@ -1,7 +1,7 @@
 """HTTP contracts for the local, single-user SUMO workbench."""
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from backend.domain.messages import ChatHistoryMessage
 from backend.api.identity import UserIdentityRequest
 
@@ -41,12 +41,12 @@ class ChatBotMessage(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    user_id: str = Field(validation_alias=AliasChoices('user_id','sender_id'))
+    user_id: str
     session_id: str | None = None
     message_id: str
     messages: list[ChatBotMessage]
 
 
 class ChatMessageResponse(BaseModel):
-    user_id: str = Field(validation_alias=AliasChoices('user_id','sender_id'))
+    user_id: str
     messages: list[ChatHistoryMessage]

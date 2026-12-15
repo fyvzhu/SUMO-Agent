@@ -1,7 +1,5 @@
 import time
-from typing import Dict, Any
 import copy
-import inspect
 from backend.infrastructure.logging import logger
 from langchain_core.exceptions import OutputParserException
 from backend.engine.model_errors import model_failure_reason
@@ -39,7 +37,7 @@ class DialogueEngine:
 
     async def handle_dialogue(self, state: DialogueState,
                               user_message: UserMessage) -> ProcessResult:
-        if user_message.sender_id != state.sender_id:
+        if user_message.user_id != state.user_id:
             raise ValueError('Message sender does not own this dialogue')
         if user_message.session_id:
             state.select_session(user_message.session_id)
@@ -49,7 +47,7 @@ class DialogueEngine:
                         and turn.user_message.session_id!=user_message.session_id):
                     continue
                 if turn.user_message.message_id == user_message.message_id:
-                    return ProcessResult(sender_id=state.sender_id, message_id=user_message.message_id,
+                    return ProcessResult(user_id=state.user_id, message_id=user_message.message_id,
                                          messages=turn.bot_messages,session_id=session.session_id)
         # 1. 开启Session
         self._prepare_session(state)
@@ -57,7 +55,7 @@ class DialogueEngine:
         # 2. 开启turn
         self._begin_turn(state, user_message)
         logger.info('Dialogue turn started user_id={} session_id={} turn_id={} ordinal={}',
-            state.sender_id,state.current_session_id,state.pending_turn.turn_id,len(state.current_session().turns)+1)
+            state.user_id,state.current_session_id,state.pending_turn.turn_id,len(state.current_session().turns)+1)
 
         # 3. 判断消息类型
         # 3.1 文本消息类型
@@ -89,7 +87,7 @@ class DialogueEngine:
 
         # 6. 返回
         return ProcessResult(
-            sender_id=user_message.sender_id,
+            user_id=user_message.user_id,
             message_id=user_message.message_id,
             messages=msgs,
             session_id=state.current_session_id
@@ -123,7 +121,7 @@ class DialogueEngine:
             idle_seconds=now-current_session.last_activity_at
             state.expire_session(now)
             logger.info('Session idle timeout user_id={} old_session={} new_session={} idle_seconds={:.3f}',
-                state.sender_id,old_id,state.current_session_id,idle_seconds)
+                state.user_id,old_id,state.current_session_id,idle_seconds)
         # b) 存在且可用 (更新当前session的激活时间)
         else:
             current_session.last_activity_at = now
@@ -163,7 +161,7 @@ class DialogueEngine:
             if reason is None:
                 raise  # Programming errors must not masquerade as bad model output.
             logger.warning('Turn planning failed: sender={} message={} category={} error_type={}',
-                           state.sender_id, state.pending_turn.user_message.message_id,
+                           state.user_id, state.pending_turn.user_message.message_id,
                            reason.value, type(exc).__name__)
             return await self.clarify_responder.respond(state, reason)
 
@@ -212,14 +210,12 @@ class DialogueEngine:
             return [BotMessage(text='只支持 network 或 job 对象。')]
         if self.job_manager is None:
             return [BotMessage(text='当前未配置对象查询服务，无法验证此对象。')]
+        from backend.task.action.sumo.session_scope import session_scope
         try:
             if obj.type == 'job':
-                record = self.job_manager.get_job(owner_id=state.sender_id, job_id=obj.id)
+                record = await self.job_manager.get_job(owner_id=state.user_id, job_id=obj.id,**session_scope(self.job_manager,state))
             else:
-                from backend.task.action.sumo.session_scope import session_scope
-                record = self.job_manager.get_network(owner_id=state.sender_id, network_id=obj.id,**session_scope(self.job_manager,state))
-            if inspect.isawaitable(record):
-                record = await record
+                record = await self.job_manager.get_network(owner_id=state.user_id, network_id=obj.id,**session_scope(self.job_manager,state))
         except (KeyError, ValueError, PermissionError):
             return [BotMessage(text='找不到此对象，或你无权访问。')]
         if not isinstance(record, dict) or str(record.get('id', '')) != obj.id:

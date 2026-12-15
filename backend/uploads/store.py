@@ -19,10 +19,10 @@ class UploadStore(TrafficInputs):
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     @staticmethod
-    def _owner(sender_id: str) -> str:
-        if not isinstance(sender_id, str) or not sender_id or len(sender_id) > 1000:
+    def _owner(user_id: str) -> str:
+        if not isinstance(user_id, str) or not user_id or len(user_id) > 1000:
             raise ValueError("Invalid upload owner")
-        return hashlib.sha256(sender_id.encode("utf-8")).hexdigest()
+        return hashlib.sha256(user_id.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _name(filename: str) -> str:
@@ -34,8 +34,8 @@ class UploadStore(TrafficInputs):
             raise ValueError("Upload filename is empty or too long")
         return name
 
-    def create(self, sender_id: str, data: bytes, filename: str, task_id: str) -> dict:
-        owner = self._owner(sender_id)
+    def create(self, user_id: str, data: bytes, filename: str, task_id: str) -> dict:
+        owner = self._owner(user_id)
         if not isinstance(task_id, str) or not task_id or len(task_id) > 1000:
             raise ValueError("Upload task ID is required")
         name = self._name(filename)
@@ -69,9 +69,9 @@ class UploadStore(TrafficInputs):
             stream.flush()
             os.fsync(stream.fileno())
 
-    def get(self, sender_id: str, upload_id: str, task_id: str | None = None,
+    def get(self, user_id: str, upload_id: str, task_id: str | None = None,
             zone_ids: list[str] | None = None) -> dict:
-        owner = self._owner(sender_id)
+        owner = self._owner(user_id)
         if not isinstance(upload_id, str) or not re.fullmatch(r"[0-9a-f]{32}", upload_id):
             raise ValueError("Invalid upload ID")
         directory = self.root / owner / upload_id

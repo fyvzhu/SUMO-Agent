@@ -7,6 +7,8 @@ from backend.infrastructure.logging import logger
 from backend.task.flow.parameters import explicit_confirmation
 from .network_operations import digest
 from .session_scope import session_scope
+from backend.task.flow.output import output_summary, output_directory_error
+from backend.simulation.output_paths import OutputDirectoryError
 
 PROMPTS={'method':'请选择车流生成方式：','network_id':'请发送右侧需要使用的路网，或提供完整路网文件名。',
     'traffic_level':'请选择车流程度：\n1、轻\n2、中\n3、重\n默认生成一小时车流；也可直接指定车辆总数或小时流率。',
@@ -62,8 +64,8 @@ class PrepareTraffic(Action):
         reference=s.get('network_reference') or s.get('network_id')
         if not reference and state.focused_object and state.focused_object.type=='network':reference=state.focused_object.id
         if reference:
-            matches=await self.manager.matching_networks(state.sender_id,reference,**session_scope(self.manager,state))
-        else:matches=await self.manager.list_networks(state.sender_id,**session_scope(self.manager,state))
+            matches=await self.manager.matching_networks(state.user_id,reference,**session_scope(self.manager,state))
+        else:matches=await self.manager.list_networks(state.user_id,**session_scope(self.manager,state))
         if len(matches)!=1:
             if not matches:return ask('未找到本会话中的目标路网。请先生成路网，或发送右侧路网。')
             return ask('请选择需要生成车流的路网：\n'+'\n'.join(f"{i}、{n.get('filename') or n['id']}" for i,n in enumerate(matches,1)),
@@ -71,6 +73,7 @@ class PrepareTraffic(Action):
         record=matches[0];s['network_id']=record['id'];s.pop('network_reference',None)
         if s.get('upload_role'):
             role=s['upload_role'];s['_next_upload_role']=role;return ask(FILE_PROMPTS[role])
+        directory_text=output_summary(s,state.current_session_id)
         data={k:v for k,v in s.items() if k in TrafficRequest.model_fields and k!='source_sha256'}
         try:request=TrafficRequest.model_validate(data)
         except ValueError as exc:return ask('车流参数需要修正：'+str(exc))
@@ -82,8 +85,8 @@ class PrepareTraffic(Action):
             if key=='traffic_level':return ask(PROMPTS[key],[{'updates':{'traffic_level':v}} for v in ('light','medium','heavy')])
             return ask(PROMPTS.get(key,'请补充参数：'+key))
         try:
-            catalog=await self.manager.source_catalog(state.sender_id,record['id'])
-            files=await self.manager.traffic_input_files(state.sender_id,request.inputs,state.current_session_id)
+            catalog=await self.manager.source_catalog(state.user_id,record['id'])
+            files=await self.manager.traffic_input_files(state.user_id,request.inputs,state.current_session_id)
             from backend.infrastructure.sumo.traffic_preflight import preflight
             await preflight(request,files,catalog)
         except ValueError as exc:
@@ -101,7 +104,7 @@ class PrepareTraffic(Action):
         s['_question']=(f"请确认车流生成参数：\n路网：{record.get('filename') or record['id']}\n方式：{METHOD_LABELS[method]}\n"
             f'时段：{request.begin:g}–{request.end:g} 秒；车型：{vehicle_label}\n{quantity}'
             + ('\n边界随机；'+('固定总数，随机出发时刻' if request.vehicle_count is not None else '默认泊松发车，实际数量会围绕预期数量波动') if method=='random' else '')
-            + ('\n输入：'+'、'.join(names) if names else '')+'\n回复“确认”提交，回复“取消”取消。')
+            + ('\n输入：'+'、'.join(names) if names else '')+'\n'+directory_text)
         logger.info('Traffic summary prepared method={} source={} inputs={}',method,record['id'],list(request.inputs))
         return ActionResult()
 
@@ -114,6 +117,9 @@ class ConfirmTraffic(Action):
         if answer is not True or task.summary_turn_id==state.pending_turn.user_message.message_id:return ActionResult(messages=[BotMessage(text=task.slots['_question'])])
         payload=task.slots.get('_traffic_payload')
         if not payload or digest(payload)!=task.summary_fingerprint:raise ValueError('车流参数已变化，请重新确认')
-        result=await self.manager.submit_traffic(state.sender_id,payload,task.action_request_id or state.pending_turn.user_message.message_id,**session_scope(self.manager,state))
+        try:
+            result=await self.manager.submit_traffic(state.user_id,payload,task.action_request_id or state.pending_turn.user_message.message_id,**session_scope(self.manager,state))
+        except OutputDirectoryError as exc:
+            return ActionResult(messages=[BotMessage(text=output_directory_error(task, exc))])
         task.slots['_traffic_submitted']=True
         return ActionResult(messages=[BotMessage(text='已提交车流生成任务，正在处理，请稍等。',object=FocusedObject(type='job',id=result['id'],title='车流生成任务',attributes={'network_id':result['network_id'],'status':result['status']}))])

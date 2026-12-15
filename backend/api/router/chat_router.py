@@ -1,7 +1,7 @@
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from backend.api.schema import ChatResponse, ChatRequest, ChatBotMessage, ChatObject
-from backend.domain.messages import UserMessage, MessageType, FocusedObject, ProcessResult, ChatHistoryMessage
+from backend.domain.messages import UserMessage, MessageType, FocusedObject, ProcessResult
 from backend.api.dependencies import get_dialogue_service
 from backend.service.dialogue_service import DialogueService
 from backend.api.schema import ChatMessageResponse
@@ -14,18 +14,18 @@ class NewSessionRequest(UserIdentityRequest):
     pass
 
 @router.get('/api/sessions')
-async def list_sessions(sender_id:str=Depends(validated_owner),service:DialogueService=Depends(get_dialogue_service)):
-    return await service.list_sessions(sender_id)
+async def list_sessions(user_id:str=Depends(validated_owner),service:DialogueService=Depends(get_dialogue_service)):
+    return await service.list_sessions(user_id)
 
 @router.post('/api/sessions')
 async def create_session(request:NewSessionRequest,service:DialogueService=Depends(get_dialogue_service)):
-    return await service.create_session(request.sender_id)
+    return await service.create_session(request.user_id)
 
 @router.delete('/api/sessions/{session_id}')
-async def delete_session(session_id:str, sender_id:str=Depends(validated_owner),
+async def delete_session(session_id:str, user_id:str=Depends(validated_owner),
                          service:DialogueService=Depends(get_dialogue_service)):
     try:
-        return await service.delete_session(sender_id,session_id)
+        return await service.delete_session(user_id,session_id)
     except ValueError as exc:
         raise HTTPException(404,str(exc)) from exc
 
@@ -54,16 +54,16 @@ async def chat_endpoint(
 
 
 @router.get("/api/chat/history", response_model=ChatMessageResponse)
-async def chat_history_endpoint(sender_id: str = Depends(validated_owner),
+async def chat_history_endpoint(user_id: str = Depends(validated_owner),
                                 session_id: str | None=Query(default=None,min_length=1,max_length=80),
                                 service: DialogueService = Depends(get_dialogue_service)
                                 ) -> ChatMessageResponse:
     try:
-        chat_history = await service.load_chat_history(sender_id,session_id)
+        chat_history = await service.load_chat_history(user_id,session_id)
     except ValueError as exc:
         raise HTTPException(404,str(exc)) from exc
 
-    return ChatMessageResponse(sender_id=sender_id, messages=chat_history)
+    return ChatMessageResponse(user_id=user_id, messages=chat_history)
 
 
 
@@ -77,7 +77,7 @@ def _build_user_message(chat_request: ChatRequest) -> UserMessage:
     """
 
     return UserMessage(
-        sender_id=chat_request.sender_id,
+        user_id=chat_request.user_id,
         message_id=chat_request.message_id if chat_request.message_id else str(uuid.uuid4()),
         type=MessageType.TEXT if chat_request.text else MessageType.OBJECT,
         text=chat_request.text,
@@ -94,7 +94,7 @@ def _build_user_message(chat_request: ChatRequest) -> UserMessage:
 # 将 process_result（ProcessResult类型）转换为 chat_response（ChatResponse类型）
 def _build_chat_response(process_result: ProcessResult) -> ChatResponse:
     return ChatResponse(
-        user_id=process_result.sender_id,
+        user_id=process_result.user_id,
         session_id=process_result.session_id,
         message_id=process_result.message_id,
         messages=[

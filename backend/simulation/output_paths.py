@@ -1,4 +1,4 @@
-"""One allocator/resolver for new runs and explicitly configured legacy resources."""
+"""Allocate and resolve owned output runs and explicit custom bindings."""
 import re
 import json
 from datetime import timedelta
@@ -10,26 +10,28 @@ from backend.simulation.resources import owner_key
 RUN_NAME = re.compile(r'output_\d{8}_\d{6}_\d{6}\Z')
 
 
-class OutputStore:
-    def __init__(self, root: Path, legacy_root: Path | None = None):
-        self.root = Path(root).resolve()
-        self.legacy_root = Path(legacy_root).resolve() if legacy_root is not None else self.root
+class OutputDirectoryError(ValueError):
+    """A requested directory could not be prepared; no alternate is selected."""
 
-    def allocate(self, sender_id: str,session_id: str | None=None) -> Path:
-        key = owner_key(sender_id)
-        label = re.sub(r'[^\w-]+', '_', sender_id, flags=re.UNICODE).strip('_.-')[:40] or 'user'
+
+class OutputStore:
+    def __init__(self, root: Path):
+        self.root = Path(root).resolve()
+
+    def allocate(self, user_id: str, session_id: str) -> Path:
+        if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', session_id):
+            raise ValueError('Invalid output session identifier')
+        key = owner_key(user_id)
+        label = re.sub(r'[^\w-]+', '_', user_id, flags=re.UNICODE).strip('_.-')[:40] or 'user'
         user_dir = self.root / f'{label}__{key[:12]}'
         user_dir.mkdir(parents=True, exist_ok=True)
         if user_dir.resolve() != user_dir or not user_dir.resolve().is_relative_to(self.root):
             raise ValueError('Invalid owner output directory')
-        if session_id is not None:
-            if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',session_id):
-                raise ValueError('Invalid output session identifier')
-            session_dir=user_dir/session_id
-            session_dir.mkdir(exist_ok=True)
-            if session_dir.resolve()!=session_dir or not session_dir.resolve().is_relative_to(user_dir):
-                raise ValueError('Invalid session output directory')
-            user_dir=session_dir
+        session_dir=user_dir/session_id
+        session_dir.mkdir(exist_ok=True)
+        if session_dir.resolve()!=session_dir or not session_dir.resolve().is_relative_to(user_dir):
+            raise ValueError('Invalid session output directory')
+        user_dir=session_dir
         stamp = now_shanghai()
         for attempt in range(1000):
             directory = user_dir / ('output_' + (stamp + timedelta(microseconds=attempt)).strftime(STAMP_FORMAT))
@@ -40,7 +42,7 @@ class OutputStore:
                 continue
         raise RuntimeError('Unable to allocate a unique output timestamp')
 
-    def allocate_custom(self, sender_id: str, output_dir: str, network_id: str) -> tuple[Path, dict]:
+    def allocate_custom(self, user_id: str, output_dir: str, network_id: str) -> tuple[Path, dict]:
         if not isinstance(output_dir, str) or not output_dir.strip() or len(output_dir) > 2048:
             raise ValueError('Invalid explicit output directory')
         if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', network_id):
@@ -59,7 +61,7 @@ class OutputStore:
             manifest = 'manifest_' + run_stamp + '.json'
             if (path / manifest).exists() or any(path.glob('*_' + run_stamp + '.*')):
                 continue
-            binding = {'owner': owner_key(sender_id), 'network_id': network_id, 'directory': str(path),
+            binding = {'owner': owner_key(user_id), 'network_id': network_id, 'directory': str(path),
                        'manifest_name': manifest, 'run_stamp': run_stamp}
             with (records / (network_id + '.json')).open('x', encoding='utf-8') as stream:
                 json.dump(binding, stream)
@@ -83,14 +85,7 @@ class OutputStore:
             return path
         if path.is_relative_to(self.root):
             parts = path.relative_to(self.root).parts
-            if (len(parts) == 2 and parts[0].endswith('__' + owner[:12])
-                    and RUN_NAME.fullmatch(parts[1])):
-                return path
             if (len(parts)==3 and parts[0].endswith('__'+owner[:12])
                     and re.fullmatch(r'[A-Za-z0-9_-]{1,80}',parts[1]) and RUN_NAME.fullmatch(parts[2])):
-                return path
-        for root in {self.root, self.legacy_root}:
-            expected = root / owner / network_id
-            if path == expected and expected.resolve() == expected and path.is_relative_to(root):
                 return path
         raise ValueError('Output directory is outside its owner or configured roots')

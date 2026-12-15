@@ -8,6 +8,8 @@ from backend.skill_runtime.query_models import QueryRequest
 from backend.task.action.base import Action, ActionResult
 from backend.task.flow.parameters import explicit_confirmation
 from .session_scope import session_scope
+from backend.task.flow.output import output_summary, output_directory_error
+from backend.simulation.output_paths import OutputDirectoryError
 
 
 LABELS = {'set_speed':'修改道路限速','delete_edges':'删除道路','set_lane_count':'修改车道数',
@@ -66,8 +68,8 @@ class PrepareNetworkOperation(Action):
             slots.update(item['updates'])
             slots.pop('_choices', None)
         network_id = slots.get('network_reference') or slots.get('network_id') or slots.get('network_name')
-        if network_id and hasattr(self.manager,'matching_networks'):
-            matching=await self.manager.matching_networks(state.sender_id,network_id,**session_scope(self.manager,state))
+        if network_id:
+            matching=await self.manager.matching_networks(state.user_id,network_id,**session_scope(self.manager,state))
             if len(matching)>1:
                 return choices([{'label':f"{n.get('filename') or n.get('name') or n['id']}（{n['id']}）",
                     'updates':{'network_id':n['id'],'network_reference':n['id']}} for n in matching],
@@ -85,7 +87,7 @@ class PrepareNetworkOperation(Action):
         if not network_id and state.focused_object and state.focused_object.type == 'network':
             network_id = state.focused_object.id
         if not network_id:
-            networks = await self.manager.list_networks(state.sender_id,**session_scope(self.manager,state))
+            networks = await self.manager.list_networks(state.user_id,**session_scope(self.manager,state))
             if not networks:
                 return ask('当前没有可用路网，请先生成路网。')
             if len(networks) > 1:
@@ -94,7 +96,7 @@ class PrepareNetworkOperation(Action):
             network_id = networks[0]['id']
         slots['network_id'] = network_id
         try:
-            catalog = await self.manager.source_catalog(state.sender_id, network_id)
+            catalog = await self.manager.source_catalog(state.user_id, network_id)
         except ValueError as exc:
             logger.warning('Network artifact unavailable network_id={} detail={}',network_id,str(exc))
             slots.pop('network_id', None)
@@ -104,10 +106,10 @@ class PrepareNetworkOperation(Action):
                 try:
                     import httpx
                     from backend.config.config import settings
-                    from backend.infrastructure.sumo.real_network import _geocode
+                    from backend.infrastructure.sumo.real_network import resolve_place_center
                     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds,
                             headers={'User-Agent':settings.osm_user_agent}) as client:
-                        lon,lat,_=await _geocode(client,slots['reference_location'])
+                        lon,lat,_=await resolve_place_center(client,slots['reference_location'])
                     slots.update(center_lon=lon,center_lat=lat)
                 except (ValueError,RuntimeError,httpx.HTTPError):
                     logger.warning('Network location unresolved; refusing unrestricted selection')
@@ -199,6 +201,8 @@ class PrepareNetworkOperation(Action):
         payload = model.model_dump(mode='json', exclude_none=True)
         payload.pop('source_file')
         payload.pop('name_overlay',None)
+        directory_text=output_summary(slots,state.current_session_id)
+        if slots.get('output_dir'):payload['output_dir']=slots['output_dir']
         slots['_edit_payload'] = payload
         slots['_operation_ready'] = True
         task.summary_fingerprint = digest(payload)
@@ -206,8 +210,9 @@ class PrepareNetworkOperation(Action):
         slots['_question'] = ('请确认路网修改：\n源路网：' + network_id + '\n操作：' + LABELS[operation]
             + ('\n修改前：' + json.dumps([{key:row[key] for key in ('edge_id','name','from','to','num_lanes','speed_kmh')}
                 for row in catalog.road_details(model.edge_ids)['matches']],ensure_ascii=False) if model.edge_ids else '')
-            + '\n' + json.dumps({k:v for k,v in payload.items() if v not in (None,[]) and k not in {'operation','source_sha256','vehicle_classes'}}, ensure_ascii=False)
-            + '\n将生成新版本，保留原路网。回复“确认”提交，回复“取消”取消。')
+            + '\n' + json.dumps({k:v for k,v in payload.items() if v not in (None,[]) and k not in {'operation','source_sha256','vehicle_classes','output_dir'}}, ensure_ascii=False)
+            + '\n将生成新版本，保留原路网。'
+            + '\n' + directory_text)
         logger.info('Edit preview source={} operation={} edges={}', network_id, operation, len(model.edge_ids))
         return ActionResult()
 
@@ -218,13 +223,13 @@ class ExecuteNetworkQuery(Action):
     async def run(self, state, action_kwargs):
         slots = state.active_task.slots
         if slots['_query_payload']['operation']=='visualize':
-            catalog=await self.manager.source_catalog(state.sender_id,slots['network_id'])
+            catalog=await self.manager.source_catalog(state.user_id,slots['network_id'])
             selected = slots['_query_payload']
             return ActionResult(messages=[BotMessage(text='可以查看路网图，并缩放、点击道路查看属性。',
                 visualization={'network_id':slots['network_id'],'operation':'edges' if selected.get('edge_ids') else 'network',
                     'edge_ids':selected.get('edge_ids',[]),'lane_ids':selected.get('lane_ids',[]),
                     'expected_source_sha256':catalog.source_sha256,'title':'查看路网','stage':'actual'})])
-        result = await self.manager.query_network(state.sender_id, slots['network_id'], slots['_query_payload'])
+        result = await self.manager.query_network(state.user_id, slots['network_id'], slots['_query_payload'])
         return ActionResult(messages=[BotMessage(text=render_result(result))])
 
 
@@ -243,8 +248,10 @@ class ConfirmNetworkEdit(Action):
         if not payload or digest(payload) != task.summary_fingerprint:
             raise ValueError('修改参数已变化，请重新确认。')
         try:
-            result = await self.manager.submit_edit(state.sender_id, task.slots['network_id'], payload,
+            result = await self.manager.submit_edit(state.user_id, task.slots['network_id'], payload,
                 task.action_request_id or state.pending_turn.user_message.message_id,**session_scope(self.manager,state))
+        except OutputDirectoryError as exc:
+            return ActionResult(messages=[BotMessage(text=output_directory_error(task, exc))])
         except ValueError:
             logger.exception('Edit submission rejected; source or confirmed parameters no longer valid')
             state.end_active_task()
