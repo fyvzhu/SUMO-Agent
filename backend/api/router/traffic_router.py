@@ -1,6 +1,7 @@
 """Demand jobs and input assets share owner/session and durable queue contracts."""
 import asyncio
 from fastapi import APIRouter,Depends,HTTPException,Query
+from backend.infrastructure.logging import logger
 from fastapi.responses import FileResponse
 from pydantic import Field
 from backend.api.dependencies import get_job_manager
@@ -35,4 +36,5 @@ async def get_input_file(input_id:str,user_id:str=Depends(validated_owner),sessi
         descriptor=await asyncio.to_thread(manager.upload_store.get_input,user_id,input_id,session_id)
         path=await asyncio.to_thread(manager.upload_store.input_path,user_id,input_id,session_id)
     except (ValueError,AttributeError) as exc:raise HTTPException(404,'找不到此会话中的输入文件') from exc
+    logger.bind(session_id=session_id).info('[文件下载] 已核验当前会话的车流输入文件，开始发送。')
     return FileResponse(path,filename=descriptor['name'],media_type='application/octet-stream')

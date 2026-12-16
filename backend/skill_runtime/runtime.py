@@ -53,7 +53,7 @@ class SkillRuntime:
                      progress: Callable[[str], Awaitable[None]] | None = None,
                      manifest_name: str = "manifest.json", allow_existing_output: bool = False) -> SkillResult:
         spec = self.registry.get(skill_name)
-        logger.info('Skill started name={}', skill_name)
+        logger.debug('[技能调用] 开始加载并校验 {}', skill_name)
         manifest = load_manifest(self.skill_root, skill_name, self.registry)
         parsed = spec.parameter_model.model_validate(parameters)
         task_label='车流生成' if skill_name.startswith('traffic-') else '技能执行'
@@ -91,10 +91,17 @@ class SkillRuntime:
                 finally:
                     preparation.cancel()
                     with contextlib.suppress(asyncio.CancelledError,Exception):await preparation
+            logger.debug('[技能返回] {} 已返回结果，等待调用方核验。', skill_name)
             return result
+        except asyncio.CancelledError:
+            logger.debug('[技能取消] 已取消 {}，正在释放执行资源。', skill_name)
+            raise
         except TimeoutError as exc:
-            logger.warning('Skill deadline exceeded name={} seconds={}', skill_name, execution_timeout)
+            logger.warning('[技能超时] {} 超过 {} 秒时限，正在终止处理。', skill_name, execution_timeout)
             raise RuntimeError(f"{task_label}超过总时限 {execution_timeout} 秒，已终止执行") from exc
+        except Exception as exc:
+            logger.debug('[技能失败] {} 执行中止，异常类型 {}', skill_name, type(exc).__name__)
+            raise
         finally:
             operation.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -103,4 +110,3 @@ class SkillRuntime:
                 cancellation.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await cancellation
-            logger.info('Skill execution ended name={}', skill_name)

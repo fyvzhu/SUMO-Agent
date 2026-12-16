@@ -4,7 +4,7 @@ from pathlib import Path
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.output import OutputRun
 from backend.skill_runtime.models import SkillResult
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
+from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS, METHOD_LABELS
 from .traffic_common import route_and_validate,load_sumo_lib
 
 async def generate_traffic(parameters,output_dir,runtime,version,progress=None,**options):
@@ -21,8 +21,16 @@ async def generate_traffic(parameters,output_dir,runtime,version,progress=None,*
         rng=random.Random(parameters.seed)
         from .traffic_methods import BUILDERS
         if progress:await progress('正在检查车流输入并生成出发与路线需求')
+        logger.info('[车流准备] {}已通过源路网版本校验，时段 {} 至 {} 秒，车型 {}。',
+                    METHOD_LABELS[parameters.method], parameters.begin, parameters.end, parameters.vehicle_class)
         generated,report=await BUILDERS[parameters.method](parameters,net,run,runtime,rng)
         if progress:await progress('正在严格路由并检查所有车辆及 SUMO 加载')
+        fields = {'input_records':'输入记录', 'mapped_records':'已映射记录', 'zones':'交通分区',
+                  'matrix_vehicles':'矩阵车辆数', 'turn_relations':'转向关系', 'observations':'检测器观测',
+                  'engine':'分配工具', 'input_vehicles':'轨迹车辆', 'origin':'起点', 'destination':'终点',
+                  'expected_exact_count':'预期车辆', 'requested_departures':'计划发车'}
+        detail = '，'.join(f'{v} {report[k]}' for k,v in fields.items() if k in report)
+        logger.info('[需求生成] {}，正在核对每辆车的路线及 SUMO 加载结果。', detail or METHOD_LABELS[parameters.method])
         allow_empty=report.get('requested_departures')==0 or report.get('expected_exact_count')==0
         routes,count,validation=await route_and_validate(parameters,run,runtime,generated,allow_empty=allow_empty)
         if parameters.vehicle_count is not None and count!=parameters.vehicle_count:raise ValueError('实际车辆数与用户指定总数不符')
@@ -33,7 +41,9 @@ async def generate_traffic(parameters,output_dir,runtime,version,progress=None,*
             'source_sha256':parameters.source_sha256,'validation':{**validation,**report},
             'artifacts':{'routes':routes.name}}
         run.finish(metadata)
-        logger.info('Traffic complete method={} vehicles={} source_sha256={}',parameters.method,count,parameters.source_sha256)
+        logger.info('[车流校验] {}共生成 {} 辆车，{}，SUMO 加载通过。',
+                    METHOD_LABELS[parameters.method], count, '严格路由通过' if count else '无需路由')
         return SkillResult({'routes':routes,'metadata':run.manifest_path,'log':run.manifest_path},metadata)
     except (Exception,asyncio.CancelledError) as exc:
-        logger.exception('Traffic failed method={}',parameters.method);run.fail(exc);raise
+        run.fail(exc)
+        raise

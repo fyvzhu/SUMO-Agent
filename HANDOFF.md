@@ -1,14 +1,28 @@
 # SUMO Agent 开发交接
 
-更新时间：2026-12-15（Asia/Shanghai）。工作目录 `D:\SUMO Agent`，原生Windows / PowerShell5.1。
+更新时间：2026-12-16（Asia/Shanghai）。工作目录 `D:\SUMO Agent`，原生Windows / PowerShell5.1。
 
 ## 当前目标、授权与完成状态
 
-**本轮已完成（用户已确认方案）：清理重复服务实例，并统一所有产物任务的输出目录引导。** 已在业务任务/背景任务均为0后清理此前工具启动的后台后端15556/43412和前端20728，保留用户终端的后端20804（reload子进程会变）与前端44832。用户前端因原5173被占用自动使用5174，目前访问`http://127.0.0.1:5174`；配置仍默认5173，未来用户在自己终端重启前端后可回到5173。不要再次用工具启动正式服务。临时测试服务只用独立端口/库/日志，完成后回收。
+2026-12-16 日志调整已完成。终端 LOG_LEVEL 默认 INFO，文件 LOG_FILE_LEVEL 默认 DEBUG，短 req/job 可检索 backend/log/app.log 的完整上下文。任务成功发布、质量待复核及背景异常分开记录。路径探测只增加日志，抽样算法和判定标准未变，等待用户讨论。隔离 MySQL 全量 401 项通过。最后过滤 HTTP 客户端常规请求后专项 38 项通过。复用已有 5174 和 8000，实测记录见 tests/results/flow_refactor/logging_report.md。未安装依赖或提交 Git。
 
-统一目录说明在`backend/task/flow/output.py`；原`task/action/sumo/output_summary.py`已移除且没有兼容转发。Flow通过`supports_output_dir: true`声明能力，执行器在任务开场只说明一次，确认摘要统一提供更改方式及确认/取消指令，bbox专属提示已删除。已覆盖22个入口、新会话、恢复任务、直接给全参数、更改目录重确认及新增配置Flow；还修复自定义目录不可用时的异常，保留参数并允许改目录重确认，不回退默认目录。
+用户已确认统一 Flow 重构。业务入口为 backend/flow_config/user_flows.yml，通用交互、确认和任务恢复分别在 backend/task/flow/interaction.py、confirmation.py、lifecycle.py。backend/service/resource_service.py 统一处理上传和侧栏绑定，backend/simulation/network_import.py 校验并登记本地路网。ChatPanel.vue 仅渲染当前交互控件，Workspace.vue 使用已完成任务通知恢复依赖。前端与后端需一起更新。尚未新增自动仿真和信号控制技能。本次重构未获提交或推送指令。
 
-**本轮最终验证：隔离MySQL 359/359、零失败/错误/跳过，324.513秒；前端16/16，构建通过。** 真实模型/MySQL/HTTP/原生SUMO共8个用例通过，包括3类默认目录改指定目录、真实路网默认目录、预期转换失败、3类无效目录改正恢复；实际检查6个指定目录及真实路网默认用户/Session/时间目录中的产物和manifest。Edge验证开场/确认引导可见，页面脚本错误0；下载成功/失败原因同时存在于独立stdout及文件日志。证据`tests/results/output_guidance/{report.md,backend_suite_final.log,live_result.json,frontend.log,build.log}`，截图在live_result.directory的`directory_intro.png`、`directory_confirmation.png`。临时8103/5177已回收；正式后端健康ok、前端5174 HTTP200。下面352项等是上一轮证据，不覆盖本轮新结果。
+2026-12-16 已按最新要求统一所有产物任务。默认保存到 outputs/用户标识/session_编号_会话创建时间/output_任务时间/，指定时直接使用经校验的目录。路网修改与输入来源无关，原件不覆盖，上传快照和编辑清单分别保存在 workspace/uploads 和 workspace/manifests。确认时统一展示目录和改目录提示。输入路径由 backend/service/path_inputs.py 校验，普通文件默认限共享目录 workspace/inputs，可配置 LOCAL_INPUT_ROOTS。已登记文件校验用户和会话。每用户最多 100 个会话，展示编号可以复用，内部 UUID 重新分配，删除会话保留文件。旧输出不迁移。
+
+车道调整显式保留既有连接并检查转向与优先状态，限速和通行权限直接更新属性。已采用方案 C。backend/api/router/netedit.py、backend/infrastructure/sumo/netedit_view.py 和 NativeMap.vue 在本机 Windows 交互桌面上按窗口抓取 NetEdit 画面，网页同步缩放和平移。属性、叠加与图片导出使用原有网页视图。依赖 Pillow 13.0.0 已在 .venv 中安装并登记。预览按需启动和回收进程，不能关闭用户自己的 NetEdit 窗口。
+
+2026-12-16 隔离 MySQL 全量 395/395，无跳过。前端 18/18 与生产构建通过。直接使用用户运行的 5174 与 8000 完成两组浏览器回归和原生画面对比，详见 tests/results/flow_refactor/native_report.md。未停止用户服务，未清理业务数据，未提交。前一轮交互回归见 tests/results/flow_refactor/natural_report.md，目录规则以本段最新说明为准。
+
+上一轮统一 Flow 验证记录。隔离 MySQL 全量 376/376，无跳过，前端 18/18 与生产构建通过。真实模型联调通过 7 种车流的 14 个任务、8 类路网编辑、8 个路网与目录用例、2 个可视化场景及多会话浏览器测试。详见 tests/results/flow_refactor/report.md。额外验证包括不含 tests 目录运行、上传本地路网后查询、目录修改与重置、浏览器下载及中文日志双输出。测试仍由 Git 忽略。没有安装依赖，没有迁移或清理业务数据。
+
+### 前一轮运行环境与验证记录
+
+**重复服务已清理。** 已在业务任务/背景任务均为0后清理此前工具启动的后台后端15556/43412和前端20728，保留用户终端的后端20804（reload子进程会变）与前端44832。用户前端因原5173被占用自动使用5174，目前访问`http://127.0.0.1:5174`；配置仍默认5173，未来用户在自己终端重启前端后可回到5173。不要再次用工具启动正式服务。临时测试服务只用独立端口/库/日志，完成后回收。
+
+统一目录说明在`backend/task/flow/output.py`；原`task/action/sumo/output_summary.py`已移除且没有兼容转发。Flow通过`supports_output_dir: true`声明能力，当时在确认摘要统一提供更改方式及确认/取消指令，本轮已将目录引导移至开场，bbox专属提示已删除。已覆盖22个入口、新会话、恢复任务、直接给全参数、更改目录重确认及新增配置Flow；还修复自定义目录不可用时的异常，保留参数并允许改目录重确认，不回退默认目录。
+
+**前一轮验证为隔离MySQL 359/359、零失败/错误/跳过，324.513秒；前端16/16，构建通过。** 真实模型/MySQL/HTTP/原生SUMO共8个用例通过，包括3类默认目录改指定目录、真实路网默认目录、预期转换失败、3类无效目录改正恢复；实际检查6个指定目录及真实路网默认用户/Session/时间目录中的产物和manifest。Edge验证开场/确认引导可见，页面脚本错误0；下载成功/失败原因同时存在于独立stdout及文件日志。证据`tests/results/output_guidance/{report.md,backend_suite_final.log,live_result.json,frontend.log,build.log}`，截图在live_result.directory的`directory_intro.png`、`directory_confirmation.png`。临时8103/5177已回收；正式后端健康ok、前端5174 HTTP200。下面352项等是上一轮证据，不覆盖本轮新结果。
 
 产品是基于E_Agent多轮澄清/记忆/任务挂起恢复的自然语言SUMO平台。本轮用户四项修改已实施：随机车流实测标定、仅真实来源背景、清理无用代码和tests输出、全链user_id并移除旧兼容。用户随后授权合并第3次提交到main，并授权验证后停本项目服务、备份迁移现有数据再恢复；两项已实际完成。
 

@@ -19,7 +19,10 @@ async def list_sessions(user_id:str=Depends(validated_owner),service:DialogueSer
 
 @router.post('/api/sessions')
 async def create_session(request:NewSessionRequest,service:DialogueService=Depends(get_dialogue_service)):
-    return await service.create_session(request.user_id)
+    try:
+        return await service.create_session(request.user_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 @router.delete('/api/sessions/{session_id}')
 async def delete_session(session_id:str, user_id:str=Depends(validated_owner),
@@ -81,6 +84,7 @@ def _build_user_message(chat_request: ChatRequest) -> UserMessage:
         message_id=chat_request.message_id if chat_request.message_id else str(uuid.uuid4()),
         type=MessageType.TEXT if chat_request.text else MessageType.OBJECT,
         text=chat_request.text,
+        interaction_id=chat_request.interaction_id,
         session_id=chat_request.session_id,
         object=FocusedObject(
             id=chat_request.object.id,
@@ -95,13 +99,14 @@ def _build_user_message(chat_request: ChatRequest) -> UserMessage:
 def _build_chat_response(process_result: ProcessResult) -> ChatResponse:
     return ChatResponse(
         user_id=process_result.user_id,
+        active_interaction_id=process_result.active_interaction_id,
         session_id=process_result.session_id,
         message_id=process_result.message_id,
         messages=[
             ChatBotMessage(
                 text=bot_msg.text,
                 upload=upload_for_history(bot_msg.upload),
-                    visualization=bot_msg.visualization,
+                interaction=bot_msg.interaction, visualization=bot_msg.visualization,
                 object=ChatObject(
                     type=bot_msg.object.type,
                     id=bot_msg.object.id,
@@ -112,3 +117,16 @@ def _build_chat_response(process_result: ProcessResult) -> ChatResponse:
             for bot_msg in process_result.messages
         ]
     )
+
+
+class JobResumeRequest(UserIdentityRequest):
+    session_id: str
+    job_id: str
+
+
+@router.post('/api/chat/resume-job')
+async def resume_job(request: JobResumeRequest, service: DialogueService=Depends(get_dialogue_service)):
+    try:
+        return {'resumed': await service.resume_job(request.user_id,request.session_id,request.job_id)}
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from exc

@@ -35,7 +35,7 @@ async def download_map(client,box,request,xml_root,endpoint):
             detail=str(exc).lower()
             if exc.response.status_code==400 and ('too many nodes' in detail or 'maximum bbox' in detail):
                 if min(east-west,north-south)<1e-7:raise
-                logger.info('下载区域超过上游单次容量，拆分请求 bbox={}',tile)
+                logger.info('[区域拆分] 下载区域超过上游单次容量，拆分请求 bbox={}',tile)
                 await children(tile)
                 return
             raise
@@ -52,7 +52,7 @@ async def download_map(client,box,request,xml_root,endpoint):
                 elements[key]=element
         tiles+=1
         single_payload=data if tiles==1 else None
-        logger.info('OSM 地图分块下载成功 tiles={} bytes={} bbox={}',tiles,len(data),tile)
+        logger.debug('OSM 地图分块下载成功 tiles={} bytes={} bbox={}',tiles,len(data),tile)
     await fetch(box)
     if tiles==1:return single_payload
     merged=ET.Element('osm',version='0.6',generator='SUMO Agent')

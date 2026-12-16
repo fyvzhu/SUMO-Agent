@@ -54,6 +54,7 @@ class UserMessage:
     text: str | None = None  # 文本消息
     object: FocusedObject | None = None  # 对象类型的消息
     session_id: str | None = None
+    interaction_id: str | None = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -62,6 +63,7 @@ class UserMessage:
             "type": self.type.value,
             "text": self.text,
             "object": self.object.to_dict() if self.object else None,
+            **({'interaction_id':self.interaction_id} if self.interaction_id else {}),
             **({'session_id':self.session_id} if self.session_id else {})
 
         }
@@ -74,7 +76,7 @@ class UserMessage:
             type=MessageType(data['type']),
             text=data.get('text'),
             object=FocusedObject.from_dict(data['object']) if data.get('object') else None
-            , session_id=data.get('session_id')
+            , session_id=data.get('session_id'),interaction_id=data.get('interaction_id')
         )
 
 
@@ -84,9 +86,11 @@ class BotMessage:
     object: FocusedObject | None = None  # 扩展字段
     upload: dict | None = None
     visualization: dict | None = None
+    interaction: dict | None = None
 
     def to_dict(self) -> Dict[str, Any]:
         result = {"text": self.text, "object": self.object.to_dict() if self.object else None}
+        if self.interaction:result['interaction']=self.interaction
         if self.upload is not None:
             result['upload'] = dict(self.upload)
         if self.visualization is not None:result['visualization']=dict(self.visualization)
@@ -97,6 +101,7 @@ class BotMessage:
         return cls(
             text=data.get('text'),
             object=FocusedObject.from_dict(data['object']) if data.get('object') else None,
+            interaction=data.get('interaction'),
             upload=data.get('upload'),
             visualization=data.get('visualization'),
         )
@@ -108,6 +113,7 @@ class ProcessResult:
     message_id: str  # 消息ID(内部生成)
     messages: list[BotMessage]  # 回复消息（机器人回复的所有消息都给前端）
     session_id: str | None = None
+    active_interaction_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -118,3 +124,4 @@ class ChatHistoryMessage:
     object: FocusedObject | None = None
     upload: dict | None = None
     visualization: dict | None = None
+    interaction: dict | None = None

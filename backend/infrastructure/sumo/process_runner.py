@@ -23,12 +23,38 @@ async def _terminate(process: asyncio.subprocess.Process) -> None:
         await process.wait()
 
 
+def _purpose(command, log_file):
+    if '--version' in command:
+        return '工具版本查询'
+    if '--plain-output-prefix' in command:
+        return '导出路网 PlainXML'
+    if '--node-files' in command:
+        return '路网重建'
+    if '--osm-files' in command:
+        return '背景转换' if 'polyconvert' in Path(command[0]).stem else '真实路网转换'
+    if '--grid' in command:
+        return '简化路网生成'
+    if log_file and log_file.stem in ('duarouter', 'sumo-load', 'connection_repair', 'connected_core'):
+        return {'duarouter': '路径探测', 'sumo-load': '路网加载', 'connection_repair': '连接修复',
+                'connected_core': '连通核心提取'}[log_file.stem]
+    binary = Path(command[0]).stem.lower()
+    if binary.startswith('python') and len(command)>1:
+        return '运行车流工具 ' + Path(command[1]).name
+    if '--summary-output' in command:
+        return '车流负载试跑'
+    return {'netconvert':'路网转换', 'polyconvert':'背景转换', 'sumo':'仿真加载',
+            'duarouter':'车流路由', 'od2trips':'OD 需求转换', 'jtrrouter':'转向路径分配',
+            'dfrouter':'检测器流量分配'}.get(binary, '外部工具调用')
+
+
 async def _run_native(command: list[str], log_file: Path | None = None) -> str:
     """不接受 shell 字符串或额外 CLI 拼接。调用方 timeout 会传播取消。"""
     log = log_file.open("xb") if log_file is not None else None
     process = None
     started = time.monotonic()
-    logger.info('SUMO process started binary={}', Path(command[0]).name)
+    purpose = _purpose(command, log_file)
+    binary = Path(command[0]).name
+    logger.debug('[外部工具] {}，启动 {}。', purpose, binary)
     try:
         # shield 启动阶段，避免取消恰好发生在子进程创建后、句柄返回前。
         spawn = asyncio.create_task(asyncio.create_subprocess_exec(
@@ -51,10 +77,13 @@ async def _run_native(command: list[str], log_file: Path | None = None) -> str:
             output = stdout.decode("utf-8", errors="replace")
         if process.returncode:
             raise RuntimeError(f"{Path(command[0]).name} 退出码 {process.returncode}：{output[-4000:]}")
-        logger.info('SUMO process completed binary={} elapsed={:.2f}s', Path(command[0]).name,
-                    time.monotonic() - started)
+        logger.debug('[外部工具] {}，{} 退出码 0，耗时 {:.2f} 秒。', purpose, binary, time.monotonic()-started)
         return output
-    except BaseException:
+    except BaseException as exc:
+        if isinstance(exc, Exception):
+            exc.log_stage = purpose
+        logger.debug('[外部工具] {}，{} 未完成，耗时 {:.2f} 秒，原因 {}。',
+                     purpose, binary, time.monotonic()-started, str(exc) or type(exc).__name__)
         if process is not None:
             await asyncio.shield(_terminate(process))
         raise

@@ -16,6 +16,8 @@ def validate_graphs(flows, action_names=None):
             raise ValueError(f'{flow.id}: supports_output_dir must be a boolean')
         if flow.supports_output_dir and 'output_dir' not in {slot.name for slot in flow.slots}:
             raise ValueError(f'{flow.id}: output directory capability requires the output_dir input slot')
+        if not isinstance(flow.resources,dict) or not all(isinstance(k,str) and k and isinstance(v,str) and v for k,v in flow.resources.items()):
+            raise ValueError(f'{flow.id}: resources must map role names to resource types')
         steps = {step.id: step for step in flow.steps}
         starts = [step for step in flow.steps if isinstance(step, StartedFlowStep)]
         if len(steps) != len(flow.steps) or len(starts) != 1:
@@ -37,6 +39,10 @@ def validate_graphs(flows, action_names=None):
                 elif index != len(step.next) - 1:
                     raise ValueError('Unconditional link must be last')
             if isinstance(step, CollectedFlowStep):
+                if step.resource_role and step.resource_role not in flow.resources:
+                    raise ValueError(f'{flow.id}/{step.id}: undeclared resource role')
+                if not isinstance(step.choices,dict) or step.choices and step.resource_role:
+                    raise ValueError(f'{flow.id}/{step.id}: invalid choice specification')
                 if step.slot_name not in flows.slots:
                     raise ValueError(f'Unknown collect slot: {step.slot_name}')
                 validate_response(asdict(step.response))

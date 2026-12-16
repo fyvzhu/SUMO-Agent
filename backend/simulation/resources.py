@@ -34,10 +34,10 @@ def safe_text(value, root: Path, limit: int | None = 2000) -> str:
     return text[:limit]
 
 
-def job_view(row) -> dict:
+def job_view(row, directory=None) -> dict:
     from backend.infrastructure.sumo.errors import failure_message
     notification = {
-        'SUCCESS': '路网已生成，已通过必要校验，可在右侧“仿真资源栏”中查看和下载。',
+        'SUCCESS': '路网已生成，已通过必要校验。',
         'FAILED': failure_message(row.error),
         'CANCELED': '路网生成任务已取消。',
     }.get(row.status)
@@ -45,12 +45,19 @@ def job_view(row) -> dict:
     if row.status=='SUCCESS' and row.progress=='completed_background_unavailable':
         notification='路网已生成并通过必要校验，但背景文件转换失败。道路文件仍可下载，具体原因已记录在生成日志中。'
     if parameters.get('network_type')=='traffic':
-        notification={'SUCCESS':'车流已生成并通过必要校验，可在右侧“仿真资源栏”的“车流”中查看和下载。',
+        notification={'SUCCESS':'车流已生成并通过必要校验。',
             'FAILED':'车流生成失败，未加入仿真资源。详细原因已记录在后端日志中。','CANCELED':'车流生成任务已取消。'}.get(row.status)
         if row.status=='SUCCESS' and row.progress=='completed_empty_demand':
             notification='本次有效需求为0辆，已保存并通过加载校验。可在右侧查看，或调整车流程度、数量及生成时长。'
         if row.status=='SUCCESS' and row.progress=='completed_target_unmet':
             notification='车流已生成，但实测未达到请求的负载等级。实际进入量、速度、排队和完成量可在右侧车流资源中查看。'
+    if parameters.get('network_type') == 'edited':
+        if row.status == 'SUCCESS':
+            notification = '路网已修改并通过必要校验，原始路网文件已保留。'
+        elif row.status == 'CANCELED':
+            notification = '路网修改任务已取消。'
+    if row.status == 'SUCCESS' and directory:
+        notification += f'\n保存位置：{directory}\n您可以在右侧仿真资源栏查看和下载相关文件。'
     return {
         "id": row.id, "job_id": row.id, "network_id": row.network_id,
         "request_id": row.request_id, "status": row.status, "progress": row.progress,
@@ -143,9 +150,11 @@ def public_metadata(raw: dict) -> dict:
             return safe
         result['validation'] = project(report)
     # Keep data attribution in downloadable metadata without publishing CLI or local paths.
-    if result.get('network_type') != 'simplified':
+    if raw.get('network_type') not in {'simplified','uploaded'}:
         result.update({"osm_attribution": "© OpenStreetMap contributors", "osm_license": "ODbL 1.0",
                        "osm_copyright_url": "https://www.openstreetmap.org/copyright"})
+    if raw.get('network_type') == 'uploaded':
+        result.update(network_type='uploaded',source_sha256=raw.get('source_sha256'))
     return result
 
 
@@ -186,7 +195,7 @@ class ResourceAccess:
             ))
             return network_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') == session_id) else None
 
-    async def artifact(self, owner_id: str, network_id: str, kind: str) -> Path | None:
+    async def artifact(self, owner_id: str, network_id: str, kind: str, session_id=None) -> Path | None:
         key = owner_key(owner_id)
         if kind not in ARTIFACT_KINDS:
             return None
@@ -194,7 +203,7 @@ class ResourceAccess:
             row = await session.scalar(select(NetworkRecord).where(
                 NetworkRecord.id == network_id, NetworkRecord.owner_id == key,
             ))
-            if row is None:
+            if row is None or (session_id is not None and json.loads(row.parameters_json).get('session_id')!=session_id):
                 return None
             if row.status != "SUCCESS":
                 raise ArtifactUnavailableError("Network artifacts are not ready")
@@ -206,10 +215,25 @@ class ResourceAccess:
                     or ".." in Path(relative).parts or ".." in windows_path.parts):
                 return None
             try:
-                directory = self.output_store.resolve(key, row.id, row.output_dir, json.loads(row.metadata_json).get('_output_binding'))
+                meta = json.loads(row.metadata_json)
+                uploaded = json.loads(row.parameters_json).get('network_type') == 'uploaded'
+                if uploaded and Path(row.output_dir) == self.upload_store.root / key / row.id:
+                    directory = Path(row.output_dir)
+                    if directory.resolve() != directory:
+                        return None
+                else:
+                    directory = self.output_store.resolve(key, row.id, row.output_dir, meta.get('_output_binding'))
+                if meta.get('_internal_manifest') and kind in ('metadata','log'):
+                    directory = self.output_store.manifest_directory(key, row.id)
                 path = (directory / relative).resolve()
                 if not path.is_relative_to(directory) or not path.is_file():
                     return None
             except (OSError, ValueError, RuntimeError):
                 return None
+            params = json.loads(row.parameters_json)
+            if params.get('network_type') == 'uploaded' and kind == 'network':
+                import asyncio
+                expected = json.loads(row.metadata_json)['source_sha256']
+                if await asyncio.to_thread(lambda: hashlib.sha256(path.read_bytes()).hexdigest()) != expected:
+                    raise ValueError('上传的路网内容已变化，请重新上传。')
             return path

@@ -18,7 +18,8 @@ class Command:
 
 @dataclass
 class StartFlowCommand(Command):
-    flow: str  # 开启的新的业务流程的流程ID(LLM提供你的，你给了一份可用的流程清单：available_flows_json)
+    flow: str
+    new_task: bool = False  # 开启的新的业务流程的流程ID(LLM提供你的，你给了一份可用的流程清单：available_flows_json)
 
 
 @dataclass
@@ -33,6 +34,7 @@ class CancelFlowCommand(Command):
 
 @dataclass
 class ResumeFlowCommand(Command):
+    task_id: str | None = None
     flow: str | None = None  # 恢复指定的业务流程或者当前活跃的业务流程（LLM生成的，你给了interrupted_tasks_json）
 
 

@@ -91,6 +91,8 @@ class FlowLoader:
                     instructions=flow_dict.get('instructions', ''),
                     output_slots=list(flow_dict.get('output_slots', [])),
                     routable=flow_dict.get('routable', True),
+                    resources=flow_dict.get('resources', {}),
+                    produces=flow_dict.get('produces'),
                     supports_output_dir=flow_dict.get('supports_output_dir', False),
 
                 )

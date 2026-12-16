@@ -14,12 +14,12 @@ function remove(id) { confirming.value='';emit('delete',id) }
       <div v-for="session in sessions" :key="session.session_id" class="session-row" :class="{ selected:session.session_id===selected }">
         <div class="session-row-main">
           <button type="button" class="session-item" :aria-current="session.session_id===selected ? 'true':undefined" :disabled="loading || disabled" @click="$emit('select',session.session_id)">
-            <span>{{ session.title || '新会话' }}</span><code>{{ session.session_id }}</code>
+            <span>{{ session.title || '新会话' }}</span><code>{{ session.label }}</code>
           </button>
           <button type="button" class="session-delete" :aria-label="`删除会话：${session.title || '新会话'}`" :disabled="loading || disabled || deleteDisabled" @click="confirming=session.session_id" title="删除会话">×</button>
         </div>
         <div v-if="confirming===session.session_id" class="session-confirm" role="group" aria-label="确认删除会话">
-          <p>删除此会话及聊天记录？</p><button type="button" :disabled="loading || disabled || deleteDisabled" @click="remove(session.session_id)">确认删除</button><button type="button" @click="confirming=''">取消</button>
+          <p>确认删除 {{ session.label }} 及其聊天记录吗？已生成的文件将保留。</p><button type="button" :disabled="loading || disabled || deleteDisabled" @click="remove(session.session_id)">确认删除</button><button type="button" @click="confirming=''">取消</button>
         </div>
       </div>
       <p v-if="!sessions?.length && !loading" class="empty">暂无会话</p>

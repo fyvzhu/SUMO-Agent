@@ -220,7 +220,7 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                   'counts': {'added': 0, 'deleted': 0, 'invalid_removed': 0}, 'logs': []},
               'connected_core': {'status': 'not_started'}, 'validation': {'status': 'not_started'}}
     _save_history(history, report)
-    logger.info('Network conditioning started source_sha256={}', original_sha)
+    logger.debug('Network conditioning started source_sha256={}', original_sha)
     try:
         _, _, root = inspect_network(backup, vehicle_classes)
         additions, deletions, patches = _patches(root, connection_patch, vehicle_classes)
@@ -250,6 +250,7 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                     record['log'] = log_file.read_text(encoding='utf-8', errors='replace') if log_file.is_file() else ''
                     raise
             if invalid or effective_patches:
+                logger.info('[连接修复] 正在应用连接补丁，完成后将重新检查路口及车道连接。')
                 await _progress(progress, 'repairing_connections')
                 clean_root = ET.fromstring(ET.tostring(root))
                 for connection in list(clean_root.findall('connection')):
@@ -305,6 +306,7 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                 'auxiliary_mode_edges_preserved': len(keep - components[0]),
                 'policy': 'largest weak component by explicit permitted turns; preserve requested auxiliary modes'}
             if discarded:
+                logger.info('[连通处理] 正在提取连通核心，完成后将重新校验保留道路及连接。')
                 await _progress(progress, 'extracting_connected_core')
                 keep_file = directory / 'keep-edges.txt'
                 keep_file.write_text('\n'.join(sorted(keep)) + '\n', encoding='utf-8')
@@ -337,14 +339,17 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                 finally:
                     staged.unlink(missing_ok=True)
             report['status'] = report['validation']['status']
-        logger.info('Network conditioning completed source_sha256={} final_sha256={} discarded_edges={}',
+        discarded = len(report['connected_core']['discarded_edges'])
+        if discarded:
+            logger.warning('[连通处理] 已提取可用路网核心，共移除 {} 条道路，详见处理记录。', discarded)
+        logger.debug('Network conditioning completed source_sha256={} final_sha256={} discarded_edges={}',
                     original_sha, report['final_sha256'], len(report['connected_core']['discarded_edges']))
         return report
     except BaseException as exc:
         report['status'] = 'cancelled' if isinstance(exc, asyncio.CancelledError) else 'failed'
         report['error'] = str(exc) or type(exc).__name__
         report['final_sha256'] = original_sha
-        logger.warning('Network conditioning {} source_sha256={} error={}', report['status'], original_sha, report['error'])
+        logger.debug('Network conditioning {} source_sha256={} error={}', report['status'], original_sha, report['error'])
         raise
     finally:
         report['finished_at'] = datetime.now(timezone.utc).isoformat()

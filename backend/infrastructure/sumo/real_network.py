@@ -44,7 +44,7 @@ async def _request(client: httpx.AsyncClient, method: str, url: str, limit: int,
                 snippet.extend(chunk[:2048 - len(snippet)])
                 if len(snippet) >= 2048:
                     break
-            logger.warning('OSM HTTP failure endpoint={} status={} content_type={} body={}',
+            logger.debug('OSM HTTP failure endpoint={} status={} content_type={} body={}',
                 url, response.status_code, response.headers.get('content-type'),
                 bytes(snippet).decode('utf-8', errors='replace').replace('\n', ' ')[:1000])
             detail=bytes(snippet).decode('utf-8',errors='replace').strip()
@@ -60,7 +60,7 @@ async def _request(client: httpx.AsyncClient, method: str, url: str, limit: int,
         return bytes(data)
 
 
-async def resolve_place_center(client: httpx.AsyncClient, location: str) -> tuple[float, float, dict]:
+async def _resolve_place(client: httpx.AsyncClient, location: str) -> dict:
     for attempt in range(2):
         try:
             raw = await _request(client, "GET", NOMINATIM, 256 * 1024, params={
@@ -71,16 +71,32 @@ async def resolve_place_center(client: httpx.AsyncClient, location: str) -> tupl
                 raise ValueError("响应不是有效地点列表")
             break
         except (httpx.HTTPError, ValueError) as exc:
-            if attempt == 1:
-                raise RuntimeError(f"Nominatim 地理编码失败：{exc}") from exc
+            transient = isinstance(exc, httpx.TransportError)
+            if isinstance(exc,httpx.HTTPStatusError):
+                reason = f'HTTP {exc.response.status_code}'
+                transient = exc.response.status_code in (502,503,504)
+            elif isinstance(exc,httpx.TimeoutException):
+                reason = '请求超时'
+            elif isinstance(exc,httpx.TransportError):
+                reason = '连接中断或无法连接服务'
+            else:
+                reason = '返回无效地点列表'
+            logger.warning('地名解析失败 服务=Nominatim 次数={} 类型={} 原因={}',
+                           attempt+1, type(exc).__name__, reason)
+            if attempt or not transient:
+                raise RuntimeError(f'Nominatim 地名解析失败，{reason}（{type(exc).__name__}）') from exc
             await asyncio.sleep(1)
     if not records:
         raise ValueError(f"未找到地点“{location}”，请补充城市/行政区或改用经纬度")
     if len(records) > 1:
         choices = "；".join(str(item.get("display_name", "未知地点")) for item in records[:5])
         raise ValueError(f"地点“{location}”存在多个候选：{choices}。请补充详细地点或使用经纬度")
+    return records[0]
+
+
+async def resolve_place_center(client: httpx.AsyncClient, location: str) -> tuple[float, float, dict]:
+    item = await _resolve_place(client, location)
     try:
-        item = records[0]
         lon, lat = float(item["lon"]), float(item["lat"])
         if not (math.isfinite(lon) and math.isfinite(lat) and -180 <= lon <= 180 and -90 < lat < 90):
             raise ValueError("坐标越界")
@@ -90,21 +106,7 @@ async def resolve_place_center(client: httpx.AsyncClient, location: str) -> tupl
 
 
 async def resolve_place_area(client: httpx.AsyncClient, location: str) -> tuple[list[float], dict]:
-    raw = await _request(client, "GET", NOMINATIM, 256 * 1024, params={
-        "q": location, "format": "jsonv2", "limit": 5, "dedupe": 1,
-    })
-    try:
-        records = json.loads(raw)
-        if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
-            raise ValueError('响应不是有效地点列表')
-    except (ValueError, TypeError) as exc:
-        raise RuntimeError('Nominatim 返回无效地点列表') from exc
-    if not records:
-        raise ValueError(f'未找到地点“{location}”，请补充城市/行政区')
-    if len(records) != 1:
-        choices = '；'.join(str(item.get('display_name', '未知地点')) for item in records[:5])
-        raise ValueError(f'地点“{location}”存在多个候选：{choices}。请补充详细地点')
-    item = records[0]
+    item = await _resolve_place(client, location)
     try:
         south, north, west, east = [float(value) for value in item['boundingbox']]
         box = validate_bbox([west, south, east, north])
@@ -121,7 +123,7 @@ async def resolve_place_area(client: httpx.AsyncClient, location: str) -> tuple[
         dy=math.degrees(.8/6371.0088);dx=dy/math.cos(math.radians(mid_lat))
         box=validate_bbox([west-dx,south-dy,east+dx,north+dy])
         surroundings={'feature_bbox':feature_box,'surroundings_m':800}
-    logger.info('地名解析成功 place={} bbox={} osm_type={} osm_id={}',
+    logger.info('[地名解析] 已匹配 {}，覆盖边界 {}，地图对象 {} {}',
                 location, box, item.get('osm_type'), item.get('osm_id'))
     return box, {'display_name': item.get('display_name'), 'osm_type': item.get('osm_type'),
                  'osm_id': item.get('osm_id'), 'extent_source': 'landmark_surroundings' if surroundings else 'nominatim_boundingbox',**surroundings}
@@ -196,21 +198,22 @@ async def _download_osm(client: httpx.AsyncClient, box: list[float],include_back
             if endpoint in disabled:
                 continue
             try:
-                logger.info('正在下载 OSM 道路和背景数据 attempt={} endpoint={} bbox={}', attempt + 1, endpoint, box)
+                logger.info('[路网下载] 第 {} 次请求 OSM 道路及背景数据，服务 {}。', attempt + 1, endpoint)
+                logger.debug('下载范围 bbox={}', box)
                 if endpoint == OSM_MAP_ENDPOINT:
                     from .osm_map import download_map
                     data = await download_map(client,box,_request,_xml_root,endpoint)
                 else:
                     data = await _request(client, "POST", endpoint, MAX_OSM_BYTES, data={"data": query})
                 _validate_osm(data)
-                logger.info('OSM 道路和背景数据下载成功 endpoint={} bytes={} elapsed={:.2f}s',
+                logger.info('[数据下载] {} 已返回有效地图数据，共 {} 字节，耗时 {:.2f} 秒。',
                             endpoint, len(data), time.monotonic() - started)
                 return data, endpoint
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:
                 last_error=exc
                 detail = f'{type(exc).__name__}: {exc}'
                 failures.append(f'{endpoint}: {detail}')
-                logger.warning('OSM 下载失败 endpoint={} attempt={} reason={}', endpoint, attempt + 1, detail)
+                logger.warning('[下载失败] {} 第 {} 次请求未成功，原因 {}', endpoint, attempt + 1, detail)
                 if isinstance(exc, httpx.HTTPStatusError):
                     code = exc.response.status_code
                     if 400 <= code < 500 and code not in {408,425,429}:
@@ -277,6 +280,7 @@ async def generate_real_network(
         if parameters.include_pedestrians:
             command.append('--sidewalks.guess')
         await notify('正在调用 netconvert 转换真实路网')
+        logger.info('[路网转换] 正在调用 netconvert 转换 OSM 道路，构建路口和车道连接。')
         stage = 'conversion'
         with tempfile.TemporaryDirectory(prefix='sumo-netconvert-') as temporary:
             log_path = Path(temporary) / 'netconvert.log'
@@ -288,7 +292,7 @@ async def generate_real_network(
                     run.save()
         from .network_names import preserve_osm_names
         await asyncio.to_thread(preserve_osm_names, net_path, osm_path)
-        logger.info('真实路网转换成功 network={}',net_path)
+        logger.info('[路网转换] netconvert 已生成路网并完成道路名称处理，开始检查连通性。')
         await notify('正在检查结构、SUMO 加载、连通性和严格路径探测')
         stage = 'validation'
         from .network_processing import condition_network

@@ -23,7 +23,7 @@ def _network(catalog):
         'junctions':[{'id':id_,'x':float(n.get('x')),'y':float(n.get('y'))}
             for id_,n in catalog.nodes.items() if not id_.startswith(':')],
         'connections':[{'from_edge':c.get('from'),'to_edge':c.get('to'),
-            'from_lane':c.get('fromLane'),'to_lane':c.get('toLane'),'via':c.get('via'),
+            'direction':c.get('dir'),'priority':c.get('state'),'from_lane':c.get('fromLane'),'to_lane':c.get('toLane'),'via':c.get('via'),
             'shape':_shape(catalog.lanes[c.get('via')].get('shape')) if c.get('via') in catalog.lanes else []}
             for c in catalog._connections if c.get('from') in catalog.edges and c.get('to') in catalog.edges]}
 
@@ -53,7 +53,11 @@ def _changes(before,after):
     a={e['id']:e for e in before['edges']};b={e['id']:e for e in after['edges']}
     def signature(e):return json.dumps(e,sort_keys=True,ensure_ascii=False)
     def keys(net):return {(c['from_edge'],c['to_edge'],c['from_lane'],c['to_lane']) for c in net['connections']}
-    return {'added_edges':sorted(b.keys()-a.keys()),'deleted_edges':sorted(a.keys()-b.keys()),
+    def rules(net):
+        return {(c['from_edge'],c['to_edge'],c['from_lane'],c['to_lane']):(c.get('direction'),c.get('priority')) for c in net['connections']}
+    left,right=rules(before),rules(after)
+    return {'changed_rules': sorted(k for k in left.keys() & right.keys() if left[k]!=right[k]),
+        'added_edges':sorted(b.keys()-a.keys()),'deleted_edges':sorted(a.keys()-b.keys()),
         'changed_edges':{k:{'before':a[k],'after':b[k]} for k in sorted(a.keys() & b.keys()) if signature(a[k])!=signature(b[k])},
         'added_connections':sorted(keys(after)-keys(before)), 'deleted_connections':sorted(keys(before)-keys(after))}
 
@@ -95,7 +99,9 @@ def build_view(parameters):
         result['before']=before;result['before_sha256']=other.source_sha256
         result['changes']=_changes(before,network)
     result['bounds']=_bounds(network['edges']+(result.get('before',{}).get('edges',[]) if result['overlay_compatible'] else []))
-    logger.info('Network visualization operation={} source_sha256={} edges={} selected={}',
+    logger.info('[路网可视化] 已生成{}数据，道路 {} 条，选中 {} 条，关联变化 {} 条。',
+                '版本对比' if 'changes' in result else '预览', len(network['edges']),len(selected),len(result.get('related_edges', [])))
+    logger.debug('Network visualization operation={} source_sha256={} edges={} selected={}',
         parameters.operation,catalog.source_sha256,len(network['edges']),len(selected))
     return result
 

@@ -6,6 +6,7 @@ import hashlib
 import os
 import shutil
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +14,7 @@ from uuid import uuid4
 
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.edit_models import EditParameters
+from backend.skill_runtime.operation_labels import EDIT_LABELS
 from backend.skill_runtime.models import SkillResult
 from backend.skill_runtime.output import OutputRun
 from .environment import find_binary
@@ -94,11 +96,28 @@ def _resolve(parameters, root):
     return edges, lanes, nodes
 
 
-def _lane(edge, index):
-    lane = edge.find(f"lane[@index='{index}']")
-    if lane is None:
-        lane = ET.SubElement(edge, 'lane', index=str(index))
-    return lane
+def _change_attributes(parameters, source, candidate):
+    # These edits require no junction or signal reconstruction. In particular,
+    # netconvert would re-evaluate right of way from speeds and lane counts.
+    from copy import deepcopy
+    edited = deepcopy(source)
+    edges, lanes, _ = _resolve(parameters, edited)
+    selected = set(parameters.edge_ids) | {lanes[k][0] for k in parameters.lane_ids}
+    for eid in selected:
+        for lane in edges[eid].findall('lane'):
+            if eid not in parameters.edge_ids and lane.get('id') not in parameters.lane_ids:
+                continue
+            if parameters.operation == 'set_speed':
+                lane.set('speed', str(parameters.speed_kmh/3.6))
+            else:
+                lane.attrib.pop('allow',None)
+                lane.attrib.pop('disallow',None)
+                attr = 'allow' if parameters.allow is not None else 'disallow'
+                lane.set(attr,' '.join(getattr(parameters,attr)))
+    ET.ElementTree(edited).write(candidate,encoding='utf-8',xml_declaration=True)
+    logger.info('[属性修改] 已完成{}，涉及 {} 条道路，保留原路口与信号方案。', EDIT_LABELS[parameters.operation], len(selected))
+    return dict(operation=parameters.operation, edge_ids=sorted(selected),
+                lane_ids=parameters.lane_ids, rebuilt_junction_ids=[], rebuilt_tls_ids=[])
 
 
 def _connection_key(element):
@@ -122,6 +141,94 @@ def _intersects_rectangle(points,bbox):
     return False
 
 
+def _lane_connections(root, edges, connections, selected, count, turn=None, signals=False):
+    """Keep explicit movements. Reassign only endpoints on lanes that disappear."""
+    original = _edges(root)
+    existing = {_connection_key(x): x for x in root.findall('connection')}
+    seen = set()
+    for link in list(connections.findall('connection')):
+        for road, lane in [('from','fromLane'),('to','toLane')]:
+            if link.get(road) in selected and int(link.get(lane,'0')) >= count:
+                link.set(lane, str(count-1))
+        key = _connection_key(link)
+        if key in seen:
+            connections.remove(link)
+        seen.add(key)
+    for eid in sorted(selected):
+        old = len(original[eid].findall('lane'))
+        if count <= old:
+            continue
+        # SUMO numbers lanes from the right. Preserve the inner lane's existing
+        # left turn, and share its straight movement with the new lane(s).
+        for endpoint, lane in [('from','fromLane'), ('to','toLane')]:
+            near = [x for x in connections.findall('connection')
+                    if x.get(endpoint)==eid and x.get(lane)==str(old-1)]
+            straight = [x for x in near if _connection_key(x) in existing
+                        and existing[_connection_key(x)].get('dir') == 's']
+            if turn and endpoint == 'from':
+                allowed = {'left':'lL','right':'rR','straight':'s'}[turn]
+                near = [x for x in connections.findall('connection') if x.get('from')==eid
+                        and _connection_key(x) in existing and existing[_connection_key(x)].get('dir') in allowed]
+                straight = near[-1:] if turn!='right' else near[:1]
+                if not near and not signals:
+                    raise ValueError('指定的新增车道没有可用的转向连接。')
+            if not near:
+                continue
+            for index in range(old,count):
+                for link in straight or near:
+                    attrs = dict(link.attrib)
+                    attrs[lane] = str(index)
+                    new = ET.Element('connection',attrs)
+                    if _connection_key(new) not in seen:
+                        connections.append(new)
+                        seen.add(_connection_key(new))
+    if signals:
+        return
+    # Lane count breaks ties in SUMO's default right-of-way heuristic. Preserve
+    # existing major approaches during reconstruction, then restore edge metadata.
+    nodes = {original[k].get('to') for k in selected}
+    priorities = {}
+    for j in root.findall('junction'):
+        if j.get('id') not in nodes or j.get('type') != 'priority':
+            continue
+        incoming = {k for k,e in original.items() if e.get('to') == j.get('id')}
+        main = {key[0] for key,x in existing.items() if key[0] in incoming and x.get('state')=='M'}
+        if len(main)==2 and len(incoming)>2:
+            high = max(int(edges[k].get('priority','0')) for k in incoming)+1
+            for k in main:
+                priorities[k] = original[k].get('priority')
+                edges[k].set('priority',str(high))
+    return priorities
+
+
+def _check_lanes(before, after, selected, count):
+    a,b = _edges(before),_edges(after)
+    if a.keys()!=b.keys() or any(len(e.findall('lane'))!=(count if k in selected else len(a[k].findall('lane'))) for k,e in b.items()):
+        raise ValueError('车道数量变化超出指定范围，未发布修改。')
+    def links(net):
+        return {_connection_key(c):c for c in net.findall('connection')
+                if c.get('from') in a and c.get('to') in a}
+    old,new = links(before),links(after)
+    expected = set()
+    for key,link in old.items():
+        start,end,i,j = key
+        updated = (start,end,str(min(int(i),count-1)) if start in selected else i,
+                   str(min(int(j),count-1)) if end in selected else j)
+        expected.add(updated)
+        if updated not in new or new[updated].get('dir') != link.get('dir'):
+            raise ValueError(f'原转向 {start} → {end} 无法保留，未发布修改。')
+        if not {start,end} & selected and new[key].get('state')!=link.get('state'):
+            raise ValueError(f'关联道路 {start} → {end} 的通行优先关系发生变化，未发布修改。')
+    old_pairs = {k[:2] for k in old}
+    for key in new.keys()-expected:
+        start,end,i,j = key
+        if key[:2] not in old_pairs or not (
+                start in selected and int(i)>=len(a[start].findall('lane')) or
+                end in selected and int(j)>=len(a[end].findall('lane'))):
+            raise ValueError(f'检测到未授权连接 {start} → {end}，未发布修改。')
+    logger.info('[连接核对] {} 条目标道路通过范围检查，保留 {} 条连接，新增 {} 条。', len(selected),len(expected),len(new.keys()-expected))
+
+
 def _apply(parameters, source_root, plain_edges, plain_nodes, connections, tls):
     original, lanes, nodes = _resolve(parameters, source_root)
     edges = {e.get('id'): e for e in plain_edges.findall('edge')}
@@ -131,31 +238,7 @@ def _apply(parameters, source_root, plain_edges, plain_nodes, connections, tls):
     operation = parameters.operation
     resolved = {'operation': operation, 'edge_ids': sorted(selected), 'lane_ids': list(parameters.lane_ids),
                 'connections': [c.model_dump() for c in parameters.connections]}
-    if operation in {'set_speed', 'set_permissions'}:
-        for id_ in selected:
-            edge = edges[id_]
-            if operation == 'set_permissions':
-                edge.attrib.pop('allow', None)
-                edge.attrib.pop('disallow', None)
-                for original_lane in original[id_].findall('lane'):
-                    lane = _lane(edge, int(original_lane.get('index')))
-                    for key in ('allow', 'disallow'):
-                        lane.attrib.pop(key, None)
-                        if original_lane.get(key):
-                            lane.set(key, original_lane.get(key))
-            indices = (range(len(original[id_].findall('lane'))) if id_ in parameters.edge_ids else
-                       [lanes[lane_id][1] for lane_id in parameters.lane_ids if lanes[lane_id][0] == id_])
-            for index in indices:
-                lane = _lane(edge, index)
-                if operation == 'set_speed':
-                    lane.set('speed', str(parameters.speed_kmh / 3.6))
-                else:
-                    key = 'allow' if parameters.allow is not None else 'disallow'
-                    other = 'disallow' if key == 'allow' else 'allow'
-                    # Permissions inherited from edge must also be replaced for just this lane.
-                    lane.attrib.pop(other, None)
-                    lane.set(key, ' '.join(getattr(parameters, key)))
-    elif operation == 'set_lane_count':
+    if operation == 'set_lane_count':
         for id_ in selected:
             edge = edges[id_]
             edge.set('numLanes', str(parameters.num_lanes))
@@ -216,7 +299,9 @@ def _apply(parameters, source_root, plain_edges, plain_nodes, connections, tls):
 
     surviving = {e.get('id'):e for e in plain_edges.findall('edge')}
     # Changing topology rebuilds turn and signal dependencies only at incident junctions.
-    rebuild_turns = operation in {'delete_edges','set_oneway','crop','set_lane_count','add_edge'}
+    rebuild_turns = operation == 'add_edge'
+    if operation == 'set_lane_count':
+        resolved['priority_hints'] = _lane_connections(source_root, edges, connections, selected, parameters.num_lanes, parameters.new_lane_turn)
     for connection in list(connections):
         if connection.tag not in {'connection','delete'}:
             continue
@@ -225,6 +310,9 @@ def _apply(parameters, source_root, plain_edges, plain_nodes, connections, tls):
             connections.remove(connection)
     affected_tls = {c.get('tl') for c in source_root.findall('connection')
                     if c.get('tl') and c.get('from') in original and original[c.get('from')].get('to') in affected_nodes}
+    if operation == 'set_lane_count':
+        affected_tls.clear()
+        _lane_connections(source_root, edges, tls, selected, parameters.num_lanes, parameters.new_lane_turn, signals=True)
     for element in list(tls):
         if element.tag == 'tlLogic' and element.get('id') in affected_tls:
             tls.remove(element)
@@ -281,66 +369,110 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
         run.save()
         if progress is not None:
             await progress(message)
+    phase = '读取源路网'
     async def execute(command, directory, name):
         log_file = directory / (name + '.log')
+        started = time.monotonic()
         item = {'stage': name, 'command': command}
         run.content['process_logs'].append(item)
         try:
-            return await run_process(command, log_file)
+            output = await run_process(command, log_file)
+            operation = '导出可编辑的道路和车道连接' if name == 'export' else '重建路口、车道连接及信号依赖'
+            logger.info('[{}] netconvert 已{}，耗时 {:.2f} 秒。',
+                        '修改准备' if name == 'export' else '路网重建', operation, time.monotonic()-started)
+            return output
         finally:
             if log_file.exists():
                 item['log'] = log_file.read_text(encoding='utf-8', errors='replace')
             run.save()
     try:
-        logger.info('Network edit started operation={} edges={}', parameters.operation, len(parameters.edge_ids))
+        logger.info('[路网读取] 已核对源文件版本和修改目标，准备执行{}。', EDIT_LABELS[parameters.operation])
         await notify('正在导出源路网并解析精确编辑目标')
         # SUMO's Windows PlainXML config exporter cannot write some Unicode paths.
         # Use its system temporary directory and stage publication separately.
         with tempfile.TemporaryDirectory(prefix='sumo-edit-') as temporary:
             directory = Path(temporary)
-            snapshot = directory / 'source.net.xml'
-            # Hash the exact immutable bytes passed to SUMO immediately before execution.
-            if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
-                raise ValueError('Source SHA256 changed before execution')
-            if parameters.name_overlay:
-                ET.ElementTree(root).write(snapshot,encoding='utf-8',xml_declaration=True)
-            else:
-                snapshot.write_bytes(data)
-            prefix = directory / 'plain'
-            await execute([str(binary), '--sumo-net-file', str(snapshot), '--plain-output-prefix', str(prefix),
-                '--output.street-names', 'true', '--output-file', str(directory/'export.net.xml')], directory, 'export')
-            paths = {kind: directory / f'plain.{kind}.xml' for kind in ('edg','nod','con','tll')}
-            roots = {kind: _read(path)[1] for kind, path in paths.items()}
-            resolved = _apply(parameters, root, roots['edg'], roots['nod'], roots['con'], roots['tll'])
-            run.content['resolved_edits'] = resolved
-            for kind, element in roots.items():
-                ET.ElementTree(element).write(paths[kind], encoding='utf-8', xml_declaration=True)
             candidate = directory/'candidate.net.xml'
-            await notify('正在重建路口、车道连接和信号灯依赖')
-            command = [str(binary), '--node-files', str(paths['nod']), '--edge-files', str(paths['edg']),
-                '--connection-files', str(paths['con']), '--tllogic-files', str(paths['tll']),
-                '--output.street-names', 'true', '--offset.disable-normalization', 'true', '--output-file', str(candidate)]
-            await execute(command, directory, 'rebuild')
-            _, candidate_root = _read(candidate)
-            # PlainXML keeps the existing XY geometry; retain its geographic frame.
-            source_location=root.find('location')
-            if source_location is not None:
-                target_location=candidate_root.find('location')
-                if target_location is None:target_location=ET.SubElement(candidate_root,'location')
-                boundary=target_location.get('convBoundary')
-                target_location.attrib.update(source_location.attrib)
-                if boundary:target_location.set('convBoundary',boundary)
-                ET.ElementTree(candidate_root).write(candidate,encoding='utf-8',xml_declaration=True)
-            run.content['edit_diff'] = _diff(_snapshot(root), _snapshot(candidate_root))
+            if parameters.operation in ('set_speed','set_permissions'):
+                phase = '属性修改'
+                run.content['resolved_edits'] = _change_attributes(parameters, root, candidate)
+            else:
+                snapshot = directory / 'source.net.xml'
+                # Hash the exact immutable bytes passed to SUMO immediately before execution.
+                if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
+                    raise ValueError('Source SHA256 changed before execution')
+                if parameters.name_overlay:
+                    ET.ElementTree(root).write(snapshot,encoding='utf-8',xml_declaration=True)
+                else:
+                    snapshot.write_bytes(data)
+                prefix = directory / 'plain'
+                phase = '导出路网 PlainXML'
+                await execute([str(binary), '--sumo-net-file', str(snapshot), '--plain-output-prefix', str(prefix),
+                    '--output.street-names', 'true', '--output-file', str(directory/'export.net.xml')], directory, 'export')
+                paths = {kind: directory / f'plain.{kind}.xml' for kind in ('edg','nod','con','tll')}
+                roots = {kind: _read(path)[1] for kind, path in paths.items()}
+                phase = '属性修改'
+                resolved = _apply(parameters, root, roots['edg'], roots['nod'], roots['con'], roots['tll'])
+                run.content['resolved_edits'] = resolved
+                if parameters.operation == 'set_lane_count':
+                    targets = _edges(root)
+                    first = parameters.edge_ids[0]
+                    logger.info('[属性修改] 道路 {} 由 {} 车道调整为 {} 车道，本次共涉及 {} 条目标道路。',
+                                first, len(targets[first].findall('lane')), parameters.num_lanes, len(parameters.edge_ids))
+                else:
+                    logger.info('[属性修改] 已应用{}计划，涉及 {} 个待重建路口，准备生成候选路网。',
+                                EDIT_LABELS[parameters.operation], len(resolved.get('rebuilt_junction_ids', [])))
+                for kind, element in roots.items():
+                    ET.ElementTree(element).write(paths[kind], encoding='utf-8', xml_declaration=True)
+                await notify('正在重建路口、车道连接和信号灯依赖')
+                command = [str(binary), '--node-files', str(paths['nod']), '--edge-files', str(paths['edg']),
+                    '--connection-files', str(paths['con']), '--tllogic-files', str(paths['tll']),
+                    '--output.street-names', 'true', '--offset.disable-normalization', 'true', '--output-file', str(candidate)]
+                command.append('--no-turnarounds')
+                phase = '路网重建'
+                await execute(command, directory, 'rebuild')
+                _, candidate_root = _read(candidate)
+                if parameters.operation == 'set_lane_count':
+                    rebuilt = _edges(candidate_root)
+                    for eid, priority in resolved.pop('priority_hints').items():
+                        if priority is None:
+                            rebuilt[eid].attrib.pop('priority',None)
+                        else:
+                            rebuilt[eid].set('priority',priority)
+                    ET.ElementTree(candidate_root).write(candidate,encoding='utf-8',xml_declaration=True)
+                # PlainXML keeps the existing XY geometry; retain its geographic frame.
+                source_location=root.find('location')
+                if source_location is not None:
+                    target_location=candidate_root.find('location')
+                    if target_location is None:target_location=ET.SubElement(candidate_root,'location')
+                    boundary=target_location.get('convBoundary')
+                    target_location.attrib.update(source_location.attrib)
+                    if boundary:target_location.set('convBoundary',boundary)
+                    ET.ElementTree(candidate_root).write(candidate,encoding='utf-8',xml_declaration=True)
             await notify('正在执行 SUMO 加载和路径诊断')
             from .network_processing import condition_network
+            phase = '路网校验'
             processing = await condition_network(candidate, parameters.vehicle_classes,
                 getattr(runtime,'sumo_home',''), netconvert_binary=getattr(runtime,'netconvert_binary','netconvert'),
                 progress=progress, extract_core=False)
+            phase = '修改范围核对'
+            final_root = _read(candidate)[1]
+            if parameters.operation == 'set_lane_count':
+                _check_lanes(root, final_root, set(parameters.edge_ids), parameters.num_lanes)
+            if parameters.operation in ('set_speed','set_permissions'):
+                for tag in ('junction','connection','tlLogic'):
+                    if [e.attrib for e in root.findall(tag)] != [e.attrib for e in final_root.findall(tag)]:
+                        raise ValueError('检测到意外的路口或转向变化，未发布修改。')
+            run.content['edit_diff'] = _diff(_snapshot(root), _snapshot(final_root))
+            diff = run.content['edit_diff']
+            logger.info('[差异分析] 道路属性或几何变化 {} 条，新增 {} 条，删除 {} 条，连接新增 {} 条、删除 {} 条。',
+                        len(diff['changed_edges']), len(diff['added_edges']), len(diff['deleted_edges']),
+                        len(diff['added_connections']), len(diff['deleted_connections']))
             report = processing['validation']
             run.content['processing'] = processing
             if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
                 raise ValueError('Source changed during editing; candidate was not published')
+            phase = '保存新路网'
             tool_version = await run_process([str(binary), '--version'])
             # Hard-link publication is atomic, same-filesystem and never replaces an existing file.
             staging = run.directory / f'.edit-candidate-{uuid4().hex}'
@@ -356,13 +488,15 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
                 'sumo_version': tool_version.strip().splitlines()[0], 'netconvert_binary':str(binary),
                 'finished_at':datetime.now(timezone.utc).isoformat(), 'timezone':'Asia/Shanghai'}
         run.finish(metadata)
-        logger.info('Network edit completed operation={} quality={}', parameters.operation, report['status'])
+        logger.debug('Network edit completed operation={} quality={}', parameters.operation, report['status'])
         return SkillResult({'network':target, 'metadata':run.manifest_path, 'log':run.manifest_path}, metadata)
     except (Exception, asyncio.CancelledError) as exc:
+        if isinstance(exc, Exception) and not hasattr(exc, 'log_stage'):
+            exc.log_stage = phase
         if staging is not None:
             staging.unlink(missing_ok=True)
         if published:
             target.unlink(missing_ok=True)
         run.fail(exc)
-        logger.exception('Network edit failed operation={}', parameters.operation)
+        logger.debug('[修改中止] 已清理候选路网，操作 {}，异常类型 {}。', parameters.operation, type(exc).__name__)
         raise

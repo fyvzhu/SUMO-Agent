@@ -1,5 +1,4 @@
 """Dialogue-only normalization; the skill model owns parameter validation."""
-import hashlib
 import json
 import math
 from backend.skill_runtime.models import RealNetworkParameters
@@ -9,10 +8,8 @@ PARAMETER_FIELDS = frozenset({
     'vehicle_classes', 'tls_type', 'include_pedestrians', 'network_name',
     'network_type', 'nx', 'ny', 'road_length_m', 'lanes', 'output_dir', 'upload_id', 'zone_ids',
 })
-INPUT_FIELDS = PARAMETER_FIELDS | {'user_confirmation'}
-OUTPUT_FIELDS = frozenset({'job_id', 'network_id', 'status'})
-AFFIRMATIVE = frozenset({'确认', '是', '生成', '确认生成', '确定'})
-NEGATIVE = frozenset({'取消', '不', '否', '不生成'})
+AFFIRMATIVE = frozenset({'确认', '是', '生成', '确认生成', '确定', '确认执行', '确认提交', '开始执行', '确认修改'})
+NEGATIVE = frozenset({'取消', '不', '否', '不生成', '不要生成'})
 
 
 def explicit_confirmation(text):
@@ -25,11 +22,11 @@ def explicit_confirmation(text):
 
 
 def normalize_updates(updates):
-    if not isinstance(updates, dict) or set(updates) - INPUT_FIELDS:
+    if not isinstance(updates, dict) or set(updates) - PARAMETER_FIELDS:
         raise ValueError('包含未知参数')
     result = dict(updates)
     for key, value in result.items():
-        if key in {'user_confirmation', 'include_pedestrians'}:
+        if key == 'include_pedestrians':
             if type(value) is not bool:
                 raise ValueError(f'{key} 必须是布尔值')
         elif key in {'radius_km', 'center_lon', 'center_lat', 'road_length_m', 'nx', 'ny', 'lanes'}:
@@ -87,16 +84,3 @@ def normalized_parameters(slots):
     if slots.get('output_dir'):
         result['output_dir'] = slots['output_dir']
     return result
-
-
-def fingerprint(slots):
-    encoded = json.dumps(normalized_parameters(slots), sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
-
-
-def awaiting_confirmation(state):
-    task = state.active_task
-    return bool(task and task.flow_id == 'real_network_generation'
-                and task.step_id == 'confirm' and task.summary_fingerprint
-                and state.pending_turn and task.summary_turn_id
-                and task.summary_turn_id != state.pending_turn.user_message.message_id)

@@ -17,6 +17,8 @@ class FlowStepType(Enum):
     ACTION = "action"
     END = "end"
     COLLECT = "collect"
+    CONFIRM = "confirm"
+    AWAIT_INPUT = "await_input"
 
 
 @dataclass(slots=True)
@@ -122,6 +124,8 @@ class EndFlowStep(FlowStep):
 
 @dataclass(slots=True)
 class CollectedFlowStep(FlowStep):
+    choices: dict = field(default_factory=dict)
+    resource_role: str | None = None
     slot_name: str = ""  # 必填字段
     response: ResponseDefinition = field(default_factory=lambda: ResponseDefinition(text='请提供参数。'))
     validate: SlotValidation | None = None  # 扩展槽位校验的能力
@@ -130,6 +134,7 @@ class CollectedFlowStep(FlowStep):
     def from_dict(cls, step_data: Dict[str, Any]) -> "CollectedFlowStep":
         return cls(
             **FlowStep.base_load_fields(step_data),
+            choices=step_data.get('choices', {}), resource_role=step_data.get('resource_role'),
             slot_name=step_data['slot_name'],
             response=ResponseDefinition(
                 text=step_data['response']['text'],
@@ -148,9 +153,18 @@ class CollectedFlowStep(FlowStep):
 
 
 # 类的类型 实例类型
+@dataclass(slots=True)
+class WaitStep(FlowStep):
+    @classmethod
+    def from_dict(cls, step_data):
+        return cls(**FlowStep.base_load_fields(step_data))
+
+
 TYPE_TO_FLOW_STEP: Dict[str, type[FlowStep]] = {
     "start": StartedFlowStep,
     "action": ActionFlowStep,
     "end": EndFlowStep,
+    "confirm": WaitStep,
+    "await_input": WaitStep,
     "collect": CollectedFlowStep
 }

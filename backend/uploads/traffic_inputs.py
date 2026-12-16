@@ -1,52 +1,146 @@
 """Immutable role-tagged input assets, isolated by owner and conversation."""
-import hashlib,json,os,re,shutil,uuid
+
+import hashlib, json, os, re, shutil, uuid
 from backend.infrastructure.sumo.traffic_io import inspect_input
 from backend.infrastructure.logging import logger
 
+
 class TrafficInputs:
-    def create_input(self,owner_id,session_id,task_id,role,data,filename):
-        if not isinstance(session_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',session_id):raise ValueError('车流输入需要有效会话')
-        name=self._name(filename);summary=inspect_input(data,name,role)
-        owner=self._owner(owner_id);id_=uuid.uuid4().hex
-        descriptor={'id':id_,'name':name,'filename':name,'type':'demand_input','role':role,'session_id':session_id,**summary}
-        metadata={'owner':owner,'task_id':task_id,'session_id':session_id,'descriptor':descriptor,'sha256':hashlib.sha256(data).hexdigest()}
-        directory=self.root/owner;directory.mkdir(mode=0o700,exist_ok=True)
-        if directory.is_symlink() or directory.resolve()!=directory:raise ValueError('不安全的文件目录')
-        stage=directory/('.tmp-'+uuid.uuid4().hex);stage.mkdir(mode=0o700)
+    def create_input(self, owner_id, session_id, task_id, role, data, filename):
+        if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', session_id):
+            raise ValueError('车流输入需要有效会话')
+        name = self._name(filename)
+        summary = inspect_input(data, name, role)
+        owner = self._owner(owner_id)
+        id_ = uuid.uuid4().hex
+        descriptor = {
+            'id': id_,
+            'name': name,
+            'filename': name,
+            'type': 'demand_input',
+            'role': role,
+            'session_id': session_id,
+            **summary,
+        }
+        metadata = {
+            'owner': owner,
+            'task_id': task_id,
+            'session_id': session_id,
+            'descriptor': descriptor,
+            'sha256': hashlib.sha256(data).hexdigest(),
+        }
+        directory = self.root / owner
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or directory.resolve() != directory:
+            raise ValueError('不安全的文件目录')
+        stage = directory / ('.tmp-' + uuid.uuid4().hex)
+        stage.mkdir(mode=0o700)
         try:
-            self._write(stage/'original',data);self._write(stage/'metadata.json',json.dumps(metadata,ensure_ascii=False,allow_nan=False).encode('utf-8'))
-            os.replace(stage,directory/id_)
-        except BaseException:shutil.rmtree(stage);raise
-        logger.info('Traffic input stored session={} role={} records={} sha256={}',session_id,role,summary['records'],metadata['sha256'])
+            self._write(stage / 'original', data)
+            self._write(
+                stage / 'metadata.json',
+                json.dumps(metadata, ensure_ascii=False, allow_nan=False).encode('utf-8'),
+            )
+            os.replace(stage, directory / id_)
+        except BaseException:
+            shutil.rmtree(stage)
+            raise
+        logger.debug(
+            'Traffic input stored session={} role={} records={} sha256={}',
+            session_id,
+            role,
+            summary['records'],
+            metadata['sha256'],
+        )
         return descriptor
 
-    def get_input(self,owner_id,id_,session_id):
-        owner=self._owner(owner_id)
-        if not isinstance(id_,str) or not re.fullmatch(r'[a-f0-9]{32}',id_):raise ValueError('无效输入资源编号')
-        directory=self.root/owner/id_
+    def get_input(self, owner_id, id_, session_id):
+        owner = self._owner(owner_id)
+        if not isinstance(id_, str) or not re.fullmatch(r'[a-f0-9]{32}', id_):
+            raise ValueError('无效输入资源编号')
+        directory = self.root / owner / id_
         try:
-            for path in (directory.parent,directory,directory/'metadata.json',directory/'original'):
-                if path.is_symlink() or path.resolve()!=path:raise ValueError('不安全的输入路径')
+            for path in (directory.parent, directory, directory / 'metadata.json', directory / 'original'):
+                if path.is_symlink() or path.resolve() != path:
+                    raise ValueError('不安全的输入路径')
             from backend.uploads.parsing import MAX_UPLOAD_BYTES
-            if (directory/'metadata.json').stat().st_size>65536 or (directory/'original').stat().st_size>MAX_UPLOAD_BYTES:raise ValueError('存储文件大小异常')
-            metadata=json.loads((directory/'metadata.json').read_text(encoding='utf-8'))
-            descriptor=metadata['descriptor']
-            if metadata.get('owner')!=owner or metadata.get('session_id')!=session_id or descriptor.get('type')!='demand_input' or descriptor.get('id')!=id_:
+
+            if (directory / 'metadata.json').stat().st_size > 65536 or (
+                directory / 'original'
+            ).stat().st_size > MAX_UPLOAD_BYTES:
+                raise ValueError('存储文件大小异常')
+            metadata = json.loads((directory / 'metadata.json').read_text(encoding='utf-8'))
+            descriptor = metadata['descriptor']
+            if (
+                metadata.get('owner') != owner
+                or metadata.get('session_id') != session_id
+                or descriptor.get('type') != 'demand_input'
+                or descriptor.get('id') != id_
+            ):
                 raise ValueError('输入不属于当前用户或会话')
-            if hashlib.sha256((directory/'original').read_bytes()).hexdigest()!=metadata['sha256']:raise ValueError('输入完整性检查失败')
+            if hashlib.sha256((directory / 'original').read_bytes()).hexdigest() != metadata['sha256']:
+                raise ValueError('输入完整性检查失败')
             return descriptor
-        except (OSError,KeyError,TypeError,json.JSONDecodeError) as exc:raise ValueError('输入资源不可用') from exc
+        except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise ValueError('输入资源不可用') from exc
 
-    def input_path(self,owner_id,id_,session_id):
-        self.get_input(owner_id,id_,session_id)
-        return self.root/self._owner(owner_id)/id_/'original'
+    def input_path(self, owner_id, id_, session_id):
+        self.get_input(owner_id, id_, session_id)
+        return self.root / self._owner(owner_id) / id_ / 'original'
 
-    def list_inputs(self,owner_id,session_id):
-        directory=self.root/self._owner(owner_id)
-        if not directory.exists():return []
-        result=[]
+    def list_inputs(self, owner_id, session_id):
+        directory = self.root / self._owner(owner_id)
+        if not directory.exists():
+            return []
+        result = []
         for child in directory.iterdir():
-            if not re.fullmatch(r'[a-f0-9]{32}',child.name):continue
-            try:result.append(self.get_input(owner_id,child.name,session_id))
-            except ValueError:continue
+            if not re.fullmatch(r'[a-f0-9]{32}', child.name):
+                continue
+            try:
+                result.append(self.get_input(owner_id, child.name, session_id))
+            except ValueError:
+                continue
         return result
+
+
+def identify_roles(parts, allowed, requested):
+    """Identify an unordered group by its content. Never guess ambiguous roles."""
+    from backend.infrastructure.sumo.traffic_io import _xml_root
+
+    markers = {
+        'od_data': [{'origin_lon', 'destination_lon'}, {'O_lon', 'D_lon'}],
+        'od_matrix': [{'origin_zone', 'destination_zone'}],
+        'inflows': [{'source_edge'}],
+        'turns': [{'from_edge', 'to_edge', 'probability'}],
+        'gps': [{'vehicle_id', 'timestamp'}],
+        'detectors': [{'detector_id', 'lane_id', 'pos_m'}],
+        'counts': [{'count'}, {'Detector', 'Time', 'qPKW'}],
+    }
+    xml = {
+        'zones': {'taz'},
+        'od_matrix': {'tazRelation'},
+        'turns': {'edgeRelation', 'toEdge'},
+        'detectors': {'detectorDefinition'},
+        'route_pool': {'route', 'routeDistribution'},
+    }
+    roles = []
+    for body, title in parts:
+        if not body.strip():
+            raise ValueError('文件内容为空。')
+        if body.lstrip(b'\xef\xbb\xbf \t\r\n').startswith(b'<'):
+            tags = {e.tag for e in _xml_root(body, '输入文件').iter()}
+            candidates = [k for k, v in xml.items() if tags & v]
+        elif title.lower().endswith(('.geojson', '.json', '.zip')):
+            candidates = ['zones']
+        else:
+            columns = set(inspect_input(body, title, requested).get('columns', ()))
+            candidates = [k for k, patterns in markers.items() if any(p <= columns for p in patterns)]
+        eligible = set(candidates).intersection(allowed)
+        if len(eligible) != 1:
+            raise ValueError(f'文件 {title} 的内容与所需角色不匹配或用途不明确，请核对文件后分别上传。')
+        role = eligible.pop()
+        if role in roles:
+            raise ValueError('同一角色只能提供一份文件，请检查重复文件。')
+        inspect_input(body, title, role)
+        roles.append(role)
+    return roles

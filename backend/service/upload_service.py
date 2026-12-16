@@ -1,4 +1,5 @@
 """Upload intake shares chat's owner lock and persisted message replay rules."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,16 +8,26 @@ import time
 
 from backend.domain.messages import BotMessage, FocusedObject, MessageType, ProcessResult, UserMessage
 from backend.task.flow.uploads import upload_control
-from backend.uploads.parsing import MAX_UPLOAD_BYTES
+from backend.task.flow.lifecycle import expired
+from backend.uploads.parsing import upload_limit
 from backend.infrastructure.logging import logger
+from backend.skill_runtime.operation_labels import field_name
 
 
 class UploadParseError(ValueError):
     """Malformed or unsupported bytes; HTTP 422."""
 
 
-async def handle_upload(service, user_id: str, task_id: str, message_id: str,
-                        data: bytes, filename: str,session_id: str | None=None) -> ProcessResult:
+async def handle_upload(
+    service,
+    user_id: str,
+    task_id: str,
+    message_id: str,
+    data: bytes,
+    filename: str,
+    session_id: str | None = None,
+    extra_files=(),
+) -> ProcessResult:
     from backend.service.dialogue_service import _LOCKS
 
     if not user_id or not task_id or not message_id:
@@ -24,13 +35,20 @@ async def handle_upload(service, user_id: str, task_id: str, message_id: str,
     store = getattr(service.dialogue_engine.job_manager, "upload_store", None)
     if store is None:
         raise ValueError("当前上传服务不可用。")
-    if not isinstance(data, bytes) or len(data) > MAX_UPLOAD_BYTES:
-        raise UploadParseError("上传文件不能为空，且不得超过 10 MiB。")
+    if not isinstance(data, bytes) or len(data) > upload_limit(filename):
+        raise UploadParseError("上传文件为空或超过该类型的大小限制。")
     try:
         name = store._name(filename)
     except ValueError as exc:
         raise UploadParseError(str(exc)) from exc
     digest = hashlib.sha256(data).hexdigest()
+    if extra_files:
+        import json
+
+        parts = [(data, name), *((body, store._name(title)) for body, title in extra_files)]
+        digest = hashlib.sha256(
+            json.dumps([(title, hashlib.sha256(body).hexdigest()) for body, title in parts]).encode()
+        ).hexdigest()
     index = hashlib.sha256(user_id.encode("utf-8")).digest()[0] % len(_LOCKS)
     async with _LOCKS[index]:
         state = await service.dialogue_repository.load(user_id)
@@ -39,57 +57,111 @@ async def handle_upload(service, user_id: str, task_id: str, message_id: str,
         for session in state.sessions:
             for turn in session.turns:
                 prior = turn.user_message
-                if session_id and session.session_id!=session_id and prior.session_id!=session_id:
+                if session_id and session.session_id != session_id and prior.session_id != session_id:
                     continue
                 if prior.message_id != message_id:
                     continue
                 obj = prior.object
-                if (prior.type is not MessageType.OBJECT or obj is None or obj.type != "upload"
-                        or obj.attributes.get("file_sha256") != digest or obj.attributes.get("name") != name
-                        or obj.attributes.get("task_id") != task_id):
+                if (
+                    prior.type is not MessageType.OBJECT
+                    or obj is None
+                    or obj.type != "upload"
+                    or obj.attributes.get("file_sha256") != digest
+                    or obj.attributes.get("name") != name
+                    or obj.attributes.get("task_id") != task_id
+                ):
                     raise ValueError("message_id 已用于另一条消息，请使用新的消息 ID。")
-                return ProcessResult(user_id, message_id, turn.bot_messages,session.session_id)
+                state.select_session(session.session_id)
+                return ProcessResult(
+                    user_id,
+                    message_id,
+                    turn.bot_messages,
+                    session.session_id,
+                    state.active_task.interaction.get("id") if state.active_task else None,
+                )
         if not data:
-            raise UploadParseError("上传文件不能为空，且不得超过 10 MiB。")
+            raise UploadParseError("上传文件为空或超过该类型的大小限制。")
         session = state.current_session()
-        received_at=time.time()
+        received_at = time.time()
         if session is not None:
-            if session.closed_at is not None or received_at - session.last_activity_at > 60 * 60:
+            if expired(session, received_at):
                 service.dialogue_engine._prepare_session(state)
-                message=UserMessage(user_id,message_id,MessageType.OBJECT,session_id=session_id,
-                    object=FocusedObject(id='expired-upload',type='upload',title=name,
-                        attributes={'task_id':task_id,'file_sha256':digest,'name':name}))
+                message = UserMessage(
+                    user_id,
+                    message_id,
+                    MessageType.OBJECT,
+                    session_id=session_id,
+                    object=FocusedObject(
+                        id='expired-upload',
+                        type='upload',
+                        title=name,
+                        attributes={'task_id': task_id, 'file_sha256': digest, 'name': name},
+                    ),
+                )
                 state.begin_turn(message)
-                messages=[BotMessage(text='会话已超过60分钟未活动，已开启新会话。请重新提供路网需求；本次未接收文件。')]
+                messages = [
+                    BotMessage(
+                        text='会话已超过60分钟未活动，已开启新会话。请重新提供路网需求；本次未接收文件。'
+                    )
+                ]
                 state.pending_turn.bot_messages.extend(messages)
-                state.commit_turn();state._snapshot_session()
-                logger.info('Expired upload recorded user_id={} session_id={} turn_id={}',
-                    user_id,state.current_session_id,state.current_session().turns[-1].turn_id)
+                state.commit_turn()
+                state._snapshot_session()
+                logger.bind(session_id=state.current_session_id).info('[文件上传] 原会话已超时，本次未接收上传文件，已新建会话。')
                 await service.dialogue_repository.save(state)
-                return ProcessResult(user_id,message_id,messages,state.current_session_id)
+                return ProcessResult(user_id, message_id, messages, state.current_session_id)
         control = upload_control(state)
         if state.user_id != user_id or control is None or control["task_id"] != task_id:
             raise ValueError("上传按钮已失效，请使用当前任务消息下的上传按钮。")
         # Accept activity at intake, before parsing/fsync can cross the idle boundary.
         # Failed parsing does not save this state; a retry keeps the original deadline.
         if session is not None:
-            session.last_activity_at=received_at
-        logger.info('Upload intake accepted user_id={} session_id={} message_id={}',
-            user_id,state.current_session_id,message_id)
+            session.last_activity_at = received_at
+        log = logger.bind(session_id=state.current_session_id)
+        log.info('[文件上传] 已核验当前上传入口，正在检查文件格式、内容及用途 {}。', field_name(control['role']))
         try:
-            if control.get('traffic_role'):
-                descriptor=await asyncio.to_thread(store.create_input,user_id,state.current_session_id,
-                    state.active_task.task_id,control['traffic_role'],data,filename)
-            else:
-                descriptor = await asyncio.to_thread(store.create, user_id, data, filename,
-                                                      state.active_task.task_id)
+            if extra_files and not control.get('multiple'):
+                raise ValueError('当前步骤只需要一个文件。')
+            parts = parts if extra_files else [(data,name)]
+            records = await register_files(service.dialogue_engine.job_manager, state, control, parts)
+            descriptor = records[0]
+            log.info('[文件上传] 文件解析及登记完成，共接收 {} 个文件，继续当前任务。', len(records))
         except ValueError as exc:
+            log.warning('[文件上传] {} 文件未通过校验，原因 {}', field_name(control['role']), exc)
             raise UploadParseError(str(exc)) from exc
-        message = UserMessage(user_id=user_id, message_id=message_id, type=MessageType.OBJECT,
+        message = UserMessage(
+            user_id=user_id,
+            message_id=message_id,
+            type=MessageType.OBJECT,
             session_id=session_id,
-            object=FocusedObject(id=descriptor["id"], type="upload", title=descriptor["name"],
-                attributes={"task_id": task_id, "file_sha256": digest, "name": name}))
+            object=FocusedObject(
+                id=descriptor["id"],
+                type="upload",
+                title=descriptor["name"],
+                attributes={"task_id": task_id, "file_sha256": digest, "name": name},
+            ),
+        )
+        if extra_files:
+            message.object.attributes['input_ids'] = [r['id'] for r in records[1:]]
+            message.object.title = '、'.join(r['name'] for r in records)
         result = await service.dialogue_engine.handle_dialogue(state, message)
         state._snapshot_session()
         await service.dialogue_repository.save(state)
         return result
+
+
+async def register_files(manager, state, control, parts, *, origin=None):
+    """One validation and import path for browser files and authorized local files."""
+    owner, sid, task = state.user_id, state.current_session_id, state.active_task
+    store = manager.upload_store
+    kind = control['resource_type']
+    data, name = parts[0]
+    if kind == 'network':
+        kwargs = {'origin':origin} if origin else {}
+        return [await manager.import_network(owner, sid, data, name, **kwargs)]
+    if kind == 'demand_input':
+        from backend.uploads.traffic_inputs import identify_roles
+        roles = await asyncio.to_thread(identify_roles, parts, control['roles'], control['role'])
+        return [await asyncio.to_thread(store.create_input, owner, sid, task.task_id, role, body, title)
+                for role, (body,title) in zip(roles,parts)]
+    return [await asyncio.to_thread(store.create, owner, data, name, task.task_id)]

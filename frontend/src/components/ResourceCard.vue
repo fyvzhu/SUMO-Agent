@@ -12,7 +12,7 @@ const levels={light:'轻',medium:'中',heavy:'重',unobserved:'未形成可观�
     <div class="resource-preview" aria-hidden="true">{{ category.symbol }}</div>
     <div class="card-title">{{ resourceTitle(resource) }}</div>
     <div class="card-meta">{{ resourceLabel(resource.type) }}编号：{{ resource.id }}</div>
-    <div class="card-meta"><span class="status-badge success">{{resource.type==='demand_input'?'输入数据':'已生成'}}</span></div>
+    <div class="card-meta"><span class="status-badge success">{{resource.type==='demand_input'?'输入数据':resource.parameters?.network_type==='uploaded'?'本地上传':'已生成'}}</span></div>
     <div v-if="resource.type === 'network'" class="card-meta">节点 {{ displayValue(resource.metadata?.nodes) }} · 道路 {{ displayValue(resource.metadata?.edges) }}</div>
     <div v-if="resource.type==='demand'" class="card-meta">车辆 {{displayValue(resource.metadata?.vehicle_count)}} · 时段 {{displayValue(resource.metadata?.begin)}}–{{displayValue(resource.metadata?.end)}} 秒</div>
     <div v-if="resource.type==='demand'" class="card-meta">源路网：{{resource.source_filename || resource.parameters?.network_id || '—'}}</div>

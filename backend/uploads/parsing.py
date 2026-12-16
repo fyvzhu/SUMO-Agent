@@ -362,3 +362,7 @@ def parse_upload(data: bytes, suffix: str) -> dict:
         modes.append("taz_extent")
     return {"kind": kind, "bbox": box, "available_modes": modes, "zone_ids": list(zones),
             "feature_count": count, "crs": "EPSG:4326", "zones": zones}
+
+
+def upload_limit(filename):
+    return 64 * 1024 * 1024 if (filename or '').lower().endswith('.net.xml') else MAX_UPLOAD_BYTES

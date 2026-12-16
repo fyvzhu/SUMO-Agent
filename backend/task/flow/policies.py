@@ -28,7 +28,7 @@ class FlowPolicies:
 
     def handles_turn(self, flow, state):
         policy = self.get(flow)
-        return bool(policy and policy.handles_turn(state))
+        return bool(policy and hasattr(policy,'handles_turn') and policy.handles_turn(state))
 
 
 def default_policies():

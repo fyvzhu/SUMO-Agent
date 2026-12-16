@@ -40,8 +40,6 @@ export async function downloadViewBundle(userId,id,style,signal,sessionId) {
   const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`network_${style}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 export const getJobs = (userId, signal,sessionId) => request(`/api/jobs?${query(userId,sessionId)}`, { signal })
-export const getJob = (userId, id, signal,sessionId) => request(`/api/jobs/${segment(id)}?${query(userId,sessionId)}`, { signal })
-export const cancelJob = (userId, id, signal) => request(`/api/jobs/${segment(id)}/cancel?${query(userId)}`, { method: 'POST', signal })
 export const postChat = (userId, messageId, payload, signal,sessionId) => request('/api/chat', {
   method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ user_id: userId, message_id: messageId, ...payload,...(sessionId ? {session_id:sessionId}:{}) }),
@@ -52,13 +50,13 @@ export function uploadFile(userId, taskId, messageId, file, signal,sessionId) {
   body.append('user_id', userId)
   body.append('task_id', taskId)
   body.append('message_id', messageId)
-  body.append('file', file)
+  for (const part of Array.isArray(file) ? file : [file]) body.append('file', part)
   if(sessionId) body.append('session_id',sessionId)
   return request('/api/uploads', { method: 'POST', body, signal })
 }
 
-export async function downloadArtifact(userId, id, kind, signal) {
-  const response = await fetch(`/api/networks/${segment(id)}/artifacts/${kind}?${query(userId)}`, { signal })
+export async function downloadArtifact(userId, id, kind, signal,sessionId) {
+  const response = await fetch(`/api/networks/${segment(id)}/artifacts/${kind}?${query(userId,sessionId)}`, { signal })
   if (!response.ok) {
     let detail
     try { detail = (await response.json()).detail } catch { /* Error may be plain text. */ }
@@ -85,3 +83,14 @@ export async function downloadArtifact(userId, id, kind, signal) {
 export const networkId = (network) => network.id
 export const jobId = (job) => job.id
 export const displayValue = (value) => value === undefined || value === null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+
+export const resumeJob = (user_id, session_id, job_id, signal) => request('/api/chat/resume-job', {
+  method: 'POST', signal, headers: {'Content-Type':'application/json'},
+  body: JSON.stringify({user_id,session_id,job_id}),
+})
+
+export function nativePreview(user,session,path,payload,signal){
+  return request('/api/netedit/'+path+(path.includes('?')?'&':'?')+query(user,session),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal
+  })
+}

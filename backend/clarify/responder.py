@@ -52,7 +52,7 @@ class ClarifyResponder:
         if reason is ClarifyReason.INVALID_PARAMETERS:
             if state.active_task and state.active_task.flow_id in {'network_query','network_edit'}:
                 return ('路网操作参数未通过校验，本轮未执行操作。'
-                    + (state.active_task.slots.get('_question') or '请提供路网文件名或选择右侧路网，并给出实际 Edge/Lane ID。'))
+                    + (state.active_task.interaction.get('text') or '请提供路网文件名或选择右侧路网，并给出实际 Edge/Lane ID。'))
             return '参数无效或不完整。请核对当前任务要求的参数，或补充相关信息；本轮未执行操作。'
 
         return "我还需要再确认一下你的意思，你可以换个更具体的说法告诉我。"

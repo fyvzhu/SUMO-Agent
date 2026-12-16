@@ -14,10 +14,12 @@ class Turn:
     turn_id: str
     user_message: UserMessage
     bot_messages: list[BotMessage]
+    notifications: list[BotMessage] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "turn_id": self.turn_id,
+            "notifications": [m.to_dict() for m in self.notifications],
             "user_message": self.user_message.to_dict(),
             "bot_messages": [bot_message.to_dict() for bot_message in self.bot_messages]
         }
@@ -26,6 +28,7 @@ class Turn:
     def from_dict(cls, data: Dict[str, Any]) -> "Turn":
         return cls(
             turn_id=data['turn_id'],
+            notifications=[BotMessage.from_dict(m) for m in data.get('notifications',[])],
             user_message=UserMessage.from_dict(data['user_message']),
             bot_messages=[BotMessage.from_dict(bot_msg_dict) for bot_msg_dict in data['bot_messages']]
         )
@@ -43,10 +46,22 @@ class Session:
     turns: list[Turn] = field(default_factory=list)  # 当前会话的多轮
     title: str = '新会话'
     context: dict = field(default_factory=dict)
+    number: int = 0
+
+    @property
+    def label(self):
+        return f'session_{self.number:03d}'
+
+    @property
+    def output_folder(self):
+        from datetime import datetime
+        from backend.infrastructure.artifacts import SHANGHAI, STAMP_FORMAT
+        stamp = datetime.fromtimestamp(self.started_at, SHANGHAI).strftime(STAMP_FORMAT)
+        return f'{self.label}_{stamp}'
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "session_id": self.session_id,
+            "session_id": self.session_id, "number": self.number,
             "started_at": self.started_at,
             "last_activity_at": self.last_activity_at,
             "closed_at": self.closed_at,
@@ -57,7 +72,7 @@ class Session:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Session":
         return cls(
-            session_id=data['session_id'],
+            session_id=data['session_id'], number=data.get('number', 0),
             started_at=data['started_at'],
             last_activity_at=data['last_activity_at'],
             closed_at=data.get('closed_at'),
@@ -75,6 +90,7 @@ class DialogueState:
     focused_object: FocusedObject | None = None
     sessions: list[Session] = field(default_factory=list)  # 当前用户的所有回话都存储起来
     current_session_id: str | None = None  # 当前用户的session的sessionID
+    last_session_start: float = 0.0
     pending_turn: Turn | None = None  # turn会话的暂存区（变量：内存中缓冲区） 不会持久化
 
     def to_dict(self) -> Dict[str, Any]:
@@ -84,6 +100,7 @@ class DialogueState:
             "paused_tasks": [paused_task.to_dict() for paused_task in self.paused_tasks],
             "active_system_task": self.active_system_task.to_dict() if self.active_system_task else None,
             "focused_object": self.focused_object.to_dict() if self.focused_object else None,
+            "last_session_start": self.last_session_start,
             "sessions": [session.to_dict() for session in self.sessions],
             "current_session_id": self.current_session_id
         }
@@ -97,10 +114,25 @@ class DialogueState:
             active_system_task=SystemContext.from_dict(data['active_system_task']) if data.get(
                 'active_system_task') else None,
             focused_object=FocusedObject.from_dict(data['focused_object']) if data.get('focused_object') else None,
+            last_session_start=data.get('last_session_start',0.0),
             sessions=[Session.from_dict(session_dict) for session_dict in data['sessions']],
             current_session_id=data.get('current_session_id'),
             pending_turn=Turn.from_dict(data['pending_turn']) if data.get('pending_turn') else None
         )
+
+    def __post_init__(self):
+        # Assign existing unnumbered history in creation order, without moving files.
+        for session in self.sessions:
+            self.last_session_start = max(self.last_session_start, session.started_at)
+            if not session.number:
+                session.number = self.available_number()
+
+    def available_number(self):
+        used = {s.number for s in self.sessions}
+        for number in range(1, 101):
+            if number not in used:
+                return number
+        raise ValueError('已达到 100 个会话上限，请先删除不需要的会话。已生成的文件将保留。')
 
     # --------------任务相关--------------------------
 
@@ -143,7 +175,7 @@ class DialogueState:
         self.paused_tasks.append(self.active_task)
         self.active_task = None
 
-    def resumed_active_task(self, flow_id: str | None = None) -> bool:
+    def resumed_active_task(self, flow_id: str | None = None, task_id: str | None = None) -> bool:
         """
         恢复业务任务:流程ID
         :return: 要不恢复成功 要不就是回复失败
@@ -154,21 +186,11 @@ class DialogueState:
             return False
 
         # 2. 判断业务流程ID 是否存在
-        # 2.1 如果不存在(只能恢复栈顶的)
-        if flow_id is None:
-            task = self.paused_tasks.pop()
-            self.active_task = task
-            return True
-        # 2.2 如果存在
-        for i, paused_task in enumerate(self.paused_tasks):
-            if paused_task.flow_id == flow_id:
-                # a) 激活
-                self.active_task = paused_task
-                # b) 删除
-                del self.paused_tasks[i]
-
+        for i in range(len(self.paused_tasks)-1,-1,-1):
+            task = self.paused_tasks[i]
+            if (not flow_id or task.flow_id==flow_id) and (not task_id or task.task_id==task_id):
+                self.active_task = self.paused_tasks.pop(i)
                 return True
-
         return False
 
     # --------------槽位相关--------------------------
@@ -218,7 +240,11 @@ class DialogueState:
         """
 
         now = time.time()
-        session = Session(session_id=str(uuid.uuid4()), started_at=now, last_activity_at=now)
+        # The Windows clock can return the same timestamp on consecutive creates.
+        # Keep the last stamp even after deletion so a reused label has its own directory.
+        number = self.available_number()
+        self.last_session_start = max(now, self.last_session_start + .000002)
+        session = Session(session_id=str(uuid.uuid4()), number=number, started_at=self.last_session_start, last_activity_at=now)
         self.sessions.append(session)
         self.current_session_id = session.session_id
 
@@ -232,6 +258,7 @@ class DialogueState:
                 'focused_object':self.focused_object.to_dict() if self.focused_object else None}
 
     def new_session(self):
+        self.available_number()
         self._snapshot_session()
         self.reset_running_state_for_new_session()
         self.start_session()
@@ -253,6 +280,7 @@ class DialogueState:
         return target
 
     def expire_session(self, now):
+        self.available_number()
         current=self.current_session()
         if current is not None:
             current.closed_at=now

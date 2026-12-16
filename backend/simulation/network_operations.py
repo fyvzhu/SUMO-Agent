@@ -7,6 +7,10 @@ from backend.skill_runtime.edit_models import EditParameters
 
 
 class NetworkOperations:
+    async def import_network(self,owner,session_id,data,name,*,origin=None):
+        from .network_import import import_network
+        return await import_network(self,owner,session_id,data,name,origin=origin)
+
     async def has_real_network_source(self, owner_id, network_id):
         """An edited grid stays synthetic even when it happens to have coordinates."""
         visited = set()
@@ -43,7 +47,7 @@ class NetworkOperations:
                     or any(set(getattr(request, field)) != set(expected[field])
                            for field in ('edge_ids', 'lane_ids', 'junction_ids'))):
                 raise JobConflictError('预览目标与当前修改计划不一致，请使用最新确认消息。')
-            payload = task.slots['_edit_payload']
+            payload = task.payload
             if payload.get('operation') == 'crop':
                 target_bbox = payload.get('bbox')
         catalog=await self.source_catalog(owner_id,network_id)
@@ -62,6 +66,16 @@ class NetworkOperations:
                 raise LookupError('找不到此会话中的原路网版本。')
             data['other_file']=str(await self.artifact(owner_id,other,'network'))
         result=await self.skill_runtime.invoke('network-visualization-skill',data)
+        if request.operation=='diff' and other==record['parameters'].get('parent_network_id'):
+            view=result.metadata['result']
+            plan=record['parameters']
+            chosen=set(plan.get('edge_ids',[]))
+            for link in plan.get('connections',[]):
+                chosen.update((link['from_edge'],link['to_edge']))
+            chosen.update(view['changes']['added_edges'])
+            chosen.update(view['changes']['deleted_edges'])
+            view['selected_edges']=sorted(chosen)
+            view['related_edges']=sorted(view['changes']['changed_edges'].keys()-chosen)
         return {**result.metadata['result'],'network_id':network_id,'filename':record.get('filename'),
             }
 
@@ -100,12 +114,12 @@ class NetworkOperations:
         catalog = await asyncio.to_thread(NetworkCatalog, path, osm)
         return catalog
 
-    async def query_network(self, owner_id, network_id, parameters):
+    async def query_network(self, owner_id, network_id, parameters, session_id):
         request = QueryRequest.model_validate(parameters)
-        path = await self.artifact(owner_id, network_id, 'network')
+        path = await self.artifact(owner_id, network_id, 'network',session_id=session_id)
         if path is None:
             raise ValueError('找不到此路网，或你无权访问。')
-        osm = await self.artifact(owner_id, network_id, 'osm')
+        osm = await self.artifact(owner_id, network_id, 'osm',session_id=session_id)
         data = request.model_dump(exclude_none=True)
         data.update(source_file=str(path), osm_file=str(osm) if osm else None)
         if osm:
@@ -114,16 +128,35 @@ class NetworkOperations:
                 if (details:=catalog.road_details([eid])['matches'][0])['name']
                 and any(e['source']=='verified_overlay' for e in details['name_sources'])}
         if request.operation == 'compare':
-            other = await self.artifact(owner_id, request.other_network_id, 'network')
+            other = await self.artifact(owner_id, request.other_network_id, 'network',session_id=session_id)
             if other is None:
                 raise ValueError('找不到要对比的路网，或你无权访问。')
             data['other_file'] = str(other)
         result = await self.skill_runtime.invoke('network-query-skill', data)
         return result.metadata['result']
 
+    async def verify_source(self, owner, network_id, session_id):
+        import json
+        from backend.model.network_record import NetworkRecord
+        from backend.simulation.resources import owner_key
+        from backend.service.path_inputs import checked_input
+        async with self.session_factory() as session:
+            row = await session.get(NetworkRecord, network_id)
+            if not row or row.owner_id != owner_key(owner) or json.loads(row.parameters_json).get('session_id') != session_id:
+                raise ValueError('源路网不属于当前会话。')
+            meta = json.loads(row.metadata_json)
+        if origin := meta.get('_local_origin'):
+            _, data = await asyncio.to_thread(checked_input, origin)
+            if hashlib.sha256(data).hexdigest() != meta.get('source_sha256'):
+                raise ValueError('原路网已变更，请重新提供路网文件。')
+
     async def submit_edit(self, owner_id, network_id, parameters, request_id,session_id=None):
         if session_id is not None and await self.get_network(owner_id,network_id,session_id=session_id) is None:
             raise ValueError('Source does not belong to the selected session')
+        try:
+            await self.verify_source(owner_id, network_id, session_id)
+        except OSError as exc:
+            raise ValueError('请重新提供路网文件。') from exc
         path = await self.artifact(owner_id, network_id, 'network')
         if path is None:
             raise ValueError('找不到源路网，或你无权访问。')
@@ -136,6 +169,7 @@ class NetworkOperations:
         data = model.model_dump(mode='json', exclude_none=True)
         data.pop('source_file')
         data.pop('name_overlay',None)
-        if output_dir is not None:data['output_dir']=output_dir
+        if output_dir:
+            data['output_dir'] = output_dir
         return await self.submit_network(owner_id, {**data, 'network_type':'edited',
             'parent_network_id': network_id}, request_id,session_id=session_id)

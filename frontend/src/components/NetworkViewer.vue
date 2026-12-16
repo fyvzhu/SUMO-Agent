@@ -1,6 +1,8 @@
 <script setup>
 import { computed,nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
-const props=defineProps({data:Object,descriptor:Object,loading:Boolean,error:String})
+import NativeMap from './NativeMap.vue'
+const native=ref(true)
+const props=defineProps({user:String,session:String,data:Object,descriptor:Object,loading:Boolean,error:String})
 defineEmits(['close'])
 const canvas=ref(null),host=ref(null),chosen=ref(''),mode=ref('overlay'),background=ref(true),lanes=ref(false),connections=ref(false)
 const view={x:0,y:0,scale:1};let observer,drag,frame=0,moved=false
@@ -91,6 +93,7 @@ function up(event){drag=null;if(moved)return;const rect=canvas.value.getBounding
 }
 function exportImage(){const link=document.createElement('a');link.download=`${props.data?.filename||'network'}.png`;link.href=canvas.value.toDataURL('image/png');link.click()}
 watch(()=>props.data,async()=>{chosen.value='';mode.value=props.data?.before && !props.data.overlay_compatible?'after':'overlay';lanes.value=!!props.data?.selected_lanes?.length;await nextTick();fit()}, {immediate:true})
+watch(native,async active=>{if(!active){await nextTick();fit()}})
 watch([mode,background,lanes,connections],()=>{if(mode.value==='before' || mode.value==='after')fit();else schedule()})
 function key(event){if(event.key==='Escape')document.querySelector('.network-viewer-close')?.click()}
 onMounted(()=>{observer=new ResizeObserver(()=>schedule());observer.observe(host.value);document.addEventListener('keydown',key)})
@@ -101,12 +104,18 @@ onUnmounted(()=>{observer?.disconnect();cancelAnimationFrame(frame);document.rem
   <div class="viewer-backdrop" @click.self="$emit('close')">
     <section class="network-viewer" role="dialog" aria-modal="true" aria-label="路网预览">
       <header class="viewer-header"><strong>{{ descriptor?.title || '路网预览' }}</strong><button class="network-viewer-close" type="button" aria-label="关闭路网预览" @click="$emit('close')">×</button></header>
-      <div class="viewer-toolbar"><button @click="zoom(1.3)">放大</button><button @click="zoom(.77)">缩小</button><button @click="fit()">全图</button><button @click="fit(true)">定位目标</button><button :disabled="!data" @click="exportImage">导出图片</button>
+      <div class="viewer-toolbar">
+        <button :aria-pressed="native" @click="native=true">NetEdit 实时画面</button>
+        <button :aria-pressed="!native" @click="native=false">属性与叠加对比</button>
+        <span v-if="native">滚轮缩放，拖动平移{{ before?'，两侧同步显示':'' }}</span>
+      </div>
+      <NativeMap v-if="native && data" v-bind="props"/>
+      <div v-show="!native" class="viewer-toolbar"><button @click="zoom(1.3)">放大</button><button @click="zoom(.77)">缩小</button><button @click="fit()">全图</button><button @click="fit(true)">定位目标</button><button :disabled="!data" @click="exportImage">导出图片</button>
         <label><input v-model="background" type="checkbox" :disabled="!data?.background?.length" />背景</label><label><input v-model="lanes" type="checkbox" />目标车道</label><label><input v-model="connections" type="checkbox" />连接</label>
         <select v-if="before" v-model="mode" aria-label="对比显示模式"><option value="overlay" :disabled="!data?.overlay_compatible">叠加对比</option><option value="before">原版本</option><option value="after">新版本</option></select>
       </div>
       <p v-if="loading" class="viewer-notice">正在加载真实路网几何…</p><p v-if="error" class="error viewer-notice">{{ error }}</p>
-      <div class="viewer-body"><div ref="host" class="viewer-map"><canvas ref="canvas" aria-label="路网地图，可拖动缩放和点击道路" @wheel="wheel" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag=null"></canvas></div>
+      <div v-show="!native" class="viewer-body"><div ref="host" class="viewer-map"><canvas ref="canvas" aria-label="路网地图，可拖动缩放和点击道路" @wheel="wheel" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag=null"></canvas></div>
         <aside class="viewer-inspector"><p>{{ descriptor?.stage==='planned' ? '当前展示修改目标和计划，尚未执行修改。' : '展示实际路网文件。点击道路查看属性。' }}</p>
           <p v-if="data?.background_status?.reason">{{ data.background_status.reason }}</p>
           <p v-if="before && !data?.overlay_compatible">两个坐标框架无法可靠叠加，请分别查看原版和新版。</p>

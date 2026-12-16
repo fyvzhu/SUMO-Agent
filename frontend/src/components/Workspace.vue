@@ -5,13 +5,13 @@ import ResourcePanel from './ResourcePanel.vue'
 import SessionPanel from './SessionPanel.vue'
 import NetworkViewer from './NetworkViewer.vue'
 import { RESOURCE_TYPES, resourceTitle } from '../resources.js'
-import { cancelJob, downloadArtifact,downloadTrafficInput,getTraffic,getTrafficInputs, getHistory, getJob, getJobs, getNetworks, jobId, networkId, postChat, uploadFile, getSessions, createSession, deleteSession,visualizeNetwork,downloadViewBundle } from '../api.js'
+import { resumeJob, downloadArtifact,downloadTrafficInput,getTraffic,getTrafficInputs, getHistory, getJobs, getNetworks, jobId, networkId, postChat, uploadFile, getSessions, createSession, deleteSession,visualizeNetwork,downloadViewBundle } from '../api.js'
 const userId = ref('local-user')
 const messages = ref([]), networks = ref([]), jobs = ref([]), draft = ref('')
 const traffic=ref([]),trafficInputs=ref([])
 const busy = ref(false), loading = ref(false), refreshing = ref(false)
 const sessions=ref([]),selectedSession=ref(''),sessionLoading=ref(false),sessionError=ref('')
-const chatError = ref(''), resourceError = ref(''), failed = ref(null), canceling = ref({}), downloading = ref('')
+const chatError = ref(''), resourceError = ref(''), failed = ref(null), downloading = ref('')
 const viewer=ref(null)
 let viewerController
 function closeViewer(){viewerController?.abort();viewer.value=null}
@@ -30,13 +30,9 @@ async function viewBundle(resource,style){
 }
 const resources = computed(() => [...networks.value.map((network) => ({ ...network, id: networkId(network), type: 'network' })),
   ...traffic.value.map(item=>({...item,type:'demand',source_filename:networks.value.find(n=>networkId(n)===item.parameters?.network_id)?.filename})),...trafficInputs.value])
-const uploadMessageId = computed(() => {
-  const latest = messages.value.at(-1)
-  if (latest?.role === 'assistant' && latest.upload?.task_id) return latest.id
-  if (!latest?.failed || latest.id !== failed.value?.id || !failed.value.file) return ''
-  const prompt = messages.value.findLast((message) => message.role === 'assistant')
-  return prompt?.upload?.task_id === failed.value.upload.task_id ? prompt.id : ''
-})
+const activeInteractionId = ref('')
+const activePrompt = computed(() => messages.value.findLast(m =>
+  activeInteractionId.value && m.interaction?.id === activeInteractionId.value))
 let epoch = 0, controller, pollTimer, refreshSequence = 0
 const current = (version) => version === epoch && !controller?.signal.aborted
 const normalize = (message, index) => ({ ...message, id: message.id || `history-${index}`, role: message.role === 'user' ? 'user' : message.role === 'divider' ? 'divider' : 'assistant' })
@@ -78,7 +74,18 @@ async function refresh() {
   else if(results[3].reason.name!=='AbortError')errors.push(`输入：${results[3].reason.message}`)
   resourceError.value = errors.join('；')
   syncJobNotifications()
-  refreshing.value = false
+  const pending = activePrompt.value?.interaction
+  const completed = pending?.kind === 'job' && jobs.value.some(job =>
+    jobId(job) === pending.job_id && ['SUCCESS','FAILED','CANCELED'].includes(job.status))
+  if (completed && !busy.value && !loading.value) {
+    try {
+      await resumeJob(sender,session,pending.job_id,signal)
+      if (current(version) && !busy.value) await history()
+    } catch (error) {
+      if (current(version) && error.name !== 'AbortError') resourceError.value=error.message
+    }
+  }
+  if (current(version)) refreshing.value = false
 }
 async function history() {
   if (!userId.value.trim() || !selectedSession.value || busy.value || loading.value) return
@@ -86,7 +93,9 @@ async function history() {
   loading.value = true; chatError.value = ''
   try {
     const result = await getHistory(sender, signal,session)
-    if (current(version)) { messages.value = (result.messages ?? []).map(normalize); failed.value = null; syncJobNotifications() }
+    if (current(version)) { messages.value = (result.messages ?? []).map(normalize)
+      activeInteractionId.value = messages.value.findLast(m => m.interaction?.active)?.interaction.id || ''
+      failed.value = null; syncJobNotifications() }
   } catch (error) { if (current(version) && error.name !== 'AbortError') chatError.value = error.message }
   finally { if (current(version)) loading.value = false }
 }
@@ -113,6 +122,7 @@ async function send(payload, retry = false) {
       void updateSessions()
       return
     }
+    activeInteractionId.value = result.active_interaction_id || ''
     messages.value.push(...(result.messages ?? []).map((message) => ({ ...message, id: crypto.randomUUID(), role: 'assistant' })))
     syncJobNotifications()
 
@@ -127,38 +137,24 @@ async function send(payload, retry = false) {
 }
 async function upload({ file, upload: prompt }) {
   if (busy.value || loading.value || sessionLoading.value || !userId.value.trim() || !file) return
-  const latest = messages.value.find((message) => message.id === uploadMessageId.value)
+  const latest = activePrompt.value
   if (latest?.role !== 'assistant' || !prompt?.task_id || latest.upload?.task_id !== prompt.task_id) return
   // Keep the File and request ID together so retries replay the same upload.
-  failed.value = { id: crypto.randomUUID(), payload: { text: `上传文件：${file.name}` }, file, upload: { ...prompt } }
+  failed.value = { id: crypto.randomUUID(), payload: { text: `上传文件：${[file].flat().map(f=>f.name).join('、')}` }, file, upload: { ...prompt } }
   await send(failed.value.payload, true)
 }
 function retry() { if (failed.value) void send(failed.value.payload, true) }
-async function inspect(job, cancel = false) {
-  const { version, sender, signal,session } = context(), id = jobId(job)
-  if (canceling.value[id]) return
-  canceling.value = { ...canceling.value, [id]: true }
-  try {
-    if (cancel) await cancelJob(sender, id, signal)
-    const result = await getJob(sender, id, signal,session)
-    if (!current(version)) return
-    const updated = result.job ?? result
-    jobs.value = jobs.value.map((entry) => jobId(entry) === id ? { ...entry, ...updated } : entry)
-    void refresh()
-  } catch (error) { if (current(version) && error.name !== 'AbortError') resourceError.value = `${cancel ? '取消任务' : '加载详情'}失败：${error.message}` }
-  finally { if (current(version)) canceling.value = { ...canceling.value, [id]: false } }
-}
 async function download(resource, kind) {
   if (!['network','demand','demand_input'].includes(resource.type) || downloading.value) return
   const { version, sender, signal,session } = context(), id = resource.id
   downloading.value = `${id}:${kind}`; resourceError.value = ''
-  try { if(resource.type==='demand_input')await downloadTrafficInput(sender,id,signal,session);else await downloadArtifact(sender, id, kind, signal) }
+  try { if(resource.type==='demand_input')await downloadTrafficInput(sender,id,signal,session);else await downloadArtifact(sender, id, kind, signal,session) }
   catch (error) { if (current(version) && error.name !== 'AbortError') resourceError.value = error.message }
   finally { if (current(version)) downloading.value = '' }
 }
 function sendResource(resource) {
   if (resource.type!=='demand_input' && !RESOURCE_TYPES.find((item) => item.type === resource.type)?.sendable) return
-  void send({ object: { type: resource.type, id: resource.id, title: resourceTitle(resource), attributes: {} } })
+  void send({ interaction_id:activeInteractionId.value || undefined, object: { type: resource.type, id: resource.id, title: resourceTitle(resource), attributes: {} } })
 }
 async function updateSessions() {
   const {version,sender,signal}=context()
@@ -167,12 +163,13 @@ async function updateSessions() {
 }
 function selectSession(id) {
   if(!id || (id===selectedSession.value && messages.value.length)) return
+  activeInteractionId.value=''
   closeViewer()
   ++epoch;controller?.abort();controller=new AbortController()
   selectedSession.value=id;messages.value=[];jobs.value=[];networks.value=[];traffic.value=[];trafficInputs.value=[];draft.value=''
   try { globalThis.localStorage?.setItem(`sumo-session:${userId.value.trim()}`,id) } catch { /* Storage may be disabled. */ }
   busy.value=false;loading.value=false;refreshing.value=false;failed.value=null;chatError.value='';resourceError.value=''
-  canceling.value={};downloading.value='';sessionError.value=''
+  downloading.value='';sessionError.value=''
   void history();void refresh()
 }
 async function resetConversation() {
@@ -209,13 +206,14 @@ async function removeSession(id) {
   finally { if(userId.value.trim()===sender) sessionLoading.value=false }
 }
 watch(() => userId.value.trim(), () => {
+  activeInteractionId.value=''
   closeViewer()
   ++epoch; controller?.abort(); clearInterval(pollTimer)
   controller = new AbortController()
   messages.value = []; networks.value = []; traffic.value=[];trafficInputs.value=[]; jobs.value = []
   sessions.value=[];selectedSession.value='';sessionError.value='';sessionLoading.value=false
   draft.value = ''; chatError.value = ''; resourceError.value = ''; failed.value = null
-  busy.value = false; loading.value = false; refreshing.value = false; canceling.value = {}; downloading.value = ''
+  busy.value = false; loading.value = false; refreshing.value = false; downloading.value = ''
   if (!userId.value.trim()) return
   void initializeSessions()
   pollTimer = setInterval(() => void refresh(), 3000)
@@ -226,8 +224,8 @@ onUnmounted(() => { closeViewer();++epoch; controller?.abort(); clearInterval(po
 <template>
   <div class="workspace">
     <SessionPanel :sessions="sessions" :selected="selectedSession" :loading="sessionLoading" :error="sessionError" :disabled="!userId.trim()" :delete-disabled="busy || loading" @create="resetConversation" @select="selectSession" @delete="removeSession" />
-    <ChatPanel v-model:draft="draft" :user-id="userId" :resource-loading="refreshing" :messages="messages" :upload-message-id="uploadMessageId" :canceling="canceling" :busy="busy" :loading="loading" :disabled="!userId.trim() || !selectedSession || sessionLoading" :error="chatError" :failed="failed" @user-change="userId = $event" @refresh="refresh" @send="send" @upload="upload" @retry="retry" @reload="history" @cancel-job="inspect($event, true)" @preview="openViewer" />
-    <ResourcePanel :resources="resources" :categories="RESOURCE_TYPES" :jobs="jobs" :busy="busy || loading || sessionLoading" :loading="refreshing" :error="resourceError" :canceling="canceling" :downloading="downloading" :disabled="!userId.trim() || !selectedSession || sessionLoading" @send="sendResource" @download="download" @cancel="inspect($event, true)" @inspect="inspect($event)" @preview="openViewer" @bundle="viewBundle" />
-    <NetworkViewer v-if="viewer" :data="viewer.data" :descriptor="viewer.descriptor" :loading="viewer.loading" :error="viewer.error" @close="closeViewer" />
+    <ChatPanel v-model:draft="draft" :user-id="userId" :resource-loading="refreshing" :messages="messages" :active-interaction-id="activeInteractionId" :busy="busy" :loading="loading" :disabled="!userId.trim() || !selectedSession || sessionLoading" :error="chatError" :failed="failed" @user-change="userId = $event" @refresh="refresh" @send="send" @upload="upload" @retry="retry" @reload="history" @preview="openViewer" />
+    <ResourcePanel :resources="resources" :categories="RESOURCE_TYPES" :jobs="jobs" :busy="busy || loading || sessionLoading" :loading="refreshing" :error="resourceError" :downloading="downloading" :disabled="!userId.trim() || !selectedSession || sessionLoading" @send="sendResource" @download="download" @preview="openViewer" @bundle="viewBundle" />
+    <NetworkViewer v-if="viewer" :user="userId.trim()" :session="selectedSession" :data="viewer.data" :descriptor="viewer.descriptor" :loading="viewer.loading" :error="viewer.error" @close="closeViewer" />
   </div>
 </template>

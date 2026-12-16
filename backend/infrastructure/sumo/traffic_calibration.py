@@ -155,7 +155,7 @@ def read_cache(directory, key):
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        logger.warning('Calibration cache rejected key={} reason={}', key, str(exc))
+        logger.warning('[容量标定] 缓存未通过完整性检查，准备重新标定，原因 {}', str(exc))
         return None
 
 
@@ -213,13 +213,15 @@ async def calibrate(parameters, net, pool, run, runtime):
     key = cache_key(Path(parameters.source_file).read_bytes(), parameters.vehicle_class, version, options, pool)
     cached = read_cache(runtime.traffic_cache_root, key)
     if cached is not None:
-        logger.info('Traffic calibration cache hit key={}', key)
+        logger.info('[容量标定] 命中有效标定缓存，复用实测峰值通行量 {:.1f} 辆/小时。', cached['capacity_vph'])
+        logger.debug('标定缓存命中 key={}', key)
         return {**cached, 'cache':'hit', 'cache_key':key}
     from .traffic_common import allowed_edges
     edges = allowed_edges(net, parameters)
     lanes = lambda e:sum(l.allows(parameters.vehicle_class) for l in e.getLanes())
     entry_lanes = sum(lanes(e) for e in edges if e.is_fringe(e._incoming))
     exit_lanes = sum(lanes(e) for e in edges if e.is_fringe(e._outgoing))
+    logger.info('[容量标定] 无可用缓存，入口 {} 车道、出口 {} 车道，开始分级试跑。', entry_lanes, exit_lanes)
     # Lane count seeds the search only; no final level is derived from edge count.
     rate = max(60, min(entry_lanes, exit_lanes)*25)
     probes = [];raw_probes=[];baseline=None;status='complete'
@@ -238,13 +240,15 @@ async def calibrate(parameters, net, pool, run, runtime):
                     raw_probes.append({'rate_vph':rate,'metrics':metrics})
                     if baseline is None:
                         if not valid_reference(metrics,entry_lanes):
-                            logger.warning('Probe cannot establish low-load reference; reducing rate={} observed_halt={}',rate,metrics['halting_fraction'])
+                            logger.warning('[容量标定] 发车率 {} 下未建立低负载基准，停驶比例 {:.3f}，将降低发车率。',rate,metrics['halting_fraction'])
                             rate/=4
                             continue
                         baseline={'speed_ratio':metrics['speed_ratio'],'halting_fraction':metrics['halting_fraction']}
                     probes=[{**p,'metrics':normalize_metrics(p['metrics'],baseline)} for p in raw_probes]
-                    logger.info('Traffic capacity probe={} rate={} load={} speed_ratio={:.3f} completed={} elapsed={:.2f}s',
-                        index+1, rate, classify_load(probes[-1]['metrics']), probes[-1]['metrics']['speed_ratio'],metrics['completed'],time.monotonic()-started)
+                    observed = probes[-1]['metrics']
+                    logger.info('[标定试跑] 第 {} 轮发车率 {:.1f} 辆/小时，均速 {:.2f} 米/秒，完成 {} 辆，耗时 {:.2f} 秒。',
+                                index+1, rate, observed['mean_speed_mps'], observed['completed'], time.monotonic()-started)
+                    logger.debug('试跑负载 {}，相对速度 {:.3f}', classify_load(observed), observed['speed_ratio'])
                     if sum(classify_load(p['metrics'])=='heavy' for p in probes)>=2:
                         break
                     rate*=2
@@ -253,13 +257,15 @@ async def calibrate(parameters, net, pool, run, runtime):
         if not probes:
             raise RuntimeError(f'负载标定在 {runtime.traffic_calibration_timeout_seconds} 秒内未取得有效测量') from exc
         status='time_budget'
-        logger.warning('Capacity probe budget exhausted; retaining completed measurements')
+        logger.warning('[容量标定] 已达到试跑时限，仅使用已完成的测量结果。')
     if baseline is None:
         raise ValueError('未能建立可观测且无明显拥堵的低负载参照，未宣称标定成功')
     result = {**choose_rates(probes), 'free_flow_reference':baseline,'search_status':status}
     try:
         if status=='complete':write_cache(runtime.traffic_cache_root, key, result)
     except OSError as exc:
-        logger.warning('Traffic calibration cache write skipped reason={}', str(exc))
+        logger.warning('[容量标定] 本次标定结果未能写入缓存，原因 {}', str(exc))
+    logger.info('[容量标定] 峰值通行量 {:.1f} 辆/小时，轻、中、重发车率分别为 {:.1f}、{:.1f}、{:.1f}。',
+                result['capacity_vph'], *(result['rates'][level] for level in ('light','medium','heavy')))
     run.content['calibration'] = {**result,'cache':'miss','cache_key':key};run.save()
     return {**result,'cache':'miss','cache_key':key}

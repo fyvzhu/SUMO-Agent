@@ -59,6 +59,7 @@ class EditParameters(BaseModel):
     edge_ids: list[StrictStr] = Field(default_factory=list, max_length=100000)
     lane_ids: list[StrictStr] = Field(default_factory=list, max_length=100000)
     speed_kmh: StrictFloat | None = Field(default=None, gt=0, le=1000)
+    new_lane_turn: Literal['straight','left','right'] | None = None
     num_lanes: StrictInt | None = Field(default=None, ge=1, le=100)
     allow: list[StrictStr] | None = None
     disallow: list[StrictStr] | None = None
@@ -104,10 +105,10 @@ class EditParameters(BaseModel):
     @model_validator(mode='after')
     def operation_scope(self):
         allowed = {'set_speed': {'edge_ids','lane_ids','speed_kmh'}, 'delete_edges': {'edge_ids'},
-            'set_lane_count': {'edge_ids','num_lanes'}, 'set_permissions': {'edge_ids','lane_ids','allow','disallow'},
+            'set_lane_count': {'edge_ids','num_lanes','new_lane_turn'}, 'set_permissions': {'edge_ids','lane_ids','allow','disallow'},
             'set_oneway': {'edge_ids','keep_edge_ids'}, 'set_connections': {'connections'},
             'crop': {'bbox','crop_edge_ids'}, 'add_edge': {'new_edge'}}[self.operation]
-        scoped = {'edge_ids','lane_ids','speed_kmh','num_lanes','allow','disallow','keep_edge_ids','connections','bbox','crop_edge_ids','new_edge'}
+        scoped = {'new_lane_turn','edge_ids','lane_ids','speed_kmh','num_lanes','allow','disallow','keep_edge_ids','connections','bbox','crop_edge_ids','new_edge'}
         if any(getattr(self, k) not in (None, []) for k in scoped - allowed):
             raise ValueError(f'Parameters conflict with operation {self.operation}')
         if self.allow is not None and self.disallow is not None:

@@ -1,0 +1,37 @@
+"""Small, explicit view of state. Never serialize a TaskContext into a prompt."""
+
+import json
+from dataclasses import asdict
+
+
+def context(state, flows, target=None):
+    task = state.active_task
+    current = target or (task.flow_id if task else None)
+
+    def describe(t):
+        flow = flows.get_flow_by_id(t.flow_id)
+        names = {s.name for s in flow.slots if not s.read_only} if flow else set()
+        return dict(
+            flow=t.flow_id,
+            step=t.step_id,
+            slots={k: v for k, v in t.slots.items() if k in names and not k.startswith('_')},
+            question=t.interaction.get('text', '')[:300],
+            resources={role: ref['filename'] for role, ref in t.resources.items()},
+        )
+
+    active = describe(task) if task else None
+    pending = [dict(flow=t.flow_id, step=t.step_id, task_id=t.task_id) for t in state.paused_tasks]
+    focus = state.focused_object.to_dict() if state.focused_object else None
+    catalog = []
+    for flow in flows.flows:
+        if not flow.routable or flow.id.startswith('system_'):
+            continue
+        info = dict(id=flow.id, name=flow.name, description=flow.description)
+        if not current or flow.id == current:
+            info.update(
+                instructions=flow.instructions, slots=[asdict(s) for s in flow.slots if not s.read_only]
+            )
+        catalog.append(info)
+    return tuple(
+        json.dumps(item, ensure_ascii=False) for item in (active, pending, focus, dict(flows=catalog))
+    )

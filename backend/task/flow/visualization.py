@@ -2,7 +2,7 @@
 def edit_preview(state):
     task=state.active_task
     if not task or task.flow_id!='network_edit' or task.step_id!='confirm':return None
-    payload=task.slots.get('_edit_payload')
+    payload=task.payload
     if not payload:return None
     new=payload.get('new_edge',{})
     connections=payload.get('connections',[])

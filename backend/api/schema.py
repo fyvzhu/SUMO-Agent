@@ -16,6 +16,7 @@ class ChatObject(BaseModel):
 
 class ChatRequest(UserIdentityRequest):
     model_config = ConfigDict(extra='forbid')
+    interaction_id: str | None = Field(default=None,min_length=1,max_length=80)
     message_id: str | None = Field(default=None, min_length=1, max_length=128)
     text: str | None = Field(default=None, max_length=8000)
     object: ChatObject | None = None
@@ -38,9 +39,11 @@ class ChatBotMessage(BaseModel):
     object: ChatObject | None = None
     upload: dict | None = None
     visualization: dict | None = None
+    interaction: dict | None = None
 
 
 class ChatResponse(BaseModel):
+    active_interaction_id: str | None = None
     user_id: str
     session_id: str | None = None
     message_id: str

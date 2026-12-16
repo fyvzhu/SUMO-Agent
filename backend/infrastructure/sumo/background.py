@@ -50,7 +50,7 @@ async def generate_background(osm_file,net_file,run,sumo_home='',timeout_seconds
                 output=Path(temporary)/'scene.poly.xml'
                 command=[str(binary),'--net-file',str(net_file),'--osm-files',str(osm_file),
                     '--type-file',str(type_file),'-o',str(output)]
-                logger.info('正在转换真实路网背景 osm={} net={}',Path(osm_file).name,Path(net_file).name)
+                logger.info('[背景转换] 正在调用 polyconvert 转换地图要素，随后检查与路网共同加载。')
                 log=await run_process(command)
                 from .real_network import _xml_root
                 root=_xml_root(output.read_bytes(),'背景')
@@ -60,7 +60,7 @@ async def generate_background(osm_file,net_file,run,sumo_home='',timeout_seconds
                     '--additional-files',str(output),'--begin','0','--end','0','--no-step-log','true'])
                 target=run.reserve('.poly.xml','real_network')
                 ET.ElementTree(root).write(target,encoding='utf-8',xml_declaration=True)
-                logger.info('真实路网背景转换成功 polygons={} pois={} output={}',polygons,pois,target)
+                logger.info('[背景转换] 真实路网背景转换成功，多边形 {} 个，兴趣点 {} 个。',polygons,pois)
                 return target,{'status':'ready' if count else 'empty','shape_count':count,
                     'polygon_count':polygons,'poi_count':pois,'sumo_load':'pass','conversion_log':log,'load_log':load_log}
     except Exception as exc:
@@ -133,8 +133,8 @@ async def inherit_background(source_net,source_poly,target_net,target_path,sumo_
                 await run_process([str(find_binary('sumo',sumo_home)),'-n',str(target_net),
                     '--additional-files',str(temporary),'--end','0','--no-step-log','true'])
             with Path(target_path).open('xb') as stream:stream.write(temporary.read_bytes())
-        logger.info('Background inherited shapes={} shift={},{}',count,dx,dy)
+        logger.info('[背景继承] 已对齐 {} 个背景要素，坐标偏移为 {}、{}。',count,dx,dy)
         return Path(target_path),{'status':'inherited' if count else 'empty','shape_count':count,'sumo_load':'pass'}
     except Exception as exc:
-        logger.warning('Background inheritance failed detail={}',str(exc))
+        logger.warning('[背景继承] 未能对齐原有背景，原因 {}',str(exc))
         return None,{'status':'failed','shape_count':0,'reason':'修改路网已保留，但背景未能可靠对齐，请重新补充背景。'}

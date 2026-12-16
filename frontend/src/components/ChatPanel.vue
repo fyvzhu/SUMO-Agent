@@ -3,8 +3,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import sumoIcon from '../assets/SUMO_icon2.png'
 import userIcon from '../../../frontend_materials/用户.png'
 import { resourceLabel } from '../resources.js'
-const props = defineProps({ messages: Array, draft: String, userId: String, resourceLoading: Boolean, busy: Boolean, loading: Boolean, disabled: Boolean, error: String, failed: Object, uploadMessageId: String, canceling: Object })
-const emit = defineEmits(['update:draft', 'send', 'upload', 'retry', 'reload', 'refresh', 'user-change', 'cancel-job','preview'])
+const props = defineProps({ messages: Array, draft: String, userId: String, resourceLoading: Boolean, busy: Boolean, loading: Boolean, disabled: Boolean, error: String, failed: Object, activeInteractionId: String })
+const emit = defineEmits(['update:draft', 'send', 'upload', 'retry', 'reload', 'refresh', 'user-change', 'preview'])
 const userDraft = ref(props.userId)
 watch(() => props.userId, (value) => { userDraft.value = value })
 function changeUser() { emit('user-change', userDraft.value.trim()) }
@@ -12,16 +12,15 @@ const container = ref(null)
 const copied = ref('')
 const copyError = ref('')
 const uploadInputs = new Map()
-const activeUpload = computed(() => {
-  if (props.uploadMessageId !== undefined) return props.messages.find((message) => message.id === props.uploadMessageId) ?? null
-  const latest = props.messages.at(-1)
-  return latest?.role === 'assistant' && latest.upload?.task_id ? latest : null
-})
+function isActive(message) {
+  return !!props.activeInteractionId && props.activeInteractionId===message.interaction?.id
+}
 function uploadDisabled(message) {
-  return props.busy || props.disabled || props.loading || activeUpload.value?.id !== message.id
+  return props.busy || props.disabled || props.loading || !isActive(message)
 }
 function selectFile(event, message) {
-  const file = event.target.files?.[0]
+  const parts = Array.from(event.target.files || [])
+  const file = parts.length > 1 ? parts : parts[0]
   event.target.value = ''
   if (file && !uploadDisabled(message)) emit('upload', { file, upload: message.upload })
 }
@@ -72,14 +71,18 @@ function submit(event) {
             <div class="section-header"><div class="avatar-wrapper"><img v-if="message.role === 'user'" :src="userIcon" class="user-avatar" alt="用户" /><img v-else :src="sumoIcon" class="avatar" alt="SUMO Agent" /></div><span v-if="message.role !== 'user'" class="agent-name">SUMO Agent</span><span v-if="message.pending" class="muted tiny">发送中</span><span v-if="message.failed" class="danger tiny">发送失败</span></div>
             <div class="turn-bubble" :class="message.role === 'user' ? 'user-bubble' : 'bot-bubble'">
               <div class="bot-text-row"><p v-if="message.text" class="message-text">{{ message.text }}</p><button v-if="message.role !== 'user'" type="button" class="copy-button" :title="copied === message.id ? '已复制' : '复制文字'" @click="copy(message)">{{ copied === message.id ? '✓' : '📋' }}</button></div>
-              <button v-if="message.role === 'assistant' && message.object?.type === 'job' && ['PENDING', 'RUNNING'].includes(message.object.attributes?.status)" type="button" class="text-button" :disabled="disabled || canceling?.[message.object.id]" @click="$emit('cancel-job', message.object)">{{ canceling?.[message.object.id] ? '取消中…' : '取消生成' }}</button>
-              <div v-if="message.object && message.object.type !== 'job'" class="object-card"><span class="object-card-badge">{{ resourceLabel(message.object.type) }}</span><strong>{{ message.object.title || message.object.id }}</strong><code>{{ message.object.id }}</code><details><summary>查看详情</summary><pre>{{ JSON.stringify(message.object, null, 2) }}</pre></details></div>
+                <div v-if="message.object && message.object.type !== 'job'" class="object-card"><span class="object-card-badge">{{ resourceLabel(message.object.type) }}</span><strong>{{ message.object.title || message.object.id }}</strong><code>{{ message.object.id }}</code><details><summary>查看详情</summary><pre>{{ JSON.stringify(message.object, null, 2) }}</pre></details></div>
+            </div>
+            <div v-if="isActive(message) && message.interaction.files?.length" class="flow-controls">
+              <div class="flow-files">
+                <span v-for="item in message.interaction.files" :key="item.label">{{ item.label }} · {{ item.provided?'已提供':'待提供' }}</span>
+              </div>
             </div>
             <button v-if="message.visualization" type="button" class="secondary-button preview-button" :disabled="disabled" @click="$emit('preview',message.visualization)">{{ message.visualization.title || '查看路网预览' }}</button>
             <div v-if="message.role === 'assistant' && message.upload?.task_id" class="message-upload">
-              <input :ref="(element) => element ? uploadInputs.set(message.id, element) : uploadInputs.delete(message.id)" type="file" hidden tabindex="-1" :aria-label="message.upload.label || '上传文件'" :accept="message.upload.accept || '.geojson,.json,.csv,.zip'" :disabled="uploadDisabled(message)" @change="selectFile($event, message)" />
+              <input :ref="(element) => element ? uploadInputs.set(message.id, element) : uploadInputs.delete(message.id)" type="file" :multiple="message.upload.multiple" hidden tabindex="-1" :aria-label="message.upload.label || '上传文件'" :accept="message.upload.accept || '.geojson,.json,.csv,.zip'" :disabled="uploadDisabled(message)" @change="selectFile($event, message)" />
               <button type="button" class="secondary-button upload-button" :disabled="uploadDisabled(message)" @click="uploadInputs.get(message.id)?.click()">{{ message.upload.label || '上传文件' }}</button>
-              <span v-if="activeUpload?.id !== message.id" class="muted tiny">此上传入口已失效</span>
+              <span v-if="!isActive(message)" class="muted tiny">此上传入口已失效</span>
             </div>
           </div>
         </article>

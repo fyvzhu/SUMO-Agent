@@ -23,7 +23,7 @@ def tool(runtime,name):
     return [sys.executable,str(candidate)]
 
 async def native(command,run):
-    logger.info('Traffic native tool={} arguments={}',Path(command[0]).name,len(command)-1)
+    logger.debug('Traffic native tool={} arguments={}',Path(command[0]).name,len(command)-1)
     try:output=await run_process([str(v) for v in command])
     except Exception as exc:
         run.content.setdefault('commands',[]).append({'argv':[str(v) for v in command],'error':str(exc)})
@@ -95,7 +95,7 @@ async def route_and_validate(parameters,run,runtime,generated,allow_empty=False)
     if empty:
         if not allow_empty:raise ValueError('车流构建器没有产生有效需求，未发布空结果')
         root=input_root;write(result,root)
-        logger.info('Valid zero-demand sample; routing is not applicable, SUMO load still required')
+        logger.info('[车流准备] 本次抽样未产生车辆，跳过路由，继续检查 SUMO 加载。')
     elif parameters.method=='random':
         # The random builder routes before its full-horizon load measurement.
         # Preserve those exact vehicles/times; validation below still checks

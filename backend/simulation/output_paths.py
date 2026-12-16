@@ -18,6 +18,16 @@ class OutputStore:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
 
+    def manifest_directory(self, owner, network_id):
+        from backend.config.config import settings
+        if not re.fullmatch(r'[a-f0-9]{64}',owner) or not re.fullmatch(r'[A-Za-z0-9-]{1,64}',network_id):
+            raise ValueError('无效的资源归属。')
+        base = settings.workspace_root if self.root == settings.output_root.resolve() else self.root.parent / 'workspace'
+        directory = base.resolve() / 'manifests' / owner / network_id
+        if directory.resolve() != directory:
+            raise ValueError('清单目录不能使用链接。')
+        return directory
+
     def allocate(self, user_id: str, session_id: str) -> Path:
         if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', session_id):
             raise ValueError('Invalid output session identifier')

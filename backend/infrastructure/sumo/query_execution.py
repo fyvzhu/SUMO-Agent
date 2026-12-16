@@ -4,6 +4,7 @@ from pathlib import Path
 
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.models import SkillResult
+from backend.skill_runtime.operation_labels import QUERY_LABELS
 from .network_query import NetworkCatalog
 
 
@@ -47,7 +48,22 @@ async def execute_query(parameters, catalog=None, sumo_home=''):
         catalog.apply_name_overlay(parameters.name_overlay)
     parameters=normalize_query_targets(parameters,catalog)
     operation = parameters.operation
-    logger.info('Network query operation={} source_sha256={}', operation, catalog.summary()['source_sha256'])
+    label = QUERY_LABELS.get(operation, operation)
+    logger.debug('[查询准备] {} 路网版本 {}', label, catalog.source_sha256)
+    result = await _dispatch(parameters, catalog, sumo_home)
+    if operation == 'summary':
+        logger.info('[路网查询] 已读取路网概况，路口 {} 个，道路 {} 条，车道 {} 条。',
+                    result['junction_count'], result['edge_count'], result['lane_count'])
+    elif 'matches' in result or 'total' in result:
+        logger.info('[路网查询] {}匹配 {} 项，{}。', label, result.get('total',len(result.get('matches',[]))),
+                    '存在多个候选，需要用户选择' if result.get('ambiguous') else '已返回查询结果')
+    else:
+        logger.info('[路网查询] 已执行{}，返回状态 {}，源路网保持不变。', label, result.get('status', '完成'))
+    return result
+
+
+async def _dispatch(parameters, catalog, sumo_home):
+    operation = parameters.operation
     if operation == 'summary':
         return catalog.summary()
     if operation=='visualize':

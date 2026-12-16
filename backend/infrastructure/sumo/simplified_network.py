@@ -9,6 +9,7 @@ from pathlib import Path
 
 from backend.skill_runtime.models import SimplifiedNetworkParameters, SkillResult
 from backend.skill_runtime.output import OutputRun
+from backend.infrastructure.logging import logger
 from .environment import find_binary
 from .process_runner import run_process
 
@@ -28,6 +29,8 @@ async def generate_simplified_network(parameters: SimplifiedNetworkParameters, o
             if progress is not None:
                 await progress(message)
         await notify('正在生成双向网格路网')
+        logger.info('[简化路网] 调用 netgenerate 生成 {}×{} 双向网格，间距 {} 米，每方向 {} 车道。',
+                    parameters.nx, parameters.ny, parameters.road_length_m, parameters.lanes)
         path = run.reserve('.net.xml', 'simplified_network')
         command = [str(binary), '--grid', '--grid.x-number', str(parameters.nx), '--grid.y-number', str(parameters.ny),
             '--grid.x-length', str(parameters.road_length_m), '--grid.y-length', str(parameters.road_length_m),

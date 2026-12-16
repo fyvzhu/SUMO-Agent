@@ -1,5 +1,6 @@
 """Method-specific native pipelines and strict, explicit data semantics."""
 import math
+from backend.infrastructure.logging import logger
 from collections import defaultdict
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -14,6 +15,8 @@ def file_for(parameters,role):
 async def random_demand(p,net,run,runtime,rng):
     from .traffic_calibration import calibrate, classify_load, measure, normalize_metrics
     pool=await random_pool(p,net,run,runtime)
+    logger.info('[边界分析] 已检查车型权限及边界方向，候选路线 {} 条，覆盖入口 {} 个、出口 {} 个。',
+                len(pool), len({r[0] for r in pool}), len({r[-1] for r in pool}))
     calibration=None;rate=p.rate_vph
     level=p.traffic_level if p.vehicle_count is None and rate is None else None
     if level:
@@ -49,6 +52,12 @@ async def random_demand(p,net,run,runtime,rng):
         if calibration:
             metrics=normalize_metrics(metrics,calibration['free_flow_reference'])
         achieved=classify_load(metrics);target_met=achieved==level if level else None
+        grades = {'light':'轻', 'medium':'中', 'heavy':'重', 'unobserved':'无有效观测', None:'未指定'}
+        logger.info('[效果验证] 第 {} 轮计划 {} 辆，进入 {} 辆，完成 {} 辆，目标 {}，实测 {}。',
+                    attempt+1, len(times), metrics.get('inserted'), metrics.get('completed'),
+                    grades.get(level, level), grades.get(achieved, achieved))
+        logger.info('[负载实测] 平均速度 {:.2f} 米/秒，平均发车延迟 {:.2f} 秒，最大排队 {:.2f} 米。',
+                    metrics['mean_speed_mps'], metrics['mean_depart_delay_s'], metrics['max_queue_m'])
         attempts.append({'rate_vph':rate,'achieved_level':achieved,'metrics':metrics})
         # Short horizons can legitimately end before queues develop. Do not
         # multiply demand to fabricate a jam within a one-second request.
@@ -58,6 +67,7 @@ async def random_demand(p,net,run,runtime,rng):
         next_rate=rate*(.7 if ranks[achieved]>ranks[level] else 1.5)
         if next_rate*(p.end-p.begin)/3600>runtime.traffic_max_vehicles:
             break
+        logger.info('[反馈调整] 实测负载未达目标，发车率由 {:.1f} 调整至 {:.1f} 辆/小时，继续试跑。', rate, next_rate)
         rate=next_rate
     report={'boundary_only':True,'candidate_routes':len(pool),
         'expected_vehicles':p.vehicle_count if p.vehicle_count is not None else rate*(p.end-p.begin)/3600,

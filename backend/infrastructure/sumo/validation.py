@@ -7,10 +7,12 @@ from __future__ import annotations
 import asyncio
 import math
 import random
+import re
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from backend.infrastructure.logging import logger
 from .environment import find_binary
 from .process_runner import run_process
 
@@ -176,6 +178,7 @@ async def validate_network(path: Path, vehicle_classes: list[str], sumo_home: st
         report['sumo_load'] = await _tool([str(sumo), '--net-file', str(path), '--begin', '0', '--end', '0',
             '--no-step-log', 'true', '--xml-validation', 'never'], directory, 'sumo-load')
         if report['sumo_load']['status'] != 'pass':
+            logger.debug('[路网加载] SUMO 未能加载候选路网，原因 {}', report['sumo_load'].get('error'))
             raise NetworkValidationError('SUMO could not load generated network', report)
         trips = ET.Element('routes')
         randomizer = random.Random(PROBE_SEED)
@@ -214,4 +217,22 @@ async def validate_network(path: Path, vehicle_classes: list[str], sumo_home: st
         report['routeability'] = diagnostic
     report['status'] = ('pass' if all(report[key]['status'] == 'pass' for key in
                         ('connectivity', 'routeability')) else 'review_required')
+    logger.info('[路网校验] 结构、通行权限及 SUMO 加载通过，节点 {} 个，可用道路 {} 条。',
+                statistics['nodes'], statistics['edges'])
+    if report['connectivity']['status'] != 'pass':
+        logger.warning('[连通性] 各车型强连通分量数量为 {}，部分道路间的可达性需要复核。',
+                       '、'.join(f"{k} {v['strong_components']}" for k, v in connectivity.items()))
+    if diagnostic['status'] == 'pass':
+        logger.info('[路径探测] duarouter 已完成全部 {} 组路径探测，返回 {} 条有效路线。',
+                    diagnostic['submitted'], diagnostic['routed'])
+    else:
+        detail = diagnostic.get('error') or diagnostic.get('reason') or diagnostic.get('log') or '未返回全部路径'
+        reason = detail.splitlines()[0]
+        disconnected = re.search(r"No connection between edge '([^']+)' and edge '([^']+)'", reason)
+        if disconnected:
+            reason = f'duarouter 未找到 {disconnected[1]} 到 {disconnected[2]} 的路径。'
+        logger.warning('[路径探测] 提交 {} 组，返回 {} 组，{} 组未确认，{}。{}',
+                       diagnostic['submitted'], diagnostic['routed'], diagnostic['unresolved'],
+                       '批次已结束' if diagnostic['batch_completed'] else '批次未完成', reason)
+        logger.debug('[路径诊断] {}', detail)
     return report

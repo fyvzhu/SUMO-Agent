@@ -7,13 +7,13 @@ class TrafficOperations:
     async def traffic_input_files(self,owner,inputs,session_id):
         result={}
         for role,reference in inputs.items():
-            if reference.startswith('resource:'):
-                if role!='route_pool':raise ValueError('仅候选路线池支持引用已生成车流资源')
-                record=await self.get_network(owner,reference[9:],session_id=session_id)
-                if not record or record['parameters'].get('network_type')!='traffic':raise ValueError('候选车流资源不属于此会话')
-                path=await self.artifact(owner,reference[9:],'routes')
+            record = await self.get_network(owner,reference,session_id=session_id) if role=='route_pool' else None
+            if record:
+                if record['parameters'].get('network_type')!='traffic':
+                    raise ValueError('候选路线池必须是当前会话中的车流。')
+                path=await self.artifact(owner,reference,'routes',session_id=session_id)
             else:
-                id_=reference.removeprefix('upload:')
+                id_=reference
                 store=getattr(self,'upload_store',None)
                 if store is None:raise ValueError('车流输入存储不可用')
                 descriptor=await asyncio.to_thread(store.get_input,owner,id_,session_id)

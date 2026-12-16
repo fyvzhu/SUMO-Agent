@@ -1,8 +1,8 @@
 <script setup>
 import { computed, ref } from 'vue'
 import ResourceCard from './ResourceCard.vue'
-const props = defineProps({ resources: Array, categories: Array, jobs: Array, busy: Boolean, loading: Boolean, error: String, canceling: Object, downloading: String, disabled: Boolean })
-defineEmits(['send', 'download', 'cancel', 'inspect','preview','bundle'])
+const props = defineProps({ resources: Array, categories: Array, jobs: Array, busy: Boolean, loading: Boolean, error: String, downloading: String, disabled: Boolean })
+defineEmits(['send', 'download', 'preview','bundle'])
 const activeType = ref('network')
 const category = computed(() => props.categories.find((item) => item.type === activeType.value) ?? props.categories[0])
 const visibleResources = computed(() => props.resources.filter((item) => item.type === activeType.value || activeType.value==='demand' && item.type==='demand_input'))

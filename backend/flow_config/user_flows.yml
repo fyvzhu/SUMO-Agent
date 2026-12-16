@@ -41,11 +41,6 @@ slots:
     type: text
     label: 路网名称
     description: 输出路网名称
-  user_confirmation:
-    type: boolean
-    read_only: true
-    label: 执行确认
-    description: 仅服务端核验明确确认后写入，模型不要填写
   network_type:
     type: text
     label: network_type
@@ -133,6 +128,10 @@ slots:
     type: number
     label: speed_kmh
     description: 新限速，单位公里/小时；30km/h 提取为 30
+  new_lane_turn:
+    type: text
+    label: 新增车道用途
+    description: 只在用户明确要求新增车道的转向时填写，直行 straight、左转 left、右转 right，未指定则省略
   num_lanes:
     type: number
     label: num_lanes
@@ -190,16 +189,6 @@ slots:
     type: number
     label: offset
     description: offset
-  _operation_ready:
-    type: boolean
-    label: _operation_ready
-    description: _operation_ready
-    read_only: true
-  _edit_submitted:
-    type: boolean
-    label: _edit_submitted
-    description: _edit_submitted
-    read_only: true
   method:
     type: text
     label: method
@@ -278,23 +267,16 @@ slots:
     description: scale
   upload_role:
     type: text
-    label: 车流文件上传角色
-    description: 用户明确要求上传或替换文件时填写od_data/zones/od_matrix/inflows/turns/detectors/counts/route_pool/gps，不填路径。
-  _traffic_ready:
-    type: boolean
-    label: _traffic_ready
-    description: _traffic_ready
-    read_only: true
-  _traffic_submitted:
-    type: boolean
-    label: _traffic_submitted
-    description: _traffic_submitted
-    read_only: true
+    label: 文件上传角色
+    description: 明确要求上传或替换本地路网时填写source_network，对比路网用comparison_network。车流文件按需填写od_data/zones/od_matrix/inflows/turns/detectors/counts/route_pool/gps，不填路径。
+
 flows:
   real_network_generation:
     supports_output_dir: true
     name: 路网生成
     description: 生成或获取 SUMO 路网。真实/OSM/城市地图走 real；规则、网格、简化、n×m 路口走 simplified。只说生成路网时先询问类型，不能默认真实。
+    produces: network
+    resources: {polygon: polygon, od_extent: od_extent, taz_extent: taz_extent}
     policy: real_network
     input_slots:
     - area_mode
@@ -307,7 +289,6 @@ flows:
     - tls_type
     - include_pedestrians
     - network_name
-    - user_confirmation
     - network_type
     - nx
     - ny
@@ -316,13 +297,14 @@ flows:
     - output_dir
     - upload_id
     - zone_ids
-    instructions: 先提取network_type=real或simplified；未明确类型先启动Flow交collect询问，不默认真实。简化路网只收nx、ny、road_length_m、lanes，固定双向，n×m表示路口节点数。真实范围六选一：bbox需要bbox；place_area需要location，不问半径；coordinate_radius需要center_lon/center_lat/radius_km；polygon/od_extent/taz_extent由上传按钮收文件，模型不填写upload_id、不猜bbox。用户给全参数可同轮收集，缺参由collect追问。按当前菜单理解数字，不能把菜单编号当坐标或半径。仅用户明确指定才提取output_dir。可选车辆等参数不猜值，服务端给默认值。确认由服务端核验，模型不填写user_confirmation。
+    instructions: 先提取network_type=real或simplified；未明确类型先启动Flow交collect询问，不默认真实。简化路网只收nx、ny、road_length_m、lanes，固定双向，n×m表示路口节点数。真实范围六选一：bbox需要bbox；place_area需要location，不问半径；coordinate_radius需要center_lon/center_lat/radius_km；polygon/od_extent/taz_extent由上传按钮收文件，模型不填写upload_id、不猜bbox。用户给全参数可同轮收集，缺参由collect追问。按当前菜单理解数字，不能把菜单编号当坐标或半径。仅用户明确指定才提取output_dir。可选车辆等参数不猜值，服务端给默认值。确认由服务端核验。
     steps:
     - id: start
       type: start
       next: choose_type
     - id: choose_type
       type: collect
+      choices: {real: 真实路网, simplified: 简化路网}
       slot_name: network_type
       response:
         text: '请选择路网类型：
@@ -338,6 +320,7 @@ flows:
       - else: choose_type
     - id: mode
       type: collect
+      choices: {bbox: 边界框 bbox, place_area: 按地名范围生成, coordinate_radius: 中心坐标＋半径, polygon: 多边形范围, od_extent: OD 需求范围, taz_extent: 交通分区范围}
       slot_name: area_mode
       response:
         text: '请选择真实路网获取方式：
@@ -409,12 +392,14 @@ flows:
         then: collect_taz_upload
       - else: mode
     - id: collect_polygon_upload
+      resource_role: polygon
       type: collect
       slot_name: upload_id
       response:
         text: 请上传包含 Polygon 或 MultiPolygon 边界的 GeoJSON 文件。系统将解析文件中的范围，供你确认。
       next: prepare_summary
     - id: collect_od_upload
+      resource_role: od_extent
       type: collect
       slot_name: upload_id
       response:
@@ -425,6 +410,7 @@ flows:
           系统将解析需求覆盖范围，供你确认。'
       next: prepare_summary
     - id: collect_taz_upload
+      resource_role: taz_extent
       type: collect
       slot_name: upload_id
       response:
@@ -464,40 +450,13 @@ flows:
       next:
       - if: slots.get('_resolution_error') == True
         then: collect_place
-      - else: summary
-    - id: summary
-      type: action
-      action: action_response
-      args:
-        text: '请确认路网生成参数：
-
-          {{ slots.summary }}'
-      next: wait_confirmation
-    - id: wait_confirmation
-      type: action
-      action: action_listen
-      next: confirm
+      - else: confirm
     - id: confirm
-      type: action
-      action: action_confirm_network_generation
-      next:
-      - if: slots.get('_needs_summary') == True
-        then: prepare_summary
-      - if: slots.get('user_confirmation') == True
-        then: submit
-      - if: slots.get('user_confirmation') == False
-        then: cancel
-      - else: summary
+      type: confirm
+      next: submit
     - id: submit
       type: action
       action: action_generate_real_network
-      next:
-      - if: slots.get('_output_directory_error') == True
-        then: wait_confirmation
-      - else: end
-    - id: cancel
-      type: action
-      action: action_cancel_network_generation
       next: end
     - id: end
       type: end
@@ -506,37 +465,8 @@ flows:
     name: 路网查询
     description: 只读查询已有路网概况、中文道路名、道路详情、路口、车道、连接、两个版本差异或校验。
     policy: network_operations
-    input_slots: &id001
-    - output_dir
-    - network_id
-    - network_reference
-    - network_name
-    - query_action
-    - edit_operation
-    - road_name
-    - edge_ids
-    - lane_ids
-    - junction_id
-    - road_names
-    - other_network_id
-    - radius_m
-    - speed_kmh
-    - num_lanes
-    - allow
-    - disallow
-    - keep_edge_ids
-    - crop_edge_ids
-    - crop_bbox
-    - connections_json
-    - new_edge_json
-    - selection_index
-    - reference_location
-    - scope_all
-    - limit
-    - offset
-    - center_lon
-    - center_lat
-    - user_confirmation
+    resources: {source_network: network, comparison_network: network}
+    input_slots: [upload_role, network_id, network_reference, network_name, road_name, edge_ids, lane_ids, junction_id, radius_m, selection_index, reference_location, center_lon, center_lat, query_action, road_names, other_network_id, limit, offset]
     instructions: 提取 query_action；查找某条道路用 search_roads，查看限速/长度/车道数用 road_details；整体概况用
       summary；查看/显示路网图或高亮道路用visualize。用户提供文件名或路网名称时写 network_reference，资源编号写 network_id；不能把路网文件名填入 road_name。按原文提取完整 Edge/Lane ID，不能猜编号。结合当前收集问题继续补参，完整参数直接查询，不需要确认。菜单编号写 selection_index。
     steps:
@@ -546,16 +476,10 @@ flows:
     - id: prepare
       type: action
       action: action_prepare_network_operation
-      next:
-      - if: slots.get('_operation_ready') == True
-        then: execute
-      - else: collect
+      next: collect
     - id: collect
-      type: collect
-      slot_name: _operation_ready
-      response:
-        text: '{{ slots.get(''_question'') }}'
-      next: prepare
+      type: await_input
+      next: execute
     - id: execute
       type: action
       action: action_execute_network_query
@@ -568,9 +492,11 @@ flows:
     name: 路网修改
     description: 修改已有路网的限速、道路、车道数、通行权限、方向、车道连接，裁剪或增加道路。不会重新下载路网。
     policy: network_operations
-    input_slots: *id001
+    resources: {source_network: network}
+    produces: network
+    input_slots: [upload_role, network_id, network_reference, network_name, road_name, edge_ids, lane_ids, junction_id, radius_m, selection_index, reference_location, center_lon, center_lat, output_dir, edit_operation, speed_kmh, num_lanes, new_lane_turn, allow, disallow, keep_edge_ids, crop_edge_ids, crop_bbox, connections_json, new_edge_json, scope_all]
     instructions: 从用户需求提取 edit_operation 与明确的参数；缺参数由 collect 追问。用户给中文道路名时只提取 road_name，禁止猜
-      Edge ID。结合当前收集问题继续补参，不要重复启动任务。菜单编号写 selection_index。确认由服务器处理，不设置 user_confirmation。
+      Edge ID。结合当前收集问题继续补参，不要重复启动任务。菜单编号写 selection_index。确认由服务器处理。
     steps:
     - id: start
       type: start
@@ -578,37 +504,26 @@ flows:
     - id: prepare
       type: action
       action: action_prepare_network_operation
-      next:
-      - if: slots.get('_operation_ready') == True
-        then: confirm
-      - else: collect
+      next: collect
     - id: collect
-      type: collect
-      slot_name: _operation_ready
-      response:
-        text: '{{ slots.get(''_question'') }}'
-      next: prepare
+      type: await_input
+      next: confirm
     - id: confirm
-      type: collect
-      slot_name: user_confirmation
-      response:
-        text: '{{ slots.get(''_question'') }}'
-      next: submit
-    - id: submit
+      type: confirm
+      next: execute
+    - id: execute
       type: action
-      action: action_confirm_network_edit
-      next:
-      - if: slots.get('_edit_submitted') == True
-        then: end
-      - else: confirm
+      action: action_submit_network_edit
+      next: end
     - id: end
       type: end
       next: []
-
   traffic_generation:
     supports_output_dir: true
     name: 车流生成
     description: 为已有路网生成车流：边界随机轻中重、指定起终点、经纬度OD、分区OD矩阵、转向比例、检测器计数或GPS轨迹。
+    produces: demand
+    resources: {source_network: network, route_pool: demand, od_data: od_data, zones: zones, od_matrix: od_matrix, inflows: inflows, turns: turns, counts: counts, detectors: detectors, gps: gps}
     policy: traffic
     input_slots:
     - output_dir
@@ -635,9 +550,8 @@ flows:
     - scale
     - network_reference
     - selection_index
-    - user_confirmation
     instructions: 用户要求上传或替换某类文件时提取upload_role，候选路线池为route_pool，检测器位置映射为detectors。根据用户需求提取method。随机=random，指定起终点=od_pair，经纬度OD=geo_od，交通分区OD=taz_od，转向比例=turn_ratio，检测器=detector，GPS轨迹=gps。轻/中/重提取traffic_level=light/medium/heavy。随机固定边界，默认泊松发车、0–3600秒、passenger、seed42，未提及时不要填默认值。已有参数不重复追问，缺项交collect。具体路网文件名写network_reference，已知资源ID写network_id。只提取明确给定的真实Edge
-      ID，不猜名称对应编号。inputs仅为用户明确提供的已登记资源ID，文件必须由消息下方按钮上传或右侧发送，禁止猜upload_id。时长转换end。确认由服务端处理，禁止填user_confirmation。补充参数用set_slots，不重复start_flow。
+      ID，不猜名称对应编号。inputs仅为用户明确提供的已登记资源ID，文件必须由消息下方按钮上传或右侧发送，禁止猜upload_id。时长转换end。确认由服务端处理。补充参数用set_slots，不重复start_flow。
     steps:
     - id: start
       type: start
@@ -645,29 +559,17 @@ flows:
     - id: prepare
       type: action
       action: action_prepare_traffic
-      next:
-      - if: slots.get('_traffic_ready') == True
-        then: confirm
-      - else: collect
+      next: collect
     - id: collect
-      type: collect
-      slot_name: _traffic_ready
-      response:
-        text: '{{ slots.get(''_question'') }}'
-      next: prepare
+      type: await_input
+      next: confirm
     - id: confirm
-      type: collect
-      slot_name: user_confirmation
-      response:
-        text: '{{ slots.get(''_question'') }}'
-      next: submit
-    - id: submit
+      type: confirm
+      next: execute
+    - id: execute
       type: action
-      action: action_confirm_traffic
-      next:
-      - if: slots.get('_traffic_submitted') == True
-        then: end
-      - else: confirm
+      action: action_submit_traffic
+      next: end
     - id: end
       type: end
       next: []

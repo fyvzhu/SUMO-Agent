@@ -16,6 +16,7 @@ from backend.simulation.resources import JobConflictError, ResourceAccess, job_v
 from backend.simulation.worker import Worker
 from backend.simulation.output_paths import OutputStore
 from backend.infrastructure.logging import logger
+from backend.skill_runtime.operation_labels import job_label
 from backend.simulation.network_operations import NetworkOperations
 from backend.simulation.traffic_operations import TrafficOperations
 
@@ -83,10 +84,17 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
                     try:
                         directory, binding = self.output_store.allocate_custom(owner_id, explicit_output, network_id)
                     except OSError as exc:
-                        logger.warning('指定输出目录准备失败 directory={} reason={}',explicit_output,str(exc))
+                        logger.warning('[目录准备] 无法使用指定输出位置，原因 {}', str(exc))
                         raise OutputDirectoryError(str(exc)) from exc
                 else:
-                    directory = self.output_store.allocate(owner_id,session_id)
+                    from backend.repository.dialogue_state_repository import DialogueStateRepository
+                    state = await DialogueStateRepository(session).load(owner_id)
+                    selected = next((s for s in state.sessions if s.session_id == session_id), None)
+                    if state.sessions and not selected:
+                        raise ValueError('会话已删除，请重新选择会话。')
+                    # Standalone manager calls without a dialogue use their scoped run identifier.
+                    directory = self.output_store.allocate(owner_id, selected.output_folder if selected else session_id)
+                logger.debug('[输出目录] 已校验输出位置，类型 {}，目录 {}', network_type, directory)
                 now = datetime.utcnow()
                 job = JobRecord(id=job_id, owner_id=key, request_key=request_key,
                     request_id=request_id, network_id=network_id, status="PENDING",
@@ -117,7 +125,9 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
                             directory.rmdir()
                     raise
             self._events[job_id] = asyncio.Event()
-            logger.info('Network job submitted id={} network_type={}', job_id, network_type)
+            logger.bind(job_id=job_id, session_id=session_id).info(
+                '[任务提交] {}已加入队列，将使用{}目录保存结果。', job_label(parameters),
+                '用户指定' if explicit_output else '会话默认')
             task = asyncio.create_task(self._run(job_id), name=f"network-job-{job_id}")
             self._tasks[job_id] = task
             task.add_done_callback(lambda done: self._task_done(job_id, done))
@@ -129,24 +139,33 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
             raise JobConflictError("request_id already belongs to a job with different parameters")
         return job_view(row)
 
-    async def get_job(self, owner_id, job_id,session_id=None) -> dict | None:
+    async def _job_views(self, owner_id, session_id, job_id=None):
+        # Return the actual output location only to the owning user/session.
+        key = owner_key(owner_id)
+        query = (select(JobRecord, NetworkRecord.output_dir)
+                 .outerjoin(NetworkRecord, (NetworkRecord.id == JobRecord.network_id) &
+                            (NetworkRecord.owner_id == key))
+                 .where(JobRecord.owner_id == key).order_by(JobRecord.created_at.desc()))
+        if job_id is not None:
+            query = query.where(JobRecord.id == job_id)
         async with self.session_factory() as session:
-            row = await session.scalar(select(JobRecord).where(
-                JobRecord.id == job_id, JobRecord.owner_id == owner_key(owner_id)))
-            return job_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') == session_id) else None
+            rows = (await session.execute(query)).all()
+            return [job_view(row, directory) for row,directory in rows
+                    if session_id is None or json.loads(row.parameters_json).get('session_id') == session_id]
+
+    async def get_job(self, owner_id, job_id,session_id=None) -> dict | None:
+        views = await self._job_views(owner_id,session_id,job_id)
+        return views[0] if views else None
 
     async def list_jobs(self, owner_id,session_id=None) -> list:
-        async with self.session_factory() as session:
-            rows = (await session.scalars(select(JobRecord).where(
-                JobRecord.owner_id == owner_key(owner_id)).order_by(JobRecord.created_at.desc()))).all()
-            return [job_view(row) for row in rows if session_id is None or json.loads(row.parameters_json).get('session_id') == session_id]
+        return await self._job_views(owner_id, session_id)
 
-    async def cancel_job(self, owner_id, job_id) -> dict | None:
+    async def cancel_job(self, owner_id, job_id,session_id=None) -> dict | None:
         async with self._lock:
             async with self.session_factory() as session:
                 job = await session.scalar(select(JobRecord).where(
                     JobRecord.id == job_id, JobRecord.owner_id == owner_key(owner_id)))
-                if job is None:
+                if job is None or (session_id is not None and json.loads(job.parameters_json).get('session_id')!=session_id):
                     return None
                 if job.status != "CANCELED":
                     if job.status not in ("PENDING", "RUNNING"):
@@ -164,4 +183,5 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
         if task:
             await asyncio.gather(task, return_exceptions=True)
         await self._finish(job_id, 'CANCELED', 'canceled')
+        logger.bind(job_id=job_id, session_id=session_id or '-').info('[任务取消] 后台任务已停止，取消状态已登记。')
         return await self.get_job(owner_id, job_id)

@@ -10,6 +10,13 @@
 - Flow结束恢复最近挂起任务，调用 on_resume 并提示继续，重新核验确认。job 和 network 对象选择都传当前Session，不能仅凭同用户归属跨会话选入焦点。
 - 证据：350项完整隔离回归；test_session_api、test_session_idle_timeout、test_interrupt_resume_scenarios、test_traffic_flow、test_required_session。
 
+## 交互与资源绑定
+
+- 每个任务实例保留自己的资源、交互和确认快照。同类任务可以独立挂起，恢复时按实例选择并重新核对。历史只展示，只有与当前交互编号匹配的控件可用。重放请求要读取实际响应所属的会话，尤其是空闲超时后创建的新会话。
+- Flow 声明资源角色，上传、侧栏发送都在 resource_service 校验和绑定。上传路网需通过 XML、结构和 SUMO 加载校验。对比路网不能与源路网相同。车流文件按内容识别用途，歧义或重复需用户重新选择，不能按上传顺序猜。
+- 后台任务的完成事件通过 /api/chat/resume-job 处理。仅匹配当前会话正在等待的任务，重复通知无效，不新增用户轮次、不刷新 TTL。变更参数、来源或目录后重新核对。轮询、历史、下载和预览均应带 session_id。
+- 规划时只公开声明过的可写参数和必要的任务信息。无活动任务的 set_slots 单独返回应触发结构化重试，不能自动代选任务。切换任务再次提取时必须核对目标。
+
 ## 规划与确认
 
 - Prompt保留规则、Task结构、Chitchat结构。只有task/chitchat两轨，工具暴露扁平routes/commands，服务端构造TurnPlan。
@@ -20,8 +27,10 @@
 
 - 使用 SKILL.md frontmatter + scripts/references/assets 和显式SkillRegistry；当前12个Skill。Markdown不执行任意代码，不恢复skill.yaml。正式实现不导入tests，已有无tests副本实际执行回归。
 - 上传按用户/Session/Task/角色/摘要绑定，只在具体收集消息下显示“上传相关文件”。服务端解析资源ID与路径，UUID按明确用户JSON原样保留，不猜近似ID。
-- 默认 outputs/<安全用户>__<hash12>/<session_id>/output_<时间>/；显式目录用.outputs绑定记录和独立时间manifest，禁止覆盖。旧目录只能显式迁移，不运行时回退。
-- 产物Flow显式配置`supports_output_dir: true`并声明`output_dir`输入槽；统一文案在`task/flow/output.py`。执行器在开场/中断开场/首次恢复时按任务内标记只介绍一次，确认摘要始终提示改目录方法，完整参数也不跳过能力说明。不可用目录转为中文对话错误，保留参数、清除确认后允许修改并重新确认，不回退默认目录。
+- 生成路网、修改路网和生成车流均默认使用当前会话的新时间目录，上传文件、发送资源或输入路径均遵循相同规则。确认消息显示输出位置。可在确认前直接回复文件夹路径（例如 D:\SUMO），或回复“使用默认目录”。改目录后需要重新确认。只读查询不分配输出目录。
+- 每位用户可保留 100 个会话，显示编号为 `session_001` 至 `session_100`。编号按最小空位分配，删除会话保留成果文件。编号复用时新会话使用新的 UUID 和创建时间，API 及资源归属始终使用 UUID。已有会话按创建顺序分配显示编号，既有输出目录保持原位。
+- Windows 本机默认打开 NetEdit 实时预览。后台为当前会话创建独立预览进程，网页只显示路网视图区。修改前后可并排观察，滚轮或加减键缩放，拖动或方向键平移。点击“路口细节”可查看单条目标道路的终点路口。蓝色为选中的对象，底栏列出关联变化。预览只转发导航指令，关闭或停止请求约 35 秒后回收对应进程。需要查询属性、叠加连接或导出图片时选择“属性与叠加对比”。
+- 自然语言路径在 `backend/service/path_inputs.py` 提取。已有资源先查当前会话；普通文件限制在 LOCAL_INPUT_ROOTS 或默认 workspace/inputs。路径与上传共用 register_files、校验、角色绑定。原始本地 NET 以校验过的副本执行，来源只由服务端记录。本地文件副本存入 workspace/uploads，独立于任务输出。
 - 六种真实入口：bbox、place_area、coordinate_radius、polygon、od_extent、taz_extent。旧place_radius和用户include_background参数已删除。上传几何外包矩形不是精确裁剪；无应用面积/半径上限。
 - 简化网格固定双向，仅nx×ny、道路长度、车道数；attach-length等于道路长度，保留延伸边界。不要新加“开放路网”参数。
 - 保留中文道路名，Edge ID不改中文。歧义澄清，不把附近小段扩成整条路；删除旧NET重新转换名称的兼容链，保留当前生成/编辑的核验名称映射。

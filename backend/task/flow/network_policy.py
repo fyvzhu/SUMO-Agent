@@ -1,12 +1,6 @@
 """Real-network-specific normalization and confirmation; not part of the engine."""
-from backend.task.flow.parameters import (normalize_updates, parameter_model, PARAMETER_FIELDS,
-    explicit_confirmation, awaiting_confirmation)
-
-
-def invalidate_confirmation(task):
-    task.summary_fingerprint = task.summary_message_id = task.summary_turn_id = None
-    task.confirmed_fingerprint = task.action_request_id = None
-    task.slots.pop('user_confirmation', None)
+from .parameters import normalize_updates, parameter_model, PARAMETER_FIELDS
+from .confirmation import invalidate_confirmation
 
 
 class NetworkPolicy:
@@ -15,11 +9,6 @@ class NetworkPolicy:
 
     def apply_updates(self, state, flow, updates, processor, flows):
         updates = self.validate_updates(state, updates)
-        confirmation = updates.pop('user_confirmation', None)
-        if confirmation is False:
-            processor.handle_cancel_flow(state, flows)
-            return
-        # Only explicit next-turn confirmation authorizes execution, never model true.
         if not updates:
             return
         task = state.active_task
@@ -55,7 +44,9 @@ class NetworkPolicy:
         retained = {key: value for key, value in task.slots.items() if key.startswith('_')}
         if (('network_type' in updates and updates['network_type'] != task.slots.get('network_type'))
                 or ('area_mode' in updates and updates['area_mode'] != task.slots.get('area_mode'))):
-            retained['_upload_revision'] = task.slots.get('_upload_revision', 0) + 1
+            if not proposed.get('upload_id'):
+                retained.pop('_upload_descriptor',None)
+                task.resources.clear()
         if 'location' in updates or ('area_mode' in updates and updates['area_mode'] != task.slots.get('area_mode')):
             retained.pop('_resolved_place', None)
         task.slots = {**retained, **proposed}
@@ -69,9 +60,9 @@ class NetworkPolicy:
 
     def on_resume(self,state,flow):
         task=state.active_task
-        if task.step_id in {'summary','confirm','submit'}:
+        if task.step_id in {'confirm','submit'}:
             invalidate_confirmation(task)
-            task.step_id='prepare_summary'
+            task.step_id=flow.start_step().id
 
     def handles_turn(self, state):
         task = state.active_task
@@ -82,16 +73,9 @@ class NetworkPolicy:
         if value in {'更换文件', '重新上传', '重新上传文件'} and task.slots.get('area_mode') in {'polygon','od_extent','taz_extent'}:
             for key in ('upload_id', 'bbox', 'zone_ids', '_upload_descriptor'):
                 task.slots.pop(key, None)
-            task.slots['_upload_revision'] = task.slots.get('_upload_revision', 0) + 1
             invalidate_confirmation(task)
+            task.resources.clear()
             task.step_id = 'collect_upload'
             state.end_active_system_task()
             return True
-        choices = ({'1': 'real', '2': 'simplified'} if task.step_id == 'choose_type' else
-                   {'1': 'bbox', '2': 'place_area', '3': 'coordinate_radius', '4': 'polygon',
-                    '5': 'od_extent', '6': 'taz_extent'} if task.step_id == 'mode' else {})
-        if value in choices:
-            task.slots['_menu_update'] = {'network_type' if task.step_id == 'choose_type' else 'area_mode': choices[value]}
-            return True
-        retry = task.step_id == 'submit' and task.action_request_id == message.message_id
-        return retry or (awaiting_confirmation(state) and explicit_confirmation(message.text) is not None)
+        return False

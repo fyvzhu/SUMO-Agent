@@ -22,6 +22,16 @@ class Settings(BaseSettings):
     workspace_root: Path = PROJECT_ROOT / 'workspace'
     output_root: Path = PROJECT_ROOT / 'outputs'
     upload_root: Path = PROJECT_ROOT / 'workspace' / 'uploads'
+    local_input_roots: str = ''
+
+    @property
+    def input_directories(self) -> tuple[Path, ...]:
+        """Explicitly shared import folders. Keep generated and uploaded files private."""
+        roots = [Path(v.strip()).expanduser() for v in self.local_input_roots.split(';') if v.strip()]
+        if any(not root.is_absolute() or root.parent == root for root in roots):
+            raise ValueError('LOCAL_INPUT_ROOTS 需为绝对目录，不可开放整个磁盘。')
+        return tuple(root.resolve() for root in roots) or ((self.workspace_root / 'inputs').resolve(),)
+
     sumo_home: str = ''
     netconvert_binary: str = 'netconvert'
     skill_timeout_seconds: int = Field(default=240, gt=0)
@@ -29,6 +39,7 @@ class Settings(BaseSettings):
     max_concurrent_jobs: int = Field(default=1, ge=1, le=4)
     osm_user_agent: str = 'SUMO-Agent/0.1 local research'
     log_level: str = 'INFO'
+    log_file_level: str = 'DEBUG'
     log_dir: Path = BACKEND_ROOT / 'log'
     log_rotation: str = '10 MB'
     log_retention: str = '7 days'

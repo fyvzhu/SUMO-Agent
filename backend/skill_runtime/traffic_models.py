@@ -15,6 +15,15 @@ ROLE_LABELS={'od_data':'经纬度 OD 数据','zones':'交通分区','od_matrix':
     'inflows':'入口流量','turns':'转向比例','detectors':'检测器位置映射','counts':'检测器计数',
     'route_pool':'候选路线池','gps':'GPS 轨迹'}
 
+def allowed_roles(method):
+    if not method:
+        return ROLES
+    roles = set(REQUIRED_ROLES[method])
+    if method == 'detector':
+        roles.update(('detectors', 'route_pool'))
+    return roles
+
+
 class TrafficRequest(BaseModel):
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
     output_dir:str|None=Field(default=None,min_length=1,max_length=4096)
@@ -44,9 +53,9 @@ class TrafficRequest(BaseModel):
     def valid_values(self):
         if self.end<=self.begin:raise ValueError('结束时间必须晚于开始时间')
         if self.vehicle_count is not None and self.rate_vph is not None:raise ValueError('车辆总数和小时流率只能选择一种')
-        if set(self.inputs)-ROLES:raise ValueError('未知车流文件角色')
+        if set(self.inputs)-allowed_roles(self.method):raise ValueError('未知车流文件角色')
         import re
-        if any(not re.fullmatch(r'(?:upload:|resource:)?[A-Za-z0-9_-]{1,128}',v) for v in self.inputs.values()):
+        if any(not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',v) for v in self.inputs.values()):
             raise ValueError('输入必须是已登记资源编号，不能是路径')
         return self
 

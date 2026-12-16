@@ -11,8 +11,12 @@ class TaskContext:
     flow_id: str  # 业务流程的流程ID
     step_id: str | None = None  # 业务流程下步骤ID
     slots: Dict[str, Any] = field(default_factory=dict)
+    interaction: dict = field(default_factory=dict)
+    resources: dict = field(default_factory=dict)
+    payload: dict = field(default_factory=dict)
+    summary: str = ''
+    waiting_job: dict = field(default_factory=dict)
     summary_fingerprint: str | None = None
-    summary_message_id: str | None = None
     summary_turn_id: str | None = None
     confirmed_fingerprint: str | None = None
     action_request_id: str | None = None
@@ -27,8 +31,10 @@ class TaskContext:
             flow_id=data["flow_id"],
             step_id=data.get("step_id"),
             slots=dict(data.get("slots", {})),
+            interaction=dict(data.get('interaction', {})), resources=dict(data.get('resources', {})),
+            payload=dict(data.get('payload', {})), summary=data.get('summary', ''),
+            waiting_job=dict(data.get('waiting_job', {})),
             summary_fingerprint=data.get('summary_fingerprint'),
-            summary_message_id=data.get('summary_message_id'),
             summary_turn_id=data.get('summary_turn_id'),
             confirmed_fingerprint=data.get('confirmed_fingerprint'),
             action_request_id=data.get('action_request_id'),
