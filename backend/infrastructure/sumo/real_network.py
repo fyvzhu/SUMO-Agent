@@ -257,11 +257,6 @@ async def generate_real_network(
     run.save()
     stage = 'preparing'
     try:
-        async def notify(message):
-            run.content['progress'] = message
-            run.save()
-            if progress is not None:
-                await progress(message)
 
         version_output = await run_process([str(binary), '--version'])
         sumo_version = version_output.strip().splitlines()[0] if version_output.strip() else 'unknown'
@@ -269,7 +264,7 @@ async def generate_real_network(
         headers = {'User-Agent': user_agent, 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'}
         async with httpx.AsyncClient(timeout=http_timeout_seconds, headers=headers, follow_redirects=False) as client:
             if parameters.area_mode == 'place_area':
-                await notify('正在解析地点区域边界并检查歧义')
+                await run.notify('正在解析地点区域边界并检查歧义', progress)
                 if parameters.bbox is not None:
                     box = parameters.resolved_bbox()
                     geocoding = {'extent_source': 'confirmed_place_extent', 'location': parameters.location}
@@ -277,7 +272,7 @@ async def generate_real_network(
                     box, geocoding = await resolve_place_area(client, parameters.location)
             else:
                 box = parameters.resolved_bbox()
-            await notify('正在从 OpenStreetMap 下载道路数据')
+            await run.notify('正在从 OpenStreetMap 下载道路数据', progress)
             stage = 'download'
             osm_data, endpoint = await _download_osm(client, box)
         osm_path = run.reserve('.osm.xml', 'real_network')
@@ -291,7 +286,7 @@ async def generate_real_network(
                    '--no-turnarounds', '--output.street-names', 'true', '--output.original-names', 'true']
         if parameters.include_pedestrians:
             command.append('--sidewalks.guess')
-        await notify('正在调用 netconvert 转换真实路网')
+        await run.notify('正在调用 netconvert 转换真实路网', progress)
         logger.info('[路网转换] 正在调用 netconvert 转换 OSM 道路，构建路口和车道连接。')
         stage = 'conversion'
         with tempfile.TemporaryDirectory(prefix='sumo-netconvert-') as temporary:
@@ -305,7 +300,7 @@ async def generate_real_network(
         from .network_names import preserve_osm_names
         await asyncio.to_thread(preserve_osm_names, net_path, osm_path)
         logger.info('[路网转换] netconvert 已生成路网并完成道路名称处理，开始检查连通性。')
-        await notify('正在检查结构、SUMO 加载、连通性和严格路径探测')
+        await run.notify('正在检查结构、SUMO 加载、连通性和严格路径探测', progress)
         stage = 'validation'
         from .network_processing import condition_network
         processing = await condition_network(net_path, parameters.vehicle_classes, sumo_home,

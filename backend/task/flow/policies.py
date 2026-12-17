@@ -31,6 +31,22 @@ class FlowPolicies:
         return bool(policy and hasattr(policy,'handles_turn') and policy.handles_turn(state))
 
 
+class PreparedPolicy:
+    """Source-dependent flows always re-prepare after a change or resume."""
+
+    def commit_updates(self, state, updates):
+        from .confirmation import invalidate_confirmation
+        task = state.active_task
+        task.slots.update(updates)
+        invalidate_confirmation(task)
+        task.step_id = 'prepare'
+        if state.active_system_task and state.active_system_task.flow_id == 'system_collect_information':
+            state.end_active_system_task()
+
+    def on_resume(self, state, flow):
+        state.active_task.step_id = 'prepare'
+
+
 def default_policies():
     from backend.task.flow.network_policy import NetworkPolicy
     registry = FlowPolicies()

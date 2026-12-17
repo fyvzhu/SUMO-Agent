@@ -275,7 +275,7 @@ slots:
   traffic_query_action:
     type: text
     label: 车流查询内容
-    choices: [summary, vehicle_types, time_distribution, od_distribution, edge_usage, vehicle_route, turn_ratio]
+    choices: [vehicle_total, vehicle_types, time_distribution, od_distribution, edge_usage, vehicle_route, turn_ratio]
   traffic_edit_operation:
     type: text
     label: 车流修改方式
@@ -597,11 +597,11 @@ flows:
 
   traffic_query:
     name: 车流查询
-    description: 对已有车流进行只读查询，统计计划车辆、车型、发车时间、OD、道路流量、车辆路径或路口转向。
+    description: 对已有车流进行只读查询，统计计划车辆总数、车型、发车时间、OD、道路流量、车辆路径或路口转向。
     policy: demand
     resources: {source_network: network, source_demand: demand}
     input_slots: [network_id, network_reference, demand_id, demand_reference, upload_role, selection_index, traffic_query_action, interval, vehicle_id, road_name, junction_id, approach]
-    instructions: traffic_query_action 依次为基本信息summary、车型vehicle_types、发车time_distribution、OD分布od_distribution、经过道路edge_usage、单车路线vehicle_route、转向比例turn_ratio。道路名或Edge ID填road_name。未指定查询内容时留空。继续查询沿用当前资源，菜单编号用selection_index。
+    instructions: traffic_query_action 按需求选择。车辆总数、发车起止时间或途经车辆最多的路段用 vehicle_total，车型种类及占比用 vehicle_types，分时段发车量或高峰用 time_distribution，起终点数量或 OD 分布用 od_distribution，指定道路车流用 edge_usage，单车路线用 vehicle_route，路口转向比例用 turn_ratio。道路名或Edge ID填road_name。未指定查询内容时留空。只提取本轮明确提供的路网和车流，明确沿用由服务端处理，菜单编号用selection_index。
     steps:
     - {id: start, type: start, next: prepare}
     - {id: prepare, type: action, action: action_prepare_demand, next: collect}

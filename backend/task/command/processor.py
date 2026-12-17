@@ -1,4 +1,5 @@
 from backend.task.flow.lifecycle import restore
+from backend.task.flow.source_selection import initial_sources
 from typing import List
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.operation_labels import field_name
@@ -99,7 +100,9 @@ class CommandProcessor:
         resumed = not command.new_task and restore(state, flow_list, self.policies,flow.id)
         name = self._readable_flow_name(flow.id,flow_list)
         if not resumed:
-            state.start_active_task(TaskContext(flow_id=flow.id,step_id=flow.start_step().id))
+            state.start_active_task(TaskContext(
+                flow_id=flow.id, step_id=flow.start_step().id, slots=initial_sources(state, flow)
+            ))
         if previous and not resumed:
             self._activate_interrupted_system_task(state,flow_list,
                 interrupted_flow_id=previous.flow_id,interrupted_flow_name=self._readable_flow_name(previous.flow_id,flow_list),

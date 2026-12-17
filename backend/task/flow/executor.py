@@ -71,9 +71,8 @@ class FlowExecutor:
                 if msg.object is not None and msg.object.type not in {'network', 'job'}:
                     raise ValueError('Action returned unsupported object')
             if result.slot_updates:
-                policy = self.policies.get(flow)
-                if policy and state.active_task:
-                    policy.on_output_updates(state)
+                if state.active_task:
+                    invalidate_confirmation(state.active_task)
                 state.set_slots(result.slot_updates)
             if isinstance(current, CollectedSystemContext) and result.messages and state.active_task:
                 message = result.messages[-1]

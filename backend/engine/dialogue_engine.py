@@ -171,7 +171,9 @@ class DialogueEngine:
         if turn_plan.task is not None:
             snapshot = copy.deepcopy((state.active_task, state.paused_tasks, state.active_system_task))
             try:
-                return await run_with_paths(self, state, turn_plan.task.commands, paths)
+                from backend.task.flow.source_selection import ground_sources
+                commands = ground_sources(state, target, turn_plan.task.commands)
+                return await run_with_paths(self, state, commands, paths)
             except ValueError as exc:
                 logger.warning('[参数校验] 流程 {} 的参数未通过校验，已中止本次执行，原因 {}',
                                state.active_task.flow_id if state.active_task else '-',str(exc)[:500])

@@ -5,7 +5,7 @@ from uuid import uuid4
 from backend.domain.messages import BotMessage
 from backend.infrastructure.logging import logger
 from backend.task.action.base import ActionResult
-from backend.task.command.models import SetSlotsCommand, CancelFlowCommand
+from backend.task.command.models import SetSlotsCommand, CancelFlowCommand, ResumeFlowCommand
 from .confirmation import authorize, invalidate_confirmation
 from .parameters import explicit_confirmation
 
@@ -64,10 +64,15 @@ def select(task, index):
 def reply(state, flow):
     """Handle deterministic replies only within the active interaction."""
     task = state.active_task
-    if not task:
-        return None
     message = state.pending_turn.user_message
     text = (message.text or '').strip()
+    if not task:
+        if text in {'继续车流生成', '继续生成车流', '恢复车流生成'}:
+            target = next((t for t in reversed(state.paused_tasks)
+                           if t.flow_id == 'traffic_generation' and t.resume_on_request), None)
+            if target:
+                return [ResumeFlowCommand(command='resume_flow', flow=target.flow_id, task_id=target.task_id)]
+        return None
     req = task.interaction
     if task.action_request_id == message.message_id and task.confirmed_fingerprint:
         return []

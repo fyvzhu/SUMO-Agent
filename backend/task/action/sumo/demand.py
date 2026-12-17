@@ -7,7 +7,7 @@ from backend.domain.messages import BotMessage, FocusedObject
 from backend.infrastructure.logging import logger
 from backend.infrastructure.sumo.demand_skills import checked_catalog, SourceMismatch
 from backend.service.demand_sources import hydrate_sources, remember_sources
-from backend.skill_runtime.demand_models import DemandEdit, DemandQuery
+from backend.skill_runtime.demand_models import DemandEdit, DemandSources
 from backend.task.action.base import Action, ActionResult
 from backend.task.flow.confirmation import confirmed_payload
 from backend.task.flow.demand_policy import EDIT, FIELDS, QUERY
@@ -40,6 +40,10 @@ class PrepareDemand(Action):
         pending = await hydrate_sources(self.manager, state)
         if pending is not None:
             return pending
+        source_text = (
+            f"路网：{task.resources['source_network']['filename']}\n"
+            f"车流：{task.resources['source_demand']['filename']}"
+        )
         edit = task.flow_id == 'traffic_edit'
         key = 'traffic_edit_operation' if edit else 'traffic_query_action'
         labels = EDIT if edit else QUERY
@@ -54,20 +58,28 @@ class PrepareDemand(Action):
                 files = await self.manager.demand_files(state.user_id, state.current_session_id, ids)
             except (ValueError, OSError) as exc:
                 raise SourceMismatch('所选路网或车流已变化或不可用，请核对文件。') from exc
-            params = {**ids, **files, 'operation':op or 'summary', **options}
+            sources = {**ids, **files}
             if op and not edit and not missing:
-                result = await runtime.invoke('traffic-query-skill', params)
+                result = await runtime.invoke('traffic-query-skill', {**sources, 'operation': op, **options})
                 remember_sources(state)
-                return ActionResult(messages=[BotMessage(**result.metadata)])
+                # A read-only answer should not reopen a previous generation form.
+                parent = state.paused_tasks[-1] if state.paused_tasks else None
+                if parent and parent.flow_id == 'traffic_generation' and not parent.waiting_job:
+                    parent.resume_on_request = True
+                    logger.info('[任务挂起] 车流查询已完成，保留未完成的车流生成参数，等待用户主动恢复。')
+                answer = BotMessage(**result.metadata)
+                if slots.get('_paired_network'):
+                    answer.text += '\n\n' + source_text
+                return ActionResult(messages=[answer])
             if not op or missing:
-                catalog = await checked_catalog(DemandQuery(**ids, **files, operation='summary'), runtime)
+                catalog = await checked_catalog(DemandSources(**sources), runtime)
                 remember_sources(state)
                 if not op:
                     items = choice_items(key,labels)
                     for item in items:
                         item['aliases'] = [item['label'].split('（')[0]]
                     question = '请选择车流修改操作：' if edit else '请选择车流查询内容：'
-                    return ask(task, '路网与车流匹配校验通过。'+question, items=items, slot=key)
+                    return ask(task, source_text + '\n路网与车流匹配校验通过。'+question, items=items, slot=key)
                 prompt = PROMPTS[missing]
                 if missing == 'vehicle_mix':
                     counts = Counter(v.vclass for v in catalog.vehicles)
@@ -76,7 +88,7 @@ class PrepareDemand(Action):
                     prompt = f'当前共{len(catalog.vehicles)}辆车，'+'、'.join(parts)+'。\n'+prompt
                 return ask(task, prompt, slot=missing)
             from backend.infrastructure.sumo.traffic_edit import preview_edit
-            model = DemandEdit.model_validate(params)
+            model = DemandEdit(**sources, operation=op, **options)
             catalog = await checked_catalog(model, runtime)
             remember_sources(state)
             preview = await asyncio.to_thread(preview_edit, catalog, model.options())

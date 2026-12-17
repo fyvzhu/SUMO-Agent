@@ -44,6 +44,12 @@ class OutputRun:
             self.marker.unlink()
             raise ValueError('禁止覆盖已有 manifest') from exc
 
+    async def notify(self, message, progress):
+        self.content['progress'] = message
+        self.save()
+        if progress is not None:
+            await progress(message)
+
     def save(self, content=None):
         if content is not None:
             self.content = content

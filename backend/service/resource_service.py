@@ -1,7 +1,7 @@
 """Resolve untrusted object ids and bind verified resources to declared task roles."""
 
 import asyncio
-from backend.domain.resources import ResourceRef
+from backend.domain.resources import ResourceRef, resource_aliases
 from backend.domain.messages import BotMessage, FocusedObject
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.operation_labels import field_name
@@ -67,16 +67,7 @@ def bind(engine, state, record, kind, role):
                 raise ValueError('请选择不同的路网进行对比。')
             updates = {'other_network_id': ref.resource_id}
         else:
-            aliases = [
-                v
-                for v in (
-                    ref.resource_id,
-                    record.get('filename'),
-                    record.get('name'),
-                    record.get('parameters', {}).get('network_name'),
-                )
-                if v
-            ]
+            aliases = resource_aliases(record)
             previous = (
                 task.slots.get('network_reference')
                 or task.slots.get('network_id')
@@ -135,7 +126,7 @@ async def handle_resource(engine, state, message):
         # A generated ROU's inventory network_id is its own resource id.
         verified.attributes.pop('network_id', None)
         if parent := record.get('parameters', {}).get('parent_network_id'):
-            verified.attributes['network_id'] = parent
+            verified.attributes['parent_network_id'] = parent
     if not task or kind == 'job':
         if not task and kind in {'network', 'demand'}:
             from .demand_sources import pair_selection

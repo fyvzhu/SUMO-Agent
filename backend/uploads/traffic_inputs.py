@@ -1,6 +1,7 @@
 """Immutable role-tagged input assets, isolated by owner and conversation."""
 
 import hashlib, json, os, re, shutil, uuid
+from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.sumo.traffic_io import _xml_root, inspect_input
 from backend.infrastructure.logging import logger
 from .parsing import upload_limit
@@ -100,8 +101,7 @@ class TrafficInputs:
                 raise ValueError('输入不属于当前用户或会话')
             if (directory / 'original').stat().st_size > upload_limit(descriptor['name']):
                 raise ValueError('存储文件大小异常')
-            with (directory / 'original').open('rb') as stream:
-                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            digest = file_sha256(directory / 'original')
             if digest != metadata['sha256'] or descriptor.get('sha256', digest) != digest:
                 raise ValueError('输入完整性检查失败')
             if verify_origin and (origin := metadata.get('_local_origin')):

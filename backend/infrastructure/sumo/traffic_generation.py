@@ -1,5 +1,6 @@
 """Seven controlled entrypoints share validation, never infer success from a file alone."""
-import asyncio,hashlib,random
+import asyncio, random
+from backend.infrastructure.artifacts import file_sha256
 from pathlib import Path
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.output import OutputRun
@@ -9,11 +10,11 @@ from .traffic_common import route_and_validate,load_sumo_lib
 
 async def generate_traffic(parameters,output_dir,runtime,version,progress=None,**options):
     parameters.validate_complete()
-    data=await asyncio.to_thread(Path(parameters.source_file).read_bytes)
-    if hashlib.sha256(data).hexdigest()!=parameters.source_sha256:raise ValueError('源路网版本已改变，请重新确认车流生成')
+    if await asyncio.to_thread(file_sha256, Path(parameters.source_file)) != parameters.source_sha256:
+        raise ValueError('源路网版本已改变，请重新确认车流生成')
     run=OutputRun(output_dir,**options)
     run.content.update(parameters={k:v for k,v in parameters.model_dump(mode='json').items() if k not in {'source_file','input_files'}},
-        input_sha256={role:hashlib.sha256(Path(file).read_bytes()).hexdigest() for role,file in parameters.input_files.items()})
+        input_sha256={role:file_sha256(Path(file)) for role,file in parameters.input_files.items()})
     run.save()
     try:
         sumolib=load_sumo_lib(runtime)
@@ -43,8 +44,7 @@ async def generate_traffic(parameters,output_dir,runtime,version,progress=None,*
             raise ValueError('发布车辆数与已试跑的泊松样本不符')
         if parameters.method != 'random' and parameters.vehicle_count is not None and count!=parameters.vehicle_count:raise ValueError('实际车辆数与用户指定总数不符')
         if report.get('expected_exact_count') is not None and count!=report['expected_exact_count']:raise ValueError('数据记录或数量与生成车辆数不符')
-        with routes.open('rb') as stream:
-            checksum = (await asyncio.to_thread(hashlib.file_digest, stream, 'sha256')).hexdigest()
+        checksum = await asyncio.to_thread(file_sha256, routes)
         metadata={**run.content,'demand_sha256':checksum,'skill':TRAFFIC_SKILLS[parameters.method],'skill_version':version,'status':'SUCCESS',
             'validated':True,'vehicle_count':count,'begin':parameters.begin,'end':parameters.end,'method':parameters.method,
             'arrival_process':('sumo_flow' if parameters.method == 'od_pair' else

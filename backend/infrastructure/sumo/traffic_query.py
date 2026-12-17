@@ -73,48 +73,69 @@ def _type_list(counts, limit=10):
     return [_item(label, n) for label, n in top]
 
 
-def _describe(items):
-    return "、".join(f"{item['label']} {item['count']} 辆" for item in items)
+_CLASS_NAMES = {
+    "passenger": "乘用车", "bus": "公交车", "truck": "货车", "bicycle": "自行车",
+    "motorcycle": "摩托车", "taxi": "出租车", "delivery": "配送车", "coach": "长途客车",
+    "trailer": "挂车", "emergency": "应急车辆", "evehicle": "电动车", "moped": "轻便摩托车",
+}
 
 
 def _seconds(value):
     return format(Decimal(str(value)).normalize(), "f")
 
 
-def _summary(net, vehicles):
+def _vehicle_total(net, vehicles):
     times = [v.depart for v in vehicles if v.depart is not None]
-    pairs = {(v.origin, v.destination) for v in vehicles}
-    classes = Counter(v.vclass for v in vehicles)
     edges = Counter()
     for vehicle in vehicles:
         edges.update(dict.fromkeys(vehicle.edges, 1))
-    text = (f"计划车辆共 {len(vehicles)} 辆，车辆类别 {len(classes)} 种，"
-            f"车型编号 {len({v.type_id for v in vehicles})} 种。"
-            f"起点 {len({a for a, _ in pairs})} 个，终点 {len({b for _, b in pairs})} 个，"
-            f"起终点组合（OD）共 {len(pairs)} 组。")
-    if classes:
-        text += f"按车辆类别统计，{_describe(_type_list(classes))}。"
+    lines = [
+        "车辆总数", "",
+        "1. 车辆概况",
+        f"- 车辆总数：{len(vehicles)} 辆",
+        "",
+        "2. 发车时间",
+    ]
     if times:
-        text += f"最早发车 {_seconds(min(times))} 秒，最晚发车 {_seconds(max(times))} 秒。"
+        lines.extend([f"- 最早发车时间：{_seconds(min(times))} 秒",
+                      f"- 最晚发车时间：{_seconds(max(times))} 秒"])
+    else:
+        lines.append("- 暂无明确的计划发车时间")
     if len(times) < len(vehicles):
-        text += f"{len(vehicles) - len(times)} 辆发车时间未定。"
+        lines.append(f"- {len(vehicles) - len(times)} 辆发车时间未定。")
+    lines.extend(["", "3. 道路车流"])
     if edges:
         eid, count = edges.most_common(1)[0]
-        text += f"计划途经车辆最多的路段为 {eid}，共 {count} 辆。"
-    return text + _path_note(vehicles), _edges(net, "heatmap", "各路段计划途经车辆数", edges)
+        lines.extend([f"- 途经车辆最多的路段：{eid}", f"- 途经车辆数量：{count} 辆"])
+    else:
+        lines.append("- 暂无完整的计划路线可供统计")
+    if note := _path_note(vehicles):
+        lines.append(f"- {note}")
+    return "\n".join(lines), _edges(net, "heatmap", "各路段计划途经车辆数", edges)
 
 
 def _types(vehicles):
-    def percentages(parts):
-        return "、".join(f"{i['label']} {i['count']} 辆（{i['count']/len(vehicles):.1%}）" for i in parts)
-
-    items = _type_list(Counter(v.vclass for v in vehicles))
-    ids = _type_list(Counter(v.type_id for v in vehicles))
-    text = f"计划车辆共 {len(vehicles)} 辆。"
-    if items:
-        text += f"按车辆类别（vClass）统计，{percentages(items)}。"
-        text += f"按车型编号（vType）统计，{percentages(ids)}。"
-    return text, {"kind": "donut", "title": "计划车型占比", "items": items}
+    classes = Counter(v.vclass for v in vehicles)
+    type_ids = Counter(v.type_id for v in vehicles)
+    total = len(vehicles)
+    items = _type_list(classes)
+    lines = [
+        "车型分布",
+        f"- 计划车辆总数：{total} 辆",
+        f"- 车辆类别数量：{len(classes)} 种",
+        f"- 车型编号数量：{len(type_ids)} 种",
+    ]
+    for title, rows, names in [("车辆类别（vClass）", items, _CLASS_NAMES),
+                               ("车型编号（vType）", _type_list(type_ids), {})]:
+        if not rows:
+            continue
+        lines.extend(["", title])
+        for row in rows:
+            key, count = row["label"], row["count"]
+            label = f"{names[key]}（{key}）" if key in names else f"{key} "
+            percent = f"{100 * count / total:.2f}".rstrip("0").rstrip(".")
+            lines.append(f"- {label}{count} 辆，占比 {percent}%")
+    return "\n".join(lines), {"kind": "donut", "title": "计划车型占比", "items": items}
 
 
 def _departures(vehicles, interval):
@@ -153,11 +174,17 @@ def _departures(vehicles, interval):
 def _od(net, vehicles):
     counts = Counter((v.origin, v.destination) for v in vehicles)
     pairs = counts.most_common(10)
-    text = f"计划起终点（OD）共 {len(counts)} 组，合计 {len(vehicles)} 辆。"
-    if len(counts) > 10:
-        text += "以下为车辆数最多的 10 组。"
-    text += "".join(f"\n{a} → {b}　{n} 辆" for (a, b), n in pairs)
-    return text, _od_map(net, pairs)
+    lines = [
+        "OD 分布",
+        f"- 计划车辆总数：{len(vehicles)} 辆",
+        f"- 起点数量：{len({a for a, _ in counts})} 个",
+        f"- 终点数量：{len({b for _, b in counts})} 个",
+        f"- 起终点组合（OD）：{len(counts)} 组",
+    ]
+    if len(counts) > len(pairs):
+        lines.append("以下为车辆数最多的 10 组。")
+    lines.extend(f"{a} → {b}　{n} 辆" for (a, b), n in pairs)
+    return "\n".join(lines), _od_map(net, pairs)
 
 
 def _usage(catalog, vehicles, road):
@@ -239,9 +266,9 @@ def query_demand(catalog, options: dict) -> dict:
 
     vehicles = tuple(catalog.vehicles)
     net = catalog.net
-    match options.get("operation", "summary"):
-        case "summary":
-            result = _summary(net, vehicles)
+    match options.get("operation"):
+        case "vehicle_total":
+            result = _vehicle_total(net, vehicles)
         case "vehicle_types":
             result = _types(vehicles)
         case "time_distribution":

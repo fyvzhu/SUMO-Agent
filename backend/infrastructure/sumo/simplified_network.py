@@ -23,12 +23,7 @@ async def generate_simplified_network(parameters: SimplifiedNetworkParameters, o
     run.content['parameters'] = parameters.model_dump(mode='json')
     run.save()
     try:
-        async def notify(message):
-            run.content['progress'] = message
-            run.save()
-            if progress is not None:
-                await progress(message)
-        await notify('正在生成双向网格路网')
+        await run.notify('正在生成双向网格路网', progress)
         logger.info('[简化路网] 调用 netgenerate 生成 {}×{} 双向网格，间距 {} 米，每方向 {} 车道。',
                     parameters.nx, parameters.ny, parameters.road_length_m, parameters.lanes)
         path = run.reserve('.net.xml', 'simplified_network')
@@ -46,7 +41,7 @@ async def generate_simplified_network(parameters: SimplifiedNetworkParameters, o
                     run.content['conversion_log'] = log_path.read_text(encoding='utf-8')
                     run.save()
         ET.parse(path).write(path, encoding='utf-8', xml_declaration=True)
-        await notify('正在检查 SUMO 加载、连通性和严格路径探测')
+        await run.notify('正在检查 SUMO 加载、连通性和严格路径探测', progress)
         from .network_processing import condition_network
         # The user's nx*m contract must retain every generated grid road.
         processing = await condition_network(path, ['passenger'], sumo_home, progress=progress, extract_core=False)

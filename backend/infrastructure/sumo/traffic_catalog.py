@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import math
 import xml.etree.ElementTree as ET
 from collections import deque
@@ -10,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.logging import logger
 from .environment import find_binary
 from .process_runner import run_process
@@ -47,8 +47,7 @@ class DemandCatalog:
 
 def _digest(path):
     try:
-        with path.open('rb') as stream:
-            return hashlib.file_digest(stream, 'sha256').hexdigest()
+        return file_sha256(path)
     except OSError as exc:
         logger.warning('[车流校验] 读取源文件失败，原因 {}。', exc)
         raise ValueError('路网或车流文件不可用，请重新提供。') from exc

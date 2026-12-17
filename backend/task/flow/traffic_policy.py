@@ -4,7 +4,8 @@ import json
 import re
 from pydantic import TypeAdapter
 from backend.skill_runtime.traffic_models import TrafficRequest
-from .confirmation import invalidate_confirmation
+from .policies import PreparedPolicy
+from .source_selection import reset_changed_network
 
 
 def od_quantity(text):
@@ -39,7 +40,7 @@ def explicit_resource_bindings(text):
         return {}
 
 
-class TrafficPolicy:
+class TrafficPolicy(PreparedPolicy):
     def validate_updates(self, state, updates):
         fields = set(TrafficRequest.model_fields) | {
             'network_reference',
@@ -118,24 +119,18 @@ class TrafficPolicy:
                     s.pop(key, None)
             if method != 'detector':
                 s.pop('engine', None)
-        reference = updates.get('network_reference') or updates.get('network_id')
-        if reference and reference != s.get('network_id') and reference not in s.get('_network_aliases', []):
-            if s.get('network_id'):
-                for key in ('origin', 'destination', 'via_edge_ids'):
-                    s.pop(key, None)
-                if s.get('inputs', {}).get('zones', '').startswith('admin_'):
-                    s['inputs'].pop('zones')
-                for role in ('edge_od', 'route_pool', 'detectors', 'counts', 'turns', 'inflows'):
-                    s.get('inputs', {}).pop(role, None)
-                    task.resources.pop(role, None)
-            for key in ('network_id', 'network_reference', '_network_aliases'):
+        had_network = bool(s.get('network_id'))
+        if reset_changed_network(task, updates) and had_network:
+            for key in ('origin', 'destination', 'via_edge_ids'):
                 s.pop(key, None)
-            task.resources.pop('source_network', None)
+            if s.get('inputs', {}).get('zones', '').startswith('admin_'):
+                s['inputs'].pop('zones')
+            for role in ('edge_od', 'route_pool', 'detectors', 'counts', 'turns', 'inflows'):
+                s.get('inputs', {}).pop(role, None)
+                task.resources.pop(role, None)
         for key in ('traffic_level', 'vehicle_count', 'rate_vph'):
             if key not in updates and updates.keys() & {'traffic_level', 'vehicle_count', 'rate_vph'}:
                 s.pop(key, None)
-        if s.get('upload_role') == 'source_network' and 'network_id' in updates:
-            s.pop('upload_role', None)
         if s.get('upload_role') in updates.get('inputs', {}):
             s.pop('upload_role', None)
         inputs = {**s.pop('inputs', {}), **updates.pop('inputs', {})}
@@ -144,15 +139,4 @@ class TrafficPolicy:
             inputs.pop(role)
         if inputs:
             s['inputs'] = inputs
-        s.update(updates)
-        invalidate_confirmation(task)
-        task.step_id = 'prepare'
-        if state.active_system_task and state.active_system_task.flow_id == 'system_collect_information':
-            state.end_active_system_task()
-
-    def on_output_updates(self, state):
-        invalidate_confirmation(state.active_task)
-
-    def on_resume(self, state, flow):
-        invalidate_confirmation(state.active_task)
-        state.active_task.step_id = 'prepare'
+        self.commit_updates(state, updates)

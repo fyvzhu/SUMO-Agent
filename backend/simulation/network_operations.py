@@ -1,6 +1,7 @@
 """Owned artifact resolution for query and versioned edit operations."""
 import asyncio
 import hashlib
+from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.sumo.network_query import NetworkCatalog
 from backend.skill_runtime.query_models import QueryRequest
 from backend.skill_runtime.edit_models import EditParameters
@@ -101,10 +102,8 @@ class NetworkOperations:
     async def matching_networks(self,owner_id,reference,session_id=None):
         """Resolve exact names only inside this owner's successful resources."""
         records=await self.list_networks(owner_id,**({'session_id':session_id} if session_id else {}))
-        by_id=[record for record in records if record['id']==reference]
-        if by_id:return by_id
-        return [record for record in records if reference in {
-            record.get('filename'),record.get('name'),record.get('parameters',{}).get('network_name')}]
+        from backend.domain.resources import matching_resources
+        return matching_resources(records, reference)
 
     async def source_catalog(self, owner_id, network_id):
         path = await self.artifact(owner_id, network_id, 'network')
@@ -164,7 +163,7 @@ class NetworkOperations:
         output_dir=parameters.pop('output_dir',None)
         model = EditParameters.model_validate({**parameters, 'source_file': str(path)})
         model.validate_complete()
-        if hashlib.sha256(await asyncio.to_thread(path.read_bytes)).hexdigest() != model.source_sha256:
+        if await asyncio.to_thread(file_sha256, path) != model.source_sha256:
             raise ValueError('源路网已发生变化，请重新查询并确认。')
         data = model.model_dump(mode='json', exclude_none=True)
         data.pop('source_file')

@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from backend.model.job_record import JobRecord
 from backend.model.network_record import NetworkRecord
 from backend.simulation.resources import public_metadata, safe_text
-from backend.infrastructure.artifacts import write_manifest
+from backend.infrastructure.artifacts import file_sha256, write_manifest
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.operation_labels import job_label
 
@@ -112,7 +112,7 @@ class Worker:
 
     async def _prepare_background(self,network_id):
         """Background work never occupies the road worker or changes road/job status."""
-        import hashlib,tempfile
+        import tempfile
         from backend.skill_runtime.models import SkillResult
         from backend.infrastructure.sumo.background import prepare_result_background,inherit_background
         with logger.contextualize(job_id='background-'+network_id):
@@ -140,7 +140,7 @@ class Worker:
                                    if k not in ('metadata','log')}
                         if any(not p.is_relative_to(directory) or not p.is_file() for p in artifacts.values()):
                             raise ValueError('Background source artifact is unavailable')
-                        source_hash=hashlib.sha256(artifacts['network'].read_bytes()).hexdigest()
+                        source_hash = await asyncio.to_thread(file_sha256, artifacts['network'])
                         metadata={**metadata,**checkpoint}
                         parent_artifacts=None
                         if parent_id:
@@ -153,7 +153,7 @@ class Worker:
                             if any(not p.is_relative_to(parent_directory) or not p.is_file() for p in parent_artifacts.values()):
                                 raise ValueError('Background parent artifact is unavailable')
                             expected=json.loads(row.parameters_json).get('source_sha256')
-                            if expected and hashlib.sha256(parent_artifacts['network'].read_bytes()).hexdigest()!=expected:
+                            if expected and await asyncio.to_thread(file_sha256, parent_artifacts['network']) != expected:
                                 raise ValueError('Background parent version changed')
                             metadata.update(bbox=parent_meta.get('bbox'),download_source=parent_meta.get('download_source'))
                 # Conversion writes to a private temporary folder; publication is guarded
@@ -172,7 +172,7 @@ class Worker:
                     async with self._lock:
                         async with self.session_factory() as session:
                             row=await session.get(NetworkRecord,network_id)
-                            if row is None or row.status!='SUCCESS' or hashlib.sha256(artifacts['network'].read_bytes()).hexdigest()!=source_hash:
+                            if row is None or row.status!='SUCCESS' or await asyncio.to_thread(file_sha256, artifacts['network']) != source_hash:
                                 logger.warning('[背景处理] 源路网已变更或删除，放弃本次背景结果，路网 {}',network_id)
                                 return
                             current=json.loads(row.metadata_json);files=json.loads(row.artifacts_json)

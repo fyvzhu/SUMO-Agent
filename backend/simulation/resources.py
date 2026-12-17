@@ -7,6 +7,7 @@ from pathlib import Path, PureWindowsPath
 
 from sqlalchemy import select
 
+from backend.infrastructure.artifacts import file_sha256
 from backend.model.network_record import NetworkRecord
 
 ZONE_ARTIFACTS = ('taz', 'zones_geojson', 'zones_shp', 'zone_ids')
@@ -280,6 +281,6 @@ class ResourceAccess:
             if params.get('network_type') == 'uploaded' and kind == 'network':
                 import asyncio
                 expected = json.loads(row.metadata_json)['source_sha256']
-                if await asyncio.to_thread(lambda: hashlib.sha256(path.read_bytes()).hexdigest()) != expected:
+                if await asyncio.to_thread(file_sha256, path) != expected:
                     raise ValueError('上传的路网内容已变化，请重新上传。')
             return path

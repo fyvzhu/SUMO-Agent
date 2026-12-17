@@ -29,3 +29,14 @@ class ResourceRef:
 
     def to_dict(self):
         return asdict(self)
+
+
+def resource_aliases(row):
+    """Exact, session-scoped resource labels shared by selection and rebinding."""
+    return [name for name in (row['id'], row.get('filename'), row.get('name'),
+                               row.get('parameters', {}).get('network_name')) if name]
+
+
+def matching_resources(rows, reference):
+    by_id = [row for row in rows if row['id'] == reference]
+    return by_id or [row for row in rows if reference in resource_aliases(row)]

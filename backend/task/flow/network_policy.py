@@ -57,13 +57,9 @@ class NetworkPolicy:
         if state.active_system_task and state.active_system_task.flow_id == 'system_collect_information':
             state.end_active_system_task()
 
-    def on_output_updates(self, state):
-        invalidate_confirmation(state.active_task)
-
     def on_resume(self,state,flow):
         task=state.active_task
         if task.step_id in {'confirm','submit'}:
-            invalidate_confirmation(task)
             task.step_id=flow.start_step().id
 
     def handles_turn(self, state):

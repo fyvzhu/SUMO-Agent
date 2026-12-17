@@ -56,6 +56,8 @@ def link_dependency(state, flow, messages, flows):
     if not state.paused_tasks or not flow.produces:
         return
     parent = state.paused_tasks[-1]
+    if parent.resume_on_request:
+        return
     request = parent.interaction
     if request.get('kind') != 'resource':
         return

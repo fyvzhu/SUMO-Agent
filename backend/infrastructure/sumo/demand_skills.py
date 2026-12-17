@@ -1,11 +1,12 @@
 """Run only on server-resolved sources with the exact revisions shown to the user."""
 import asyncio
-import hashlib
 import shutil
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
+from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.logging import logger
+from backend.skill_runtime.demand_models import DemandSources
 from backend.skill_runtime.models import SkillResult
 from backend.skill_runtime.output import OutputRun
 from .traffic_catalog import load_catalog
@@ -15,7 +16,7 @@ class SourceMismatch(ValueError):
     """A replacement input is needed; preserve the user's operation."""
 
 
-async def checked_catalog(parameters, runtime):
+async def checked_catalog(parameters: DemandSources, runtime):
     try:
         catalog = await load_catalog(parameters.source_file, parameters.demand_file, runtime)
     except ValueError as exc:
@@ -29,8 +30,8 @@ async def query_skill(parameters, output_dir, runtime, version, progress, **kwar
     from .traffic_query import query_demand
     catalog = await checked_catalog(parameters, runtime)
     result = await asyncio.to_thread(query_demand, catalog, parameters.options())
-    logger.info('[车流查询] 已按 {} 对 {} 条计划需求完成统计，返回文字及可用图表。',
-                parameters.operation, len(catalog.vehicles))
+    logger.info('[车流查询] 完成 {} 查询，共统计 {} 辆计划车辆，图表类型为 {}。',
+                parameters.operation, len(catalog.vehicles), (result["chart"] or {}).get("kind", "无"))
     return SkillResult({}, result)
 
 
@@ -38,8 +39,7 @@ def _publish(run, source):
     target = run.directory / f'edited_traffic_{run.stamp}.rou.xml'
     with source.open('rb') as data, target.open('xb') as dest:
         shutil.copyfileobj(data, dest)
-    with target.open('rb') as data:
-        return target, hashlib.file_digest(data, 'sha256').hexdigest()
+    return target, file_sha256(target)
 
 
 async def edit_skill(parameters, output_dir, runtime, version, progress, **kwargs):

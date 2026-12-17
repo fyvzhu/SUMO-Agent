@@ -10,7 +10,8 @@ class VehicleShare(BaseModel):
     percentage: StrictInt | StrictFloat
 
 
-class DemandParameters(BaseModel):
+class DemandSources(BaseModel):
+    """Session-owned files and their revisions, independent of the requested operation."""
     model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False, str_strip_whitespace=True)
     network_id: str
     demand_id: str
@@ -18,15 +19,17 @@ class DemandParameters(BaseModel):
     demand_file: str
     source_sha256: str = Field(pattern='^[0-9a-f]{64}$')
     demand_sha256: str = Field(pattern='^[0-9a-f]{64}$')
+
+
+class DemandParameters(DemandSources):
     road: str | None = None
 
     def options(self):
-        return self.model_dump(exclude_none=True, exclude={
-            'network_id','demand_id','source_file','demand_file','source_sha256','demand_sha256'})
+        return self.model_dump(exclude_none=True, exclude=set(DemandSources.model_fields))
 
 
 class DemandQuery(DemandParameters):
-    operation: Literal['summary','vehicle_types','time_distribution','od_distribution',
+    operation: Literal['vehicle_total','vehicle_types','time_distribution','od_distribution',
                        'edge_usage','vehicle_route','turn_ratio']
     vehicle_id: str | None = None
     junction_id: str | None = None

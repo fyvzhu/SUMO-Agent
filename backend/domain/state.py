@@ -189,6 +189,10 @@ class DialogueState:
         for i in range(len(self.paused_tasks)-1,-1,-1):
             task = self.paused_tasks[i]
             if (not flow_id or task.flow_id==flow_id) and (not task_id or task.task_id==task_id):
+                # Explicit resume commands resolve the target task ID before restoring it.
+                if task.resume_on_request and not task_id:
+                    return False
+                task.resume_on_request = False
                 self.active_task = self.paused_tasks.pop(i)
                 return True
         return False

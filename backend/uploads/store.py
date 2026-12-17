@@ -9,6 +9,7 @@ import shutil
 import uuid
 from pathlib import Path
 
+from backend.infrastructure.artifacts import file_sha256
 from .parsing import MAX_UPLOAD_BYTES, merge_boxes, parse_upload
 from .traffic_inputs import TrafficInputs
 
@@ -86,7 +87,7 @@ class UploadStore(TrafficInputs):
             if metadata.get("owner") != owner or (task_id is not None and metadata.get("task_id") != task_id):
                 raise ValueError("Upload is unavailable for this owner or task")
             descriptor = metadata["descriptor"]
-            if descriptor.get("id") != upload_id or hashlib.sha256(original_path.read_bytes()).hexdigest() != metadata["sha256"]:
+            if descriptor.get("id") != upload_id or file_sha256(original_path) != metadata["sha256"]:
                 raise ValueError("Stored upload integrity check failed")
             descriptor["bbox"] = merge_boxes([descriptor["bbox"]])
             if zone_ids is not None:

@@ -1,4 +1,5 @@
 """Shared timestamp and atomic manifest writing for owned output directories."""
+import hashlib
 import json
 import os
 import tempfile
@@ -8,6 +9,11 @@ from pathlib import Path
 
 SHANGHAI = timezone(timedelta(hours=8), 'Asia/Shanghai')
 STAMP_FORMAT = '%Y%m%d_%H%M%S_%f'
+
+
+def file_sha256(path: Path) -> str:
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def atomic_replace(source, target):

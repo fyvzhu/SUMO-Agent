@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.edit_models import EditParameters, VEHICLE_CLASSES
 from backend.skill_runtime.operation_labels import EDIT_LABELS
@@ -592,11 +593,6 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
     target = run.directory / f'edited_network_{run.stamp}.net.xml'
     published = False
     staging = None
-    async def notify(message):
-        run.content['progress'] = message
-        run.save()
-        if progress is not None:
-            await progress(message)
     phase = '读取源路网'
     async def execute(command, directory, name):
         log_file = directory / (name + '.log')
@@ -616,7 +612,7 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
             run.save()
     try:
         logger.info('[路网读取] 已核对源文件版本和修改目标，准备执行{}。', EDIT_LABELS[parameters.operation])
-        await notify('正在导出源路网并解析精确编辑目标')
+        await run.notify('正在导出源路网并解析精确编辑目标', progress)
         # SUMO's Windows PlainXML config exporter cannot write some Unicode paths.
         # Use its system temporary directory and stage publication separately.
         with tempfile.TemporaryDirectory(prefix='sumo-edit-') as temporary:
@@ -628,7 +624,7 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
             else:
                 snapshot = directory / 'source.net.xml'
                 # Hash the exact immutable bytes passed to SUMO immediately before execution.
-                if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
+                if file_sha256(source) != source_hash:
                     raise ValueError('Source SHA256 changed before execution')
                 if parameters.name_overlay:
                     ET.ElementTree(root).write(snapshot,encoding='utf-8',xml_declaration=True)
@@ -653,7 +649,7 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
                                 EDIT_LABELS[parameters.operation], len(resolved.get('rebuilt_junction_ids', [])))
                 for kind, element in roots.items():
                     ET.ElementTree(element).write(paths[kind], encoding='utf-8', xml_declaration=True)
-                await notify('正在重建路口、车道连接和信号灯依赖')
+                await run.notify('正在重建路口、车道连接和信号灯依赖', progress)
                 command = [str(binary), '--node-files', str(paths['nod']), '--edge-files', str(paths['edg']),
                     '--connection-files', str(paths['con']), '--tllogic-files', str(paths['tll']),
                     '--output.street-names', 'true', '--offset.disable-normalization', 'true', '--output-file', str(candidate)]
@@ -688,7 +684,7 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
                     target_location.attrib.update(source_location.attrib)
                     if boundary:target_location.set('convBoundary',boundary)
                     ET.ElementTree(candidate_root).write(candidate,encoding='utf-8',xml_declaration=True)
-            await notify('正在执行 SUMO 加载和路径诊断')
+            await run.notify('正在执行 SUMO 加载和路径诊断', progress)
             from .network_processing import condition_network
             phase = '路网校验'
             processing = await condition_network(candidate, parameters.vehicle_classes,
@@ -710,7 +706,7 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
                         len(diff['added_connections']), len(diff['deleted_connections']))
             report = processing['validation']
             run.content['processing'] = processing
-            if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
+            if file_sha256(source) != source_hash:
                 raise ValueError('Source changed during editing; candidate was not published')
             phase = '保存新路网'
             tool_version = await run_process([str(binary), '--version'])
@@ -724,7 +720,7 @@ async def edit_network(parameters: EditParameters, output_dir: Path, runtime, ve
             published = True
             metadata = {**run.content, 'status':'SUCCESS', 'validated':True, 'validation':report,
                 'quality_status':report['status'], 'validation_status':report['status'], **report['statistics'],
-                'artifacts': {'network':target.name}, 'output_sha256': hashlib.sha256(candidate.read_bytes()).hexdigest(),
+                'artifacts': {'network':target.name}, 'output_sha256': file_sha256(candidate),
                 'sumo_version': tool_version.strip().splitlines()[0], 'netconvert_binary':str(binary),
                 'finished_at':datetime.now(timezone.utc).isoformat(), 'timezone':'Asia/Shanghai'}
         run.finish(metadata)

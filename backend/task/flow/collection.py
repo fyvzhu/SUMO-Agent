@@ -1,6 +1,7 @@
 """Resolve references from explicit inputs, the current session or a typed prompt."""
 
-from backend.domain.resources import ResourceRef
+from backend.domain.messages import FocusedObject
+from backend.domain.resources import ResourceRef, resource_aliases
 from backend.infrastructure.logging import logger
 from .interaction import ask
 
@@ -14,8 +15,6 @@ async def resolve_network(state, manager, role='source_network'):
     reference = slots.get(slot)
     if not secondary:
         reference = slots.get('network_reference') or reference or slots.get('network_name')
-        if not choose_network and not reference and state.focused_object and state.focused_object.type == 'network':
-            reference = state.focused_object.id
     scope = dict(session_id=state.current_session_id)
     if slots.get('upload_role') == role:
         reference = None
@@ -26,19 +25,12 @@ async def resolve_network(state, manager, role='source_network'):
         matches = await manager.list_networks(state.user_id, **scope)
     if secondary:
         matches = [row for row in matches if row['id'] != slots.get('network_id')]
-    if len(matches) == 1 and (reference or not (secondary or choose_network)):
+    if reference and len(matches) == 1:
         row = matches[0]
         if not secondary:
-            slots['_network_aliases'] = [
-                v
-                for v in (
-                    row['id'],
-                    row.get('filename'),
-                    row.get('name'),
-                    row.get('parameters', {}).get('network_name'),
-                )
-                if v
-            ]
+            slots['_network_aliases'] = resource_aliases(row)
+            state.set_focused_object(FocusedObject(id=row['id'], type='network',
+                                                   title=row.get('filename') or row.get('name') or row['id']))
             slots.pop('network_reference', None)
             slots.pop('network_name', None)
         slots[slot] = row['id']
@@ -55,8 +47,7 @@ async def resolve_network(state, manager, role='source_network'):
         text = f'未找到当前会话中的路网“{reference}”，请重新选择路网'
     elif not matches and not secondary:
         text = '当前没有可用路网，请提供路网'
-    if choose_network:
-        logger.info('[路网选择] 本次车流生成尚未绑定路网，已提供 {} 个候选和路网上传入口。', len(matches))
+    logger.info('[路网选择] {} 等待用户选择 {}，已提供 {} 个候选和上传入口。', task.flow_id, role, len(matches))
     items = [
         {'label': f"{n.get('filename') or n.get('name') or '路网'}（{n['id']}）", 'updates': {slot: n['id']}}
         for n in matches

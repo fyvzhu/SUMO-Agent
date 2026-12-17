@@ -39,19 +39,22 @@ const normalize = (message, index) => ({ ...message, id: message.id || `history-
 function syncJobNotifications() {
   // Job SQL rows persist the result; reconstruct notifications on history reload
   // without storing transient polling messages or inventing user turns.
-  const referenced = new Set(messages.value.filter((m) => m.object?.type === 'job').map((m) => m.object.id))
-  for (const job of [...jobs.value].reverse()) {
-    const id = jobId(job), notificationId = `job-result-${id}`
-    for (const message of messages.value) {
-      if (message.object?.type === 'job' && message.object.id === id) {
-        message.object.attributes = { ...message.object.attributes, status: job.status }
-      }
-    }
-    if (!referenced.has(id) || !job.notification || !['SUCCESS', 'FAILED', 'CANCELED'].includes(job.status)) continue
-    if (messages.value.some((m) => m.id === notificationId)) continue
+  const byId = new Map(jobs.value.map(job => [jobId(job), job]))
+  const existing = new Set(messages.value.map(message => message.id))
+  // Insert immediately after the submitting message so a reload never buries a newer reply.
+  for (let index = 0; index < messages.value.length; index++) {
+    const message = messages.value[index]
+    if (message.object?.type !== 'job') continue
+    const id = message.object.id, job = byId.get(id)
+    if (!job) continue
+    message.object.attributes = { ...message.object.attributes, status: job.status }
+    const notificationId = `job-result-${id}`
+    if (message.role !== 'assistant' || existing.has(notificationId) || !job.notification ||
+        !['SUCCESS', 'FAILED', 'CANCELED'].includes(job.status)) continue
+    existing.add(notificationId)
     const params=job.parameters??{}
     const visualization=job.status==='SUCCESS' && params.network_type==='edited' ? {network_id:job.network_id,other_network_id:params.parent_network_id,operation:'diff',stage:'actual',title:'查看实际修改前后对比'}:null
-    messages.value.push({ id: notificationId, role: 'assistant', text: job.notification, visualization, chart: job.chart })
+    messages.value.splice(index + 1, 0, { id: notificationId, role: 'assistant', text: job.notification, visualization, chart: job.chart })
   }
 }
 function context() { return { version: epoch, sender: userId.value.trim(), signal: controller.signal,session:selectedSession.value } }

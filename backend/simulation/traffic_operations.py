@@ -1,6 +1,6 @@
 """Owner/session/version bound demand submission on the existing durable queue."""
 import asyncio
-import hashlib
+from backend.infrastructure.artifacts import file_sha256
 from backend.skill_runtime.traffic_models import TrafficRequest
 from backend.simulation.resources import JobConflictError
 
@@ -16,7 +16,7 @@ class TrafficOperations:
                     raise MissingInput('zones', '自动分区不属于当前会话的真实路网，请提供交通分区文件。')
                 path = await self.artifact(owner, network_id, 'taz', session_id=session_id)
                 expected = record['metadata'].get('admin_zones', {}).get('taz_sha256')
-                if not path or await asyncio.to_thread(lambda: hashlib.sha256(path.read_bytes()).hexdigest()) != expected:
+                if not path or await asyncio.to_thread(file_sha256, path) != expected:
                     raise MissingInput('zones', '自动分区已变化或缺失，请重新提供交通分区文件。')
                 result[role] = str(path)
                 continue

@@ -21,6 +21,7 @@ class TaskContext:
     confirmed_fingerprint: str | None = None
     action_request_id: str | None = None
     task_id: str = field(default_factory=lambda: uuid4().hex)
+    resume_on_request: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -39,6 +40,7 @@ class TaskContext:
             confirmed_fingerprint=data.get('confirmed_fingerprint'),
             action_request_id=data.get('action_request_id'),
             task_id=data.get('task_id') or uuid4().hex,
+            resume_on_request=data.get('resume_on_request', False),
         )
 
 

@@ -1,10 +1,12 @@
 """Session-scoped source pairs for querying and revising existing demand."""
 
 import asyncio
-import hashlib
 
 from backend.domain.messages import FocusedObject
-from backend.domain.resources import ResourceRef
+from backend.domain.resources import ResourceRef, matching_resources
+from backend.infrastructure.artifacts import file_sha256
+from backend.infrastructure.logging import logger
+from backend.task.flow.source_selection import recent_selection
 from backend.task.flow.interaction import ask
 
 
@@ -29,11 +31,6 @@ async def source_record(manager, owner, session_id, role, resource_id):
     return row
 
 
-def _digest(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
-
-
 async def resolve_source(manager, owner, session_id, role, resource_id):
     """Re-open through the owning store at execution time and hash the actual input bytes."""
     row = await source_record(manager, owner, session_id, role, resource_id)
@@ -49,7 +46,7 @@ async def resolve_source(manager, owner, session_id, role, resource_id):
         path = await manager.artifact(owner, resource_id, kind, session_id=session_id)
         if not path:
             raise ValueError('所选文件不可用，请重新提供。')
-        digest = await asyncio.to_thread(_digest, path)
+        digest = await asyncio.to_thread(file_sha256, path)
         if kind == 'routes' and row.get('metadata', {}).get('demand_sha256', digest) != digest:
             raise ValueError('已保存的车流文件已变化，请重新提供。')
     return row, path, digest
@@ -69,10 +66,8 @@ def remember_sources(state):
 
 def pair_selection(state, current):
     """Two consecutive sidebar selections before a task form an explicit pair."""
-    previous = state.focused_object
-    turns = state.current_session().turns
-    last = turns[-1].user_message.object if turns else None
-    if not previous or not last or last.id != previous.id:
+    previous = recent_selection(state)
+    if not previous:
         return
 
     def demand(obj):
@@ -104,9 +99,7 @@ async def _select(manager, state, role, reference):
             pass
     rows = await _choices(manager, state, role)
     if reference:
-        matches = [row for row in rows if reference in (
-            row.get('filename'), row.get('name'), row.get('parameters', {}).get('network_name')
-        )]
+        matches = matching_resources(rows, reference)
         if len(matches) == 1:
             return matches[0], []
         return None, matches
@@ -127,6 +120,7 @@ def _prompt(task, role, rows, reason):
         text = '请替换路网（.net.xml）或车流（.rou.xml）。'
         if rows:
             text += f'也可以选择以下{label}。'
+    logger.info('[资源选择] 本次任务仍需{}，提供 {} 个候选及上传入口。', label, len(rows))
     return ask(
         task,
         (reason + '\n' if reason else '') + text,
@@ -145,28 +139,20 @@ def _prompt(task, role, rows, reason):
 
 
 async def hydrate_sources(manager, state, reason=''):
-    """Prefer explicit references, then the generated ROU's parent and prior session selection."""
+    """Resolve only this task's sources, including a selected generated demand's registered parent."""
     task = state.active_task
-    slots, focus = task.slots, state.focused_object
+    slots = task.slots
     if not state.current_session_id:
         raise ValueError('请选择有效的会话。')
     replacing = slots.get('upload_role')
     demand = slots.get('demand_reference') or slots.get('demand_id')
     network = slots.get('network_reference') or slots.get('network_id')
-    last_demand = last_network = None
-    if focus and (focus.type == 'demand' or focus.attributes.get('role') == 'source_demand'):
-        last_demand, last_network = focus.id, focus.attributes.get('network_id')
-    elif focus and focus.type == 'network':
-        last_demand, last_network = focus.attributes.get('demand_id'), focus.id
-    demand = demand or last_demand
     pending = {}
     for role, kind in (('source_demand', 'demand'), ('source_network', 'network')):
         if role == replacing:
             pending[role] = (await _choices(manager, state, role), reason)
             continue
         reference = demand if kind == 'demand' else network
-        if kind == 'network' and not reference and focus and focus.type == 'network':
-            reference = focus.id
         row, matches = await _select(manager, state, role, reference)
         if not row:
             message = ''
@@ -179,8 +165,7 @@ async def hydrate_sources(manager, state, reason=''):
         task.resources[role] = ResourceRef.from_record(row, kind, state.current_session_id).to_dict()
         if kind == 'demand' and (not network or network == slots.get('_paired_network')):
             params = row.get('parameters', {})
-            parent = last_network if row['id'] == last_demand else None
-            parent = parent or params.get('parent_network_id') or params.get('network_id')
+            parent = (params.get('parent_network_id') or params.get('network_id')) if _is_demand(row) else None
             if parent:
                 network = slots['_paired_network'] = parent
     if pending:

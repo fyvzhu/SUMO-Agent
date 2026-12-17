@@ -226,14 +226,6 @@ class PrepareTraffic(Action):
         task = state.active_task
         s = task.slots
         method = s.get('method')
-        # A sidebar selection immediately before this request is explicit, even
-        # when the user still needs to choose a generation method.
-        if not s.get('network_id') and not s.get('network_reference') and s.get('upload_role') != 'source_network':
-            session = state.current_session()
-            last = session.turns[-1].user_message.object if session and session.turns else None
-            focus = state.focused_object
-            if last and last.type == 'network' and focus and focus.type == 'network' and last.id == focus.id:
-                s['network_id'] = focus.id
         if not method:
             return ask(task, PROMPTS['method'], items=choice_items('method', METHOD_LABELS))
         record = await resolve_network(state, self.manager)
