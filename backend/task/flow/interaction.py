@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 from backend.domain.messages import BotMessage
+from backend.infrastructure.logging import logger
 from backend.task.action.base import ActionResult
 from backend.task.command.models import SetSlotsCommand, CancelFlowCommand
 from .confirmation import authorize, invalidate_confirmation
@@ -72,6 +73,16 @@ def reply(state, flow):
         return []
     if text in {'取消', '取消任务', '取消当前任务'}:
         return [CancelFlowCommand(command='cancel_flow')]
+    if req.get('kind') == 'resource' and explicit_confirmation(text) is True:
+        from .uploads import upload_control
+
+        if upload_control(state):
+            notice = '请先按提示选择资源或补充文件，本次未提交。\n'
+            if not req['text'].startswith(notice):
+                req['text'] = notice + req['text']
+            req['id'] = uuid4().hex
+            logger.info('[资源收集] {} 仍需选择或补充 {}，已重新显示上传入口，本次未提交。', flow.name, req['role'])
+            return []
     if 'source_network' in flow.resources and text in {'上传路网', '更换路网', '上传本地路网'}:
         return [SetSlotsCommand(command='set_slots', slots={'upload_role': 'source_network'})]
     if 'source_demand' in flow.resources and text in {'上传车流', '更换车流', '上传本地车流', '更换车流文件'}:
@@ -83,6 +94,8 @@ def reply(state, flow):
         state.end_active_system_task()
         return []
     if task.flow_id == 'traffic_generation' and task.slots.get('method') == 'od_pair':
+        if text in {'多组', '多组OD', '多组 OD', '上传CSV', '上传 CSV', '更换CSV', '更换 CSV'}:
+            return [SetSlotsCommand(command='set_slots', slots={'upload_role': 'edge_od'})]
         if req.get('kind') == 'confirm' and ('arrival_process' in task.payload or 'traffic_level' in task.payload):
             # Refresh legacy OD confirmations before accepting a submission.
             if explicit_confirmation(text) is True:

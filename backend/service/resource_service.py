@@ -192,8 +192,11 @@ async def handle_resource(engine, state, message):
         from backend.task.command.models import SetSlotsCommand
 
         failed = next(iter(rejected))
-        text += f'\n{field_name(failed)}未通过校验。{rejected[failed]}'
-        commands.append(SetSlotsCommand(command='set_slots', slots={'upload_role': failed}))
+        if failed == 'demand_input':
+            text += '\n' + rejected[failed]
+        else:
+            text += f'\n{field_name(failed)}未通过校验。{rejected[failed]}'
+            commands.append(SetSlotsCommand(command='set_slots', slots={'upload_role': failed}))
     return [
         BotMessage(text=text, object=verified if kind == 'network' else None),
         *await engine.task_handler.handle(state, commands=commands),

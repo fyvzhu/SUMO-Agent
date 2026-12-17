@@ -268,7 +268,7 @@ slots:
   upload_role:
     type: text
     label: 文件上传角色
-    description: 明确要求上传或替换本地路网时填写source_network，对比路网用comparison_network。查询或修改现有车流用source_demand，车流生成的输入按需填写od_data/zones/od_matrix/inflows/turns/detectors/counts/route_pool/gps，不填路径。
+    description: 明确要求上传或替换本地路网时填写source_network，对比路网用comparison_network。查询或修改现有车流用source_demand，车流生成的输入按需填写edge_od/od_data/zones/od_matrix/inflows/turns/detectors/counts/route_pool/gps，不填路径。
 
   demand_id: {type: text, label: 车流编号, description: 已登记的车流资源ID。}
   demand_reference: {type: text, label: 车流文件名, description: 仅提取用户提供的车流文件名。}
@@ -542,9 +542,9 @@ flows:
   traffic_generation:
     supports_output_dir: true
     name: 车流生成
-    description: 为已有路网生成车流：边界随机轻中重、指定起终点、经纬度OD、分区OD矩阵、转向比例、检测器计数或GPS轨迹。
+    description: 为已有路网生成车流：边界随机轻中重、指定起终点（Edge ID）、经纬度OD、分区OD矩阵、转向比例、检测器计数或GPS轨迹。
     produces: demand
-    resources: {source_network: network, route_pool: demand, od_data: od_data, zones: zones, od_matrix: od_matrix, inflows: inflows, turns: turns, counts: counts, detectors: detectors, gps: gps}
+    resources: {source_network: network, route_pool: demand, edge_od: edge_od, od_data: od_data, zones: zones, od_matrix: od_matrix, inflows: inflows, turns: turns, counts: counts, detectors: detectors, gps: gps}
     policy: traffic
     input_slots:
     - output_dir
@@ -571,7 +571,7 @@ flows:
     - scale
     - network_reference
     - selection_index
-    instructions: 用户要求上传或替换某类文件时提取upload_role，候选路线池为route_pool，检测器位置映射为detectors。根据用户需求提取method。随机=random，指定起终点=od_pair，经纬度OD=geo_od，交通分区OD=taz_od，转向比例=turn_ratio，检测器=detector，GPS轨迹=gps。仅随机车流提取traffic_level=light/medium/heavy。指定起终点按origin、destination、车辆总数vehicle_count或小时流率rate_vph收集。总数与流率二选一，纯数字数量按总数，每小时或辆/小时按流率，不填等级或发车方式。随机固定边界和泊松发车，默认0–3600秒、passenger、seed42，未提及时不要填默认值。已有参数不重复追问，缺项交collect。具体路网文件名写network_reference，已知资源ID写network_id。只提取明确给定的真实Edge
+    instructions: 用户要求上传或替换某类文件时提取upload_role，候选路线池为route_pool，检测器位置映射为detectors。根据用户需求提取method。随机=random，指定起终点（Edge ID，含多组道路OD）=od_pair，经纬度OD=geo_od，交通分区OD=taz_od，转向比例=turn_ratio，检测器=detector，GPS轨迹=gps。仅随机车流提取traffic_level=light/medium/heavy。多组Edge OD使用upload_role=edge_od上传CSV，不填单组参数。单组指定起终点按origin、destination、车辆总数vehicle_count或小时流率rate_vph收集。总数与流率二选一，纯数字数量按总数，每小时或辆/小时按流率，不填等级或发车方式。随机固定边界和泊松发车，默认0–3600秒、passenger、seed42，未提及时不要填默认值。已有参数不重复追问，缺项交collect。仅在用户本次指定路网时填写network_reference（文件名）或network_id，未指定时由用户选择。只提取明确给定的真实Edge
       ID，不猜名称对应编号。inputs仅为用户明确提供的已登记资源ID，文件必须由消息下方按钮上传或右侧发送，禁止猜upload_id。时长转换end。确认由服务端处理。补充参数用set_slots，不重复start_flow。
     steps:
     - id: start

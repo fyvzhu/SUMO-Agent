@@ -6,7 +6,7 @@
 
 - HTTP、领域模型、JSON、实际 MySQL 列统一 `user_id`，不使用 sender_id 别名、同名属性或旧列映射。`owner_id` 的 SHA256归属摘要不是旧兼容，须保持算法与大小写隔离。
 - Session 独立保存任务、挂起栈、焦点、历史及资源。后台提交必须显式传有效 session_id；输出只接受用户/Session/时间三级目录或受控自定义绑定。不在新会话恢复旧无Session资源。
-- TTL 严格为空闲 >7天（604800秒）。新输入滑动续期，读取历史、切换和轮询不续期。过期清上下文并创建新Session，保留历史；显式Session请求和上传同样执行。
+- TTL 严格为空闲超过6个自然月。按服务器本地时间计算，到期月份没有对应日期时取月末同一时刻。新输入滑动续期，读取历史、切换和轮询不续期。过期清上下文并创建新Session，保留历史；显式Session请求和上传同样执行。
 - Flow结束恢复最近挂起任务，调用 on_resume 并提示继续，重新核验确认。job 和 network 对象选择都传当前Session，不能仅凭同用户归属跨会话选入焦点。
 - 证据：350项完整隔离回归；test_session_api、test_session_idle_timeout、test_interrupt_resume_scenarios、test_traffic_flow、test_required_session。
 

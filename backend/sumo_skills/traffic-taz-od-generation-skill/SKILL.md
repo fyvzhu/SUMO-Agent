@@ -11,6 +11,8 @@ zones文件为TAZ XML或具有唯一分区ID的GeoJSON/完整Shapefile ZIP；另
 
 `method=taz_od`。输入模型为 `backend.skill_runtime.traffic_models.TrafficParameters`；应用以资源ID收集文件，Worker解析为受控input_files。CLI由使用者明确提供source_file、source_sha256和input_files。输入角色：zones, od_matrix。
 
+在应用中，乘用车需求可使用本会话当前真实路网附带的自动行政分区。优先采用用户提供的分区。自动分区需核对原路网 ID、文件摘要和矩阵分区编号。缺少可用分区时按原流程收集文件。CLI 仍显式提供两种输入。
+
 ## 执行流程
 
 校验源SHA256和输入 → 按本方法构造需求 → 调用本机SUMO工具 → 严格duarouter路由 → 核对数量、时间、车型、权限及连接 → SUMO读取所有路线验证 → 发布时间戳ROU与manifest。

@@ -1,15 +1,15 @@
 ---
 name: traffic-od-pair-generation-skill
-description: 指定起终点，对已有SUMO路网生成车流并严格验证所有车辆和路线。
+description: 指定起终点（Edge ID），支持单组和多组 CSV，对已有SUMO路网生成车流并严格验证所有车辆和路线。
 metadata:
   version: "1.0.0"
 ---
 
 ## 输入与职责
 
-提供origin、destination（明确方向Edge ID或唯一道路名），车辆总数 vehicle_count 和小时流率 rate_vph 必须且只能提供一项。起终点模式不收集轻中重或发车方式。可选 via_edge_ids，按给定顺序途经。缺参追问，多方向名称不取第一条。
+单组提供origin、destination（明确方向Edge ID或唯一道路名），车辆总数 vehicle_count 和小时流率 rate_vph 必须且只能提供一项。起终点模式不收集轻中重或发车方式。可选 via_edge_ids，按给定顺序途经。缺参追问，多方向名称不取第一条。
 
-`method=od_pair`。输入模型为 `backend.skill_runtime.traffic_models.TrafficParameters`；应用以资源ID收集文件，Worker解析为受控input_files。CLI由使用者明确提供source_file、source_sha256和input_files。输入角色：无需文件。
+`method=od_pair`。输入模型为 `backend.skill_runtime.traffic_models.TrafficParameters`；应用以资源ID收集文件，Worker解析为受控input_files。CLI由使用者明确提供source_file、source_sha256和input_files。单组无需文件。多组使用 edge_od 角色上传 [CSV](assets/edge_od.csv)，按行指定时段、数量或流率，不与单组字段混用。
 
 ## 执行流程
 

@@ -1,16 +1,25 @@
 """A single clock and task restoration boundary for turns, uploads and job events."""
 
 import time
+from calendar import monthrange
+from datetime import datetime
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.operation_labels import field_name
 from .confirmation import invalidate_confirmation
 
 
-SESSION_IDLE_DAYS = 7
+SESSION_IDLE_MONTHS = 6
 
 
 def expired(session, now):
-    return session.closed_at is not None or now - session.last_activity_at > SESSION_IDLE_DAYS * 86400
+    if session.closed_at is not None:
+        return True
+    # Add calendar months in server local time, clamping e.g. Aug 31 to Feb 28/29.
+    last = datetime.fromtimestamp(session.last_activity_at)
+    years, month = divmod(last.month - 1 + SESSION_IDLE_MONTHS, 12)
+    year, month = last.year + years, month + 1
+    day = min(last.day, monthrange(year, month)[1])
+    return now > last.replace(year=year, month=month, day=day).timestamp()
 
 
 def prepare_session(state, now=None):

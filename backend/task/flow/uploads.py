@@ -39,7 +39,7 @@ def upload_control(state):
     elif req.get('resource_type') == 'demand_input':
         roles = req['roles']
         control.update(
-            accept='.csv,.xml,.geojson,.json,.zip',
+            accept='.csv' if role == 'edge_od' else '.csv,.xml,.geojson,.json,.zip',
             resource_type='demand_input',
             roles=roles,
             multiple=len(roles) > 1,

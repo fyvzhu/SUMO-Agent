@@ -39,7 +39,7 @@
 Vue3/Vite → FastAPI(user_id/session_id) → DialogueService/MySQL → DialogueEngine/严格TurnPlanner → Flow/Action → NetworkJobManager/Worker → 显式SkillRuntime/12个Skill → SUMO/OSM → 受控产物与资源界面。
 
 - 六种真实区域入口、双向简化网格及边界延伸、名称查询、八种编辑、计划预览/实际差异/PNG、七种车流、自动背景、双输出日志均保留。
-- 多轮澄清、完整参数跳过重复收集、服务端用户确认、会话隔离、任务挂起/恢复、严格>7天滑动空闲超时保留。job和network对象选择都核验当前Session。
+- 多轮澄清、完整参数跳过重复收集、服务端用户确认、会话隔离、任务挂起/恢复、严格超过6个自然月的滑动空闲超时保留。job和network对象选择都核验当前Session。
 - API/领域/JSON/ORM真实列统一user_id；SHA256 owner_id仍用于隔离。后台提交必须明确Session。输出默认用户/Session/新时间三级目录；自定义路径仍受绑定/归属/版本/不覆盖约束。
 - 删除旧place_radius/include_background参数迁移、手动背景API/Job、旧目录及无Session资源回退、旧NET重新转换名称、无用演示与休眠onboarding；保留当前collect_upload分派和coordinate_radius。
 - 仅真实路网及真实来源衍生编辑准备背景，简化来源不下载。真实任务同步等待本地背景转换，不使用背景缓存或独立背景下载；背景失败保留道路并明确提示。编辑背景的父子协调和原子发布保留。

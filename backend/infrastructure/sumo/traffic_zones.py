@@ -44,6 +44,29 @@ def build_zones(path,net,p):
         features=content.get('features',[]) if content.get('type')=='FeatureCollection' else [content]
         transform=None
         if p.crs=='EPSG:4326':parse_upload(data,'.geojson')
+    # Re-import exported administrative polygons with the same midpoint and
+    # directional reachability rules. Custom zone geometries keep their old semantics.
+    if features and p.crs == 'EPSG:4326' and all(
+        (f.get('properties') or {}).get('osm_admin') for f in features
+    ):
+        from .admin_zones import assign, zone_xml
+        groups = {}
+        seen_ids = set()
+        for feature in features:
+            key = _zone_id(feature)
+            if not key or key in seen_ids:
+                raise ValueError('分区 ID 缺失或重复')
+            seen_ids.add(key)
+            geo = feature['geometry']
+            polygons = [geo['coordinates']] if geo['type'] == 'Polygon' else geo['coordinates']
+            if transform:
+                polygons = [[[transform.transform(*xy[:2]) for xy in ring] for ring in poly] for poly in polygons]
+            level = int(feature['properties']['osm_admin'])
+            groups.setdefault(level, []).append(dict(zone_id=key, geo=polygons))
+        zones, _ = assign(groups, net, vehicle=p.vehicle_class)
+        if not zones:
+            raise ValueError('当前车型缺少两个具有可达起终点的行政分区，请更换分区或车型。')
+        return zone_xml(zones)
     root=ET.Element('tazs');seen=set()
     for feature in features:
         name=_zone_id(feature)

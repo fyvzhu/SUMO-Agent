@@ -133,6 +133,10 @@ def _prompt(task, role, rows, reason):
         role=role,
         resource_type='demand_pair',
         roles=['source_network', 'source_demand'],
+        files=[
+            dict(label=label, provided=key in task.resources and key != role)
+            for key, label in (('source_network', '路网'), ('source_demand', '车流'))
+        ],
         items=[
             {'label': f"{row.get('filename') or row['name']}（{row['id']}）", 'updates': {slot: row['id']}}
             for row in rows

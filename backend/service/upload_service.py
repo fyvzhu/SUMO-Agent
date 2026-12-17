@@ -8,7 +8,7 @@ import time
 
 from backend.domain.messages import BotMessage, FocusedObject, MessageType, ProcessResult, UserMessage
 from backend.task.flow.uploads import upload_control
-from backend.task.flow.lifecycle import SESSION_IDLE_DAYS, expired
+from backend.task.flow.lifecycle import SESSION_IDLE_MONTHS, expired
 from backend.uploads.parsing import upload_limit
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.operation_labels import field_name
@@ -79,7 +79,7 @@ async def handle_upload(
                     session.session_id,
                     state.active_task.interaction.get("id") if state.active_task else None,
                 )
-        if not data:
+        if not data and not extra_files:
             raise UploadParseError("上传文件为空或超过该类型的大小限制。")
         session = state.current_session()
         received_at = time.time()
@@ -101,7 +101,7 @@ async def handle_upload(
                 state.begin_turn(message)
                 messages = [
                     BotMessage(
-                        text=f'会话已超过{SESSION_IDLE_DAYS}天未活动，已开启新会话。请重新提供路网需求；本次未接收文件。'
+                        text=f'会话已超过{SESSION_IDLE_MONTHS}个月未活动，已开启新会话。请重新提供路网需求；本次未接收文件。'
                     )
                 ]
                 state.pending_turn.bot_messages.extend(messages)
@@ -191,8 +191,14 @@ async def register_files(manager, state, control, parts, *, origin=None, rejecte
             raise ValueError(' '.join(rejected.values()))
         return records
     if kind == 'demand_input':
-        from backend.uploads.traffic_inputs import identify_roles
-        roles = await asyncio.to_thread(identify_roles, parts, control['roles'], control['role'])
+        from backend.uploads.traffic_inputs import partition_inputs
+        accepted, errors = await asyncio.to_thread(partition_inputs, parts, control['roles'], control['role'])
+        if errors:
+            reason = '未接收以下文件：' + '、'.join(errors)
+            if not accepted or rejected is None:
+                raise ValueError(reason)
+            rejected[kind] = reason
+            logger.warning('[文件校验] 已保留可识别的 {} 份车流输入，{}', len(accepted), reason)
         return [await asyncio.to_thread(store.create_input, owner, sid, task.task_id, role, body, title)
-                for role, (body,title) in zip(roles,parts)]
+                for role, (body, title) in accepted.items()]
     return [await asyncio.to_thread(store.create, owner, data, name, task.task_id)]

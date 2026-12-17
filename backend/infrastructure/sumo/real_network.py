@@ -178,12 +178,20 @@ async def _download_osm(client: httpx.AsyncClient, box: list[float],include_back
     query_timeout = 180 if read_timeout is None else max(1, min(180, int(read_timeout) - 5))
     area=f'({south:.8f},{west:.8f},{north:.8f},{east:.8f})'
     query = f'[out:xml][timeout:{query_timeout}];(way["highway"]{area};relation["type"="restriction"]{area};);(._;>;);out body;'
+    admin_query = None
     if include_background:
         area=f'({south:.8f},{west:.8f},{north:.8f},{east:.8f})'
         selectors=['way["highway"]','relation["type"="restriction"]','way["building"]','way["landuse"]','way["natural"]','way["waterway"]','way["leisure"]',
             'relation["type"="multipolygon"]["building"]','relation["type"="multipolygon"]["landuse"]',
             'relation["type"="multipolygon"]["natural"]','relation["type"="multipolygon"]["water"]']
-        query=f'[out:xml][timeout:{query_timeout}];('+''.join(s+area+';' for s in selectors)+');(._;>>;);out body;'
+        # Include local administrative boundaries, but never recurse into all
+        # subareas of a city or fetch unrelated roads outside the requested bbox.
+        admin = f'rel["boundary"="administrative"]["admin_level"~"^([6-9]|10|11)$"]{area}->.admin;'
+        header = f'[out:xml][timeout:{query_timeout}];'
+        base = '(' + ''.join(s + area + ';' for s in selectors) + ');(._;>>;)'
+        query = header + base + ';out body;'
+        admin_query = (header + admin + base + '->.map;way(r.admin)[!"highway"]->.borders;'
+                       '(.map;.admin;.borders;node(w.borders););out body;')
     failures = []
     providers = ([OSM_MAP_ENDPOINT]+list(OVERPASS_ENDPOINTS) if _map_eligible(box)
                  else list(OVERPASS_ENDPOINTS)+[OSM_MAP_ENDPOINT])
@@ -204,12 +212,16 @@ async def _download_osm(client: httpx.AsyncClient, box: list[float],include_back
                     from .osm_map import download_map
                     data = await download_map(client,box,_request,_xml_root,endpoint)
                 else:
-                    data = await _request(client, "POST", endpoint, MAX_OSM_BYTES, data={"data": query})
+                    data = await _request(client, "POST", endpoint, MAX_OSM_BYTES, data={"data": admin_query or query})
                 _validate_osm(data)
                 logger.info('[数据下载] {} 已返回有效地图数据，共 {} 字节，耗时 {:.2f} 秒。',
                             endpoint, len(data), time.monotonic() - started)
                 return data, endpoint
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+                # If an enriched Overpass request failed, preserve the original
+                # road/background query on subsequent attempts without adding requests.
+                if endpoint != OSM_MAP_ENDPOINT:
+                    admin_query = None
                 last_error=exc
                 detail = f'{type(exc).__name__}: {exc}'
                 failures.append(f'{endpoint}: {detail}')

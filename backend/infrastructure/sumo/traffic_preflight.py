@@ -1,11 +1,136 @@
 """Read-only early feedback, before a user confirms a demand job."""
 import asyncio
-from .traffic_io import table,is_xml,require,number,interval
+import json
+from pathlib import Path
+
+from .traffic_io import interval, is_xml, number, require, table, turn_rows, xml
+
 
 class MissingInput(ValueError):
-    def __init__(self,role,message):super().__init__(message);self.role=role
+    def __init__(self, role, message):
+        super().__init__(message)
+        self.role = role
 
-async def preflight(request,files,catalog):
+
+def _zone_ids(path):
+    if is_xml(path):
+        return {z.get('id') for z in xml(path).findall('taz')}
+    from backend.uploads.parsing import _zone_id, parse_upload
+    data = Path(path).read_bytes()
+    if data.startswith(b'PK'):
+        return set(parse_upload(data, '.zip')['zone_ids'])
+    content = json.loads(data.decode('utf-8-sig'))
+    if not isinstance(content, dict):
+        raise ValueError('需要 GeoJSON 分区对象')
+    features = content.get('features', []) if content.get('type') == 'FeatureCollection' else [content]
+    if not isinstance(features, list) or not all(isinstance(f, dict) for f in features):
+        raise ValueError('分区要素格式错误')
+    return {_zone_id(f) for f in features}
+
+
+def _rows(role, path, request):
+    if role == 'turns':
+        rows = turn_rows(path)
+    elif is_xml(path):
+        if role == 'detectors':
+            return [{'detector_id': d.get('id')} for d in xml(path).iter('detectorDefinition')]
+        if role == 'od_matrix':
+            return [{'origin_zone': r.get('from'), 'destination_zone': r.get('to')}
+                    for r in xml(path).iter('tazRelation')]
+        return []
+    else:
+        rows = table(path)
+    fields = {
+        'od_data': (['origin_lon','origin_lat','destination_lon','destination_lat']
+                    if 'origin_lon' in rows[0] else ['O_lon','O_lat','D_lon','D_lat']),
+        'od_matrix': ['origin_zone','destination_zone','vehicle_count'],
+        'inflows': ['source_edge'], 'turns': ['from_edge','to_edge','probability'],
+        'gps': ['vehicle_id','timestamp','lon','lat'], 'detectors': ['detector_id','lane_id','pos_m'],
+        'counts': (['Detector','Time','qPKW','qLKW','vPKW','vLKW'] if request.engine == 'dfrouter'
+                   else ['detector_id' if 'detector_id' in rows[0] else 'edge_id', 'count']),
+    }
+    for row in rows:
+        require(row, fields[role])
+        if 'begin' in row or 'end' in row:
+            interval(row, request)
+        if 'count' in row:
+            number(row['count'], '计数', integer=True)
+    return rows
+
+
+def _check_turns(data, catalog):
+    # An inflow may reach the measured turn downstream. Only require actual network connections.
+    if not catalog.edges:
+        return
+    pairs = {(r['from_edge'], r['to_edge']) for r in data['turns']}
+    sources = {r['source_edge'] for r in data['inflows']}
+    names = {}
+    unresolved = (sources | {ref for pair in pairs for ref in pair}) - catalog.edges.keys()
+    if unresolved:
+        for key, edge in catalog.edges.items():
+            if edge.get('name') in unresolved:
+                names.setdefault(edge.get('name'), set()).add(key)
+
+    def resolve(ref, role):
+        if ref in catalog.edges:
+            return {ref}
+        if ref in names:
+            return names[ref]
+        raise MissingInput(role, f'当前路网中找不到道路 {ref}，请核对 Edge ID。')
+
+    for source in sorted(sources):
+        resolve(source, 'inflows')
+    # Keep only requested connections in memory. SUMO resolves ambiguous names by vehicle class.
+    pending = set()
+    for a, b in sorted(pairs):
+        starts, ends = resolve(a, 'turns'), resolve(b, 'turns')
+        if len(starts) == len(ends) == 1:
+            pending.add((next(iter(starts)), next(iter(ends))))
+    for link in catalog.root.iter('connection'):
+        pending.discard((link.get('from'), link.get('to')))
+        if not pending:
+            return
+    if pending:
+        a, b = min(pending)
+        raise MissingInput('turns', f'当前路网没有从 {a} 到 {b} 的直接转向连接，请核对转向比例文件。')
+
+
+def _check_files(request, files, catalog):
+    data = {}
+    for role, path in files.items():
+        if role == 'route_pool':
+            continue
+        try:
+            data[role] = _zone_ids(path) if role == 'zones' else _rows(role, path, request)
+        except ValueError as exc:
+            raise MissingInput(role, str(exc)) from exc
+
+    if request.method == 'detector':
+        counts = data['counts']
+        key = 'Detector' if request.engine == 'dfrouter' else 'detector_id'
+        if counts and key in counts[0]:
+            if 'detectors' not in data:
+                raise MissingInput('detectors', '按 detector_id 计数还需要上传检测器位置映射文件')
+            missing = {r[key] for r in counts} - {r['detector_id'] for r in data['detectors']}
+            if missing:
+                raise MissingInput('detectors', '位置映射文件缺少流量表中的检测器编号：' + '、'.join(sorted(missing)[:5]))
+    elif request.method == 'taz_od':
+        used = {r[key] for r in data['od_matrix'] for key in ('origin_zone', 'destination_zone')}
+        missing = used - data['zones']
+        if not used or None in used or missing:
+            label = '自动分区' if request.admin_zones else '所选分区'
+            examples = '、'.join(sorted(filter(None, missing))[:5])
+            detail = f'未找到编号：{examples}。' if examples else ''
+            raise MissingInput('od_matrix', f'OD 矩阵的分区编号与{label}不匹配。{detail}请修正矩阵，或提供对应的自定义分区。')
+    elif request.method == 'turn_ratio':
+        _check_turns(data, catalog)
+
+
+async def preflight(request, files, catalog):
+    if request.edge_csv:
+        from .edge_od import read_edge_od, batch_summary
+        records = await asyncio.to_thread(read_edge_od, files['edge_od'], request, catalog.edges.__contains__)
+        return batch_summary(records)
     if request.method=='od_pair':
         for reference in (request.origin,*request.via_edge_ids,request.destination):
             if reference in catalog.edges:continue
@@ -14,24 +139,4 @@ async def preflight(request,files,catalog):
     needs_geography=request.method in {'geo_od','gps'} or (request.method=='taz_od' and 'zones' in files and not is_xml(files['zones']))
     if needs_geography and request.crs=='EPSG:4326' and catalog._inverse is None:
         raise ValueError('该路网没有地理投影；真实经纬度不能直接用于未配准网格。可明确使用 local_xy 或选择真实路网。')
-    def check():
-        for role,path in files.items():
-            if is_xml(path) or role in {'zones','route_pool'}:continue
-            rows=table(path)
-            fields={
-                'od_data':(['origin_lon','origin_lat','destination_lon','destination_lat'] if 'origin_lon' in rows[0] else ['O_lon','O_lat','D_lon','D_lat']),
-                'od_matrix':['origin_zone','destination_zone','vehicle_count'],
-                'inflows':['source_edge'],'turns':['from_edge','to_edge','probability'],
-                'gps':['vehicle_id','timestamp','lon','lat'],'detectors':['detector_id','lane_id','pos_m']}
-            if role=='counts':
-                if request.engine=='dfrouter':required=['Detector','Time','qPKW','qLKW','vPKW','vLKW']
-                elif 'detector_id' in rows[0]:
-                    if 'detectors' not in files:raise MissingInput('detectors','按 detector_id 计数还需要上传检测器位置映射文件')
-                    required=['detector_id','count']
-                else:required=['edge_id','count']
-            else:required=fields.get(role,[])
-            for row in rows:
-                require(row,required)
-                if 'begin' in row or 'end' in row:interval(row,request)
-                if 'count' in row:number(row['count'],'计数',integer=True)
-    await asyncio.to_thread(check)
+    await asyncio.to_thread(_check_files, request, files, catalog)

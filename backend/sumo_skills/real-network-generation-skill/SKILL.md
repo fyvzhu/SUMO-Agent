@@ -64,6 +64,7 @@ manifest 用 download_source（osm_map/overpass）、download_endpoint 记录实
 - `real_network_<年月日_时分秒_微秒>.osm.xml`
 - `real_network_<年月日_时分秒_微秒>.net.xml`
 - `real_network_<年月日_时分秒_微秒>.poly.xml`：用同一份OSM自动转换，经SUMO共同加载校验后发布；没有支持要素时保留合法空文件。背景失败保留合格道路并提示，不能宣称背景生成成功。
+- 同一份 OSM 含可用行政区边界时，另存 `zones_<时间戳>.taz.xml`、`.geojson`、`.zip`（Shapefile）和 `.csv`（编号与名称）。按最终路网的乘用车道路中点归区，分别筛选能抵达最大强连通分量的起点和从该分量可达的终点。分区失败只记录诊断，保留合格路网。
 - `manifest.json`：参数、bbox、节点/边/信号灯数量、SUMO/技能版本、来源、署名以及 `conversion_log`。仅在可行驶路网校验通过后标记 `validated: true`。metadata/log 两个逻辑产物都由 manifest 提供，HTTP 日志下载会提取转换日志文本。
 
 作业输出位于 `outputs/<安全用户标识>__<归属摘要>/<session_id>/output_<时间后缀>/`，目录和文件时间后缀一致，使用 Asia/Shanghai。成功后移除执行占位文件，保留 OSM、NET、manifest；背景验证成功后附加 POLY。作业执行器补充任务 ID、归属、最终状态及错误。旧目录需通过显式迁移工具转换，不在运行时回退。

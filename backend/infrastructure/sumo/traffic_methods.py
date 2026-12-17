@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from .traffic_common import add_trip,allowed_edges,demand_root,departures,native,random_pool,resolve_edge,tool
-from .traffic_io import coordinates,interval,is_xml,number,require,snap,table,time_value,write,xml
+from .traffic_io import turn_rows,coordinates,interval,is_xml,number,require,snap,table,time_value,write,xml
 from .environment import find_binary
 
 def file_for(parameters,role):
@@ -111,36 +111,64 @@ async def random_demand(p,net,run,runtime,rng):
         run.content['calibration']=calibration
     return generated,report
 
-async def od_pair(p,net,run,runtime,rng):
-    a=resolve_edge(net,p.origin,p);b=resolve_edge(net,p.destination,p)
-    targets=[a,*[resolve_edge(net,eid,p) for eid in p.via_edge_ids],b]
-    for origin, destination in zip(targets, targets[1:]):
-        if not net.getShortestPath(origin, destination, vClass=p.vehicle_class)[0]:
-            logger.warning('[指定路径] {} 无法从 {} 到达 {}。', p.vehicle_class, origin.getID(), destination.getID())
-            raise ValueError('指定起终点或途经道路不可达')
-    root = demand_root(p)
-    attrs = {'id':'traffic', 'from':a.getID(), 'to':b.getID(), 'type':'traffic_type',
-             'begin':str(p.begin), 'end':str(p.end), 'departLane':'free',
-             'departPos':'random_free', 'departSpeed':'random'}
-    via = [edge.getID() for edge in targets[1:-1]]
-    if via:
-        attrs['via'] = ' '.join(via)
-    report = {'origin':a.getID(), 'destination':b.getID(), 'via_edge_ids':via}
-    if p.vehicle_count is not None:
-        attrs['number'] = str(p.vehicle_count)
-        report['expected_exact_count'] = p.vehicle_count
-        expected = p.vehicle_count
+def edge_flows(p, net, runtime):
+    from .edge_od import EdgeOD, read_edge_od, batch_summary
+    if p.edge_csv:
+        rows = read_edge_od(file_for(p, 'edge_od'), p, net.hasEdge)
+        report = batch_summary(rows)
     else:
-        attrs['vehsPerHour'] = str(p.rate_vph)
-        report['rate_vph'] = p.rate_vph
-        expected = p.rate_vph * (p.end-p.begin) / 3600
-    if expected > runtime.traffic_max_vehicles:
-        raise ValueError('指定起终点需求超过车辆预算，请降低数量或小时流率。')
-    logger.info('[指定起终点] {} 至 {}，途经 {} 段，按 {} 生成 SUMO 车流。',
-                a.getID(), b.getID(), len(via),
-                f'{p.vehicle_count} 辆' if p.vehicle_count is not None else f'{p.rate_vph:g} 辆/小时')
-    ET.SubElement(root, 'flow', attrs)
-    return write(run.directory/'demand.trips.xml',root), report
+        rows = [EdgeOD(0, p.origin, p.destination, p.begin, p.end, p.vehicle_count, p.rate_vph)]
+        report = {}
+    root = demand_root(p)
+    total = 0
+    checked = set()
+    for row in rows:
+        try:
+            expected = row.count if row.count is not None else row.rate * (row.end-row.begin) / 3600
+            if not math.isfinite(expected) or total + math.ceil(expected) > runtime.traffic_max_vehicles:
+                raise ValueError('指定起终点需求超过车辆预算，请降低数量或小时流率。')
+            total += math.ceil(expected)
+            targets = [resolve_edge(net, ref, p) for ref in (row.origin, *p.via_edge_ids, row.destination)]
+            for a, b in zip(targets, targets[1:]):
+                if (a,b) not in checked:
+                    if not net.getShortestPath(a, b, vClass=p.vehicle_class)[0]:
+                        raise ValueError(f'指定起终点或途经道路不可达：{a.getID()} → {b.getID()}（{p.vehicle_class}）')
+                    checked.add((a,b))
+        except ValueError as exc:
+            prefix = f'Edge OD CSV 第{row.line}行：' if row.line else ''
+            logger.warning('[指定路径] {}{}', prefix, exc)
+            raise ValueError(prefix + str(exc)) from exc
+        origin, destination = targets[0].getID(), targets[-1].getID()
+        attrs = {'id':f'traffic_{row.line}' if row.line else 'traffic', 'from':origin, 'to':destination,
+                 'type':'traffic_type', 'begin':str(row.begin), 'end':str(row.end),
+                 'departLane':'free', 'departPos':'random_free', 'departSpeed':'random'}
+        via = [edge.getID() for edge in targets[1:-1]]
+        if via:
+            attrs['via'] = ' '.join(via)
+        if row.count is not None:
+            attrs['number'] = str(row.count)
+        else:
+            attrs['vehsPerHour'] = str(row.rate)
+        if not row.line:
+            report.update(origin=origin, destination=destination, via_edge_ids=via)
+            if row.count is not None:
+                report['expected_exact_count'] = row.count
+            else:
+                report['rate_vph'] = row.rate
+        ET.SubElement(root, 'flow', attrs)
+    if p.edge_csv:
+        logger.info('[Edge OD] 已核对 {} 组需求、{} 对可达路径，按开始时间排序生成 SUMO 车流。', len(rows), len(checked))
+    else:
+        logger.info('[指定起终点] {} 至 {}，途经 {} 段，按 {} 生成 SUMO 车流。',
+                    report['origin'], report['destination'], len(report['via_edge_ids']),
+                    f'{p.vehicle_count} 辆' if p.vehicle_count is not None else f'{p.rate_vph:g} 辆/小时')
+    return root, report
+
+
+async def od_pair(p,net,run,runtime,rng):
+    import asyncio
+    root, report = await asyncio.to_thread(edge_flows, p, net, runtime)
+    return write(run.directory/'demand.trips.xml', root), report
 
 async def geo_od(p,net,run,runtime,rng):
     rows=table(file_for(p,'od_data'));root=demand_root(p);records=[];index=0;seen=set()
@@ -198,11 +226,7 @@ async def taz_od(p,net,run,runtime,rng):
 
 async def turn_ratio(p,net,run,runtime,rng):
     source=file_for(p,'turns');turns=ET.Element('turns');groups=defaultdict(float);seen=set()
-    if is_xml(source):
-        root=xml(source);rows=[{**w.attrib,'from_edge':r.get('from'),'to_edge':r.get('to'),'probability':r.get('probability')}
-            for w in root.findall('interval') for r in w.findall('edgeRelation')]
-    else:rows=table(source)
-    if not rows:raise ValueError('转向比例文件没有记录')
+    rows = turn_rows(source)
     for row in rows:
         require(row,['from_edge','to_edge','probability']);begin,end=interval(row,p)
         a,b=resolve_edge(net,row['from_edge'],p),resolve_edge(net,row['to_edge'],p)

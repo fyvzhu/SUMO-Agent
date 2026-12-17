@@ -69,7 +69,7 @@ export async function downloadArtifact(userId, id, kind, signal,sessionId) {
   const quoted = disposition.match(/filename="([^"]+)"/i)?.[1]
   let filename = quoted
   if (encoded) { try { filename = decodeURIComponent(encoded) } catch { filename = undefined } }
-  const extensions = { network: 'net.xml', osm: 'osm.xml', routes:'rou.xml',poly:'poly.xml',metadata: 'metadata.json', log: 'log.txt' }
+  const extensions = { network: 'net.xml', osm: 'osm.xml', routes:'rou.xml',poly:'poly.xml', taz:'taz.xml', zones_geojson:'geojson', zones_shp:'zip', zone_ids:'csv', metadata: 'metadata.json', log: 'log.txt' }
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url

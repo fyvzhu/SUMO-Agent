@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from backend.model.network_record import NetworkRecord
 
-ARTIFACT_KINDS = frozenset({"network", "osm", "poly", "metadata", "log", "routes"})
+ZONE_ARTIFACTS = ('taz', 'zones_geojson', 'zones_shp', 'zone_ids')
+ARTIFACT_KINDS = frozenset({"network", "osm", "poly", "metadata", "log", "routes", *ZONE_ARTIFACTS})
 
 
 class JobConflictError(ValueError):
@@ -48,6 +49,13 @@ def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
     if parameters.get('network_type')=='traffic':
         notification={'SUCCESS':'车流已生成并通过必要校验。',
             'FAILED':'车流生成失败，未加入仿真资源。详细原因已记录在后端日志中。','CANCELED':'车流生成任务已取消。'}.get(row.status)
+        if parameters.get('method') == 'detector' and row.status == 'FAILED':
+            missing = re.fullmatch(r'ValueError: 候选路线池未覆盖 (\d+) 条正流量道路（([\w.#、+\-]{1,250})），请补充候选路线。', row.error or '')
+            if missing:
+                notification = (f'车流生成失败，候选路线未经过 {missing[1]} 条有流量的道路'
+                                f'（例如 {missing[2]}）。请核对道路编号，或提供覆盖这些道路的候选路线文件（.rou.xml）。')
+            elif (row.error or '').startswith('ValueError: 候选路线池未覆盖'):
+                notification = '车流生成失败，候选路线未覆盖所有有流量的道路。请核对道路编号，或提供覆盖这些道路的候选路线文件（.rou.xml）。'
         if row.status=='SUCCESS' and row.progress=='completed_empty_demand':
             notification='本次有效需求为0辆，已保存并通过加载校验。可在右侧查看，或调整车流程度、数量及生成时长。'
         if row.status=='SUCCESS' and row.progress=='completed_target_unmet':
@@ -103,6 +111,15 @@ def public_metadata(raw: dict) -> dict:
         return False
     allowed = ("nodes", "edges", "tls_count", "bbox", "validated", "background_supported", "vehicle_count", "begin", "end")
     result = {key: value for key, value in raw.items() if key in allowed and numeric(value)}
+    zones = raw.get('admin_zones')
+    if isinstance(zones, dict) and zones.get('status') in ('ready', 'unavailable', 'failed'):
+        info = {'status': zones['status']}
+        for field in ('zone_count', 'scope_edges', 'mapped_edges', 'admin_level'):
+            if type(zones.get(field)) is int:
+                info[field] = zones[field]
+        if re.fullmatch('[0-9a-f]{64}', str(zones.get('taz_sha256'))):
+            info['taz_sha256'] = zones['taz_sha256']
+        result['admin_zones'] = info
     if raw.get('network_type')=='traffic' or raw.get('method') in {'edit','random','od_pair','geo_od','taz_od','turn_ratio','detector','gps'}:
         result.update({k:raw[k] for k in ('method','arrival_process','source_sha256','demand_sha256') if isinstance(raw.get(k),str)})
         result['resource_type']='demand'

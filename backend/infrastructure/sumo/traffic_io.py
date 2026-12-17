@@ -40,6 +40,19 @@ def xml(path):
 
 def is_xml(path):return Path(path).read_bytes().lstrip(b'\xef\xbb\xbf \r\n\t').startswith(b'<')
 
+def turn_rows(source):
+    if not is_xml(source):
+        return table(source)
+    rows = [
+        {**window.attrib, 'from_edge': relation.get('from', ''), 'to_edge': relation.get('to', ''),
+         'probability': relation.get('probability', '')}
+        for window in xml(source).findall('interval') for relation in window.findall('edgeRelation')
+    ]
+    if not rows:
+        raise ValueError('转向比例文件没有记录')
+    return rows
+
+
 def write(path,root):
     ET.ElementTree(root).write(path,encoding='utf-8',xml_declaration=True)
     return Path(path)

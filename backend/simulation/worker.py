@@ -290,6 +290,9 @@ class Worker:
                     raise ValueError("Skill output was not validated")
                 artifacts = {}
                 required_kinds=('routes','metadata','log') if network_type=='traffic' else ('network','osm','metadata','log','poly')
+                if network_type == 'real':
+                    from .resources import ZONE_ARTIFACTS
+                    required_kinds += tuple(k for k in ZONE_ARTIFACTS if k in result.artifacts)
                 for kind in required_kinds:
                     raw = result.artifacts.get(kind)
                     if raw is None:

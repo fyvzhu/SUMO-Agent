@@ -1,9 +1,75 @@
 """Count-based reconstruction: city candidate-route fitting or detector flow routing."""
 from collections import defaultdict
+from heapq import heappop, heappush
 import xml.etree.ElementTree as ET
+
+from backend.infrastructure.logging import logger
+from .network_topology import demand_boundaries, reverse_graph
 from .traffic_io import interval,is_xml,number,require,table,write,xml
 from .traffic_common import demand_root,native,random_pool,resolve_edge,tool
 from .environment import find_binary
+
+
+def _nearest_links(graph, starts, costs, stops=()):
+    """Multi-source shortest paths. Store one pointer per edge, not whole routes."""
+    links, times, queue = {}, {}, []
+    for start in starts:
+        times[start] = costs[start]
+        links[start] = None
+        heappush(queue, (times[start], start))
+    while queue:
+        elapsed, edge = heappop(queue)
+        if elapsed != times[edge] or edge in stops:
+            continue
+        for target in graph[edge]:
+            arrival = elapsed + costs[target]
+            if arrival < times.get(target, float('inf')):
+                links[target] = edge
+                times[target] = arrival
+                heappush(queue, (arrival, target))
+    return links
+
+
+def _chain(links, edge):
+    while (edge := links.get(edge)) is not None:
+        yield edge
+
+
+def _coverage_routes(net, vehicle, observed, targets, missing):
+    """Route through missed detectors using only permitted directed turns."""
+    if not targets:
+        return
+    edges = {e.getID(): e for e in net.getEdges() if e.allows(vehicle) and not e.getID().startswith(':')}
+    graph = {eid: {o.getID() for o in e.getAllowedOutgoing(vehicle) if o.getID() in edges}
+             for eid, e in edges.items()}
+    reverse = reverse_graph(graph)
+    costs = {eid: e.getLength() / max(e.getSpeed(), 0.01) for eid, e in edges.items()}
+    entries, exits = demand_boundaries(net, vehicle)
+    # Give routeSampler an independent option where possible: if the only
+    # route through A also goes through B, its count is capped by B's demand.
+    upstream = _nearest_links(graph, entries, costs, observed)
+    downstream = _nearest_links(reverse, exits, costs, observed)
+    fallback = None
+    for edge in sorted(targets):
+        before = list(_chain(upstream, edge))
+        after = list(_chain(downstream, edge))
+        if set(before).intersection(after):
+            # Avoid circling back across the approach to this detector.
+            blocked = observed.union(before)
+            after = list(_chain(_nearest_links(reverse, exits, costs, blocked), edge))
+        if (not before and reverse[edge] and edge not in entries) or (not after and graph[edge] and edge not in exits):
+            if edge not in missing:
+                continue
+            if fallback is None:
+                fallback = _nearest_links(graph, entries, costs), _nearest_links(reverse, exits, costs)
+            before = list(_chain(fallback[0], edge))
+            after = list(_chain(fallback[1], edge))
+        # A legal source/sink without a matching fringe label can serve
+        # as an endpoint. Never fabricate a single-edge observation.
+        path = [*reversed(before), edge, *after]
+        if len(path) > 1 and len(path) == len(set(path)):
+            yield path
+
 
 async def build_detector_demand(p,net,run,runtime,rng):
     from .traffic_methods import file_for
@@ -76,10 +142,12 @@ async def build_detector_demand(p,net,run,runtime,rng):
             if sample in seen_samples:raise ValueError('同一车道和时段存在重复检测器计数，不能直接求和')
             seen_samples.add(sample);observed_lanes[(edge,begin,end)].add(mapping['lane_id'])
         else:
-            require(row,['edge_id']);edge=row['edge_id'];sample=(edge,begin,end)
+            require(row,['edge_id'])
+            edge = resolve_edge(net, row['edge_id'], p).getID()
+            sample = (edge, begin, end)
             if sample in direct_edges:raise ValueError('道路时段计数重复')
             direct_edges.add(sample)
-        resolve_edge(net,edge,p);totals[(edge,begin,end)]+=number(row['count'],'计数',integer=True)
+        totals[(edge,begin,end)]+=number(row['count'],'计数',integer=True)
     if not totals:raise ValueError('没有检测器计数')
     for (edge,begin,end),lanes in observed_lanes.items():
         if (edge,begin,end) in direct_edges:raise ValueError('同一道路时段不能混合断面计数和车道计数')
@@ -93,7 +161,7 @@ async def build_detector_demand(p,net,run,runtime,rng):
     for (begin,end),values in sorted(windows.items()):
         window=ET.SubElement(counts,'interval',begin=str(begin),end=str(end))
         for edge,count in values:ET.SubElement(window,'edge',id=edge,count=str(count))
-    input_counts=write(run.directory/'counts.xml',counts)
+    write(run.directory/'counts.xml',counts)
     if 'route_pool' in p.input_files:
         raw=xml(file_for(p,'route_pool'));pool=demand_root(p)
         for route in raw.iter('route'):
@@ -108,7 +176,25 @@ async def build_detector_demand(p,net,run,runtime,rng):
         paths=await random_pool(p,net,run,runtime,size=500);pool=demand_root(p)
         for index,path in enumerate(paths):ET.SubElement(pool,'route',id='pool_'+str(index),edges=' '.join(path))
     supported={edge for route in pool.findall('route') for edge in route.get('edges').split()}
-    if set(edge for edge,begin,end in totals)-supported:raise ValueError('候选路线池未覆盖观测道路，请补充候选路线')
+    required = {edge for (edge, _, _), count in totals.items() if count > 0}
+    missing = required - supported
+    logger.info('[检测器匹配] {} 个时段共 {} 条记录，初始候选路线 {} 条，覆盖正流量道路 {}/{} 条。',
+                len(periods), len(totals), len(pool.findall('route')), len(required)-len(missing), len(required))
+    added = 0
+    if 'route_pool' not in p.input_files:
+        observed = {edge for edge, _, _ in totals}
+        independent = {matched[0] for path in paths
+                       if len(matched := [edge for edge in path if edge in observed]) == 1}
+        targets = required - independent
+        for path in _coverage_routes(net, p.vehicle_class, observed, targets, missing):
+            ET.SubElement(pool, 'route', id='through_' + str(added), edges=' '.join(path))
+            added += 1
+            supported.update(path)
+        logger.info('[检测器补路] 按允许转向补充 {} 条路线，原缺失道路 {}，补充后仍缺 {} 条。',
+                    added, sorted(missing)[:10], len(required - supported))
+    if required - supported:
+        absent = sorted(required - supported)
+        raise ValueError(f'候选路线池未覆盖 {len(absent)} 条正流量道路（{"、".join(absent[:5])}），请补充候选路线。')
     generated=run.directory/'sampled.rou.xml';root=demand_root(p);reports=[]
     pool_file=write(run.directory/'pool.rou.xml',pool)
     # A global begin can split/shift real observation bins. Sample each exact
@@ -127,4 +213,4 @@ async def build_detector_demand(p,net,run,runtime,rng):
         reports.append({'begin':begin,'end':end,'mismatch':mismatch.read_text(encoding='utf-8') if mismatch.is_file() else ''})
     if not root.findall('vehicle') and any(totals.values()):raise ValueError('routeSampler 没有生成车辆')
     write(generated,root)
-    return generated,{'engine':'route_sampler','observations':len(totals),'fit_scope':'route_level_only','windows':reports}
+    return generated,{'engine':'route_sampler','observations':len(totals),'added_routes':added,'fit_scope':'route_level_only','windows':reports}

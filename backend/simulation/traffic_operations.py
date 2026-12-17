@@ -1,5 +1,6 @@
 """Owner/session/version bound demand submission on the existing durable queue."""
 import asyncio
+import hashlib
 from backend.skill_runtime.traffic_models import TrafficRequest
 from backend.simulation.resources import JobConflictError
 
@@ -7,6 +8,18 @@ class TrafficOperations:
     async def traffic_input_files(self,owner,inputs,session_id):
         result={}
         for role,reference in inputs.items():
+            if role == 'zones' and reference.startswith('admin_'):
+                from backend.infrastructure.sumo.traffic_preflight import MissingInput
+                network_id = reference.removeprefix('admin_')
+                record = await self.get_network(owner, network_id, session_id=session_id)
+                if not record or record['parameters'].get('network_type', 'real') != 'real':
+                    raise MissingInput('zones', '自动分区不属于当前会话的真实路网，请提供交通分区文件。')
+                path = await self.artifact(owner, network_id, 'taz', session_id=session_id)
+                expected = record['metadata'].get('admin_zones', {}).get('taz_sha256')
+                if not path or await asyncio.to_thread(lambda: hashlib.sha256(path.read_bytes()).hexdigest()) != expected:
+                    raise MissingInput('zones', '自动分区已变化或缺失，请重新提供交通分区文件。')
+                result[role] = str(path)
+                continue
             record = await self.get_network(owner,reference,session_id=session_id) if role=='route_pool' else None
             if record:
                 if record['parameters'].get('network_type')!='traffic':

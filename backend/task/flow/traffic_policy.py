@@ -76,6 +76,9 @@ class TrafficPolicy:
         s = task.slots
         from backend.skill_runtime.traffic_models import allowed_roles
 
+        batch = 'edge_od' in updates.get('inputs', {}) or updates.get('upload_role') == 'edge_od'
+        if batch:
+            updates.setdefault('method', 'od_pair')
         method = updates.get('method', s.get('method'))
         allowed = allowed_roles(method)
         if (
@@ -85,6 +88,17 @@ class TrafficPolicy:
         ):
             raise ValueError('当前车流方式不接受该文件')
         if method == 'od_pair':
+            single = {'origin', 'destination', 'via_edge_ids', 'vehicle_count', 'rate_vph'}
+            if batch and single.intersection(updates):
+                raise ValueError('请分别提供单组起终点或 Edge OD CSV。')
+            if batch:
+                for key in single:
+                    s.pop(key, None)
+            elif single.intersection(updates):
+                s.get('inputs', {}).pop('edge_od', None)
+                task.resources.pop('edge_od', None)
+                if s.get('upload_role') == 'edge_od':
+                    s.pop('upload_role', None)
             # A level is meaningful only in random mode. Do not turn a previous
             # Poisson expectation into an exact OD count on a mode switch.
             if s.get('method') == 'random':
@@ -109,7 +123,9 @@ class TrafficPolicy:
             if s.get('network_id'):
                 for key in ('origin', 'destination', 'via_edge_ids'):
                     s.pop(key, None)
-                for role in ('route_pool', 'detectors', 'counts', 'turns', 'inflows'):
+                if s.get('inputs', {}).get('zones', '').startswith('admin_'):
+                    s['inputs'].pop('zones')
+                for role in ('edge_od', 'route_pool', 'detectors', 'counts', 'turns', 'inflows'):
                     s.get('inputs', {}).pop(role, None)
                     task.resources.pop(role, None)
             for key in ('network_id', 'network_reference', '_network_aliases'):

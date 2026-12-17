@@ -113,11 +113,20 @@ async def route_and_validate(parameters,run,runtime,generated,allow_empty=False)
         # permissions, every connection and actual loading of every route.
         root=input_root;write(result,root)
     else:
-        await native([find_binary('duarouter',runtime.sumo_home),'-n',parameters.source_file,'-r',generated,
-            '-o',result,'--seed',parameters.seed,'--begin',parameters.begin,'--end',parameters.end,
-            '--precision','6'],run)
+        command = [find_binary('duarouter',runtime.sumo_home),'-n',parameters.source_file,'-r',generated,
+                   '-o',result,'--seed',parameters.seed,'--begin',parameters.begin,'--end',parameters.end,
+                   '--precision','6']
+        if parameters.method == 'detector' and parameters.engine == 'route_sampler':
+            # A shorter OD alternative can bypass the very detector we fitted.
+            command.append('--skip-new-routes')
+        await native(command, run)
         root=xml(result)
     vehicles=root.findall('vehicle')
+    if parameters.edge_csv:
+        # duarouter expands each flow into <flow id>.<index>. Check each group
+        # independently so a matching aggregate cannot hide a dropped OD.
+        flows = {f.get('id'):f for f in input_root.findall('flow')}
+        group_counts = dict.fromkeys(flows, 0)
     if parameters.method=='random':
         def measured_signature(tree):
             return [(v.get('id'),float(v.get('depart')),v.get('type'),v.get('departLane'),
@@ -140,7 +149,21 @@ async def route_and_validate(parameters,run,runtime,generated,allow_empty=False)
         for a,b in zip(path,path[1:]):
             if net.getEdge(b) not in net.getEdge(a).getAllowedOutgoing(actual):raise ValueError('生成路线包含不连续路段')
         depart=number(vehicle.get('depart'),'出发时间')
+        if parameters.edge_csv:
+            group = vehicle.get('id', '').rpartition('.')[0]
+            flow = flows.get(group)
+            if flow is None:
+                raise ValueError('无法核对生成车辆所属的 Edge OD 记录')
+            if (path[0] != flow.get('from') or path[-1] != flow.get('to') or
+                    not float(flow.get('begin')) <= depart < float(flow.get('end'))):
+                raise ValueError(f"Edge OD CSV 第{group.split('_')[-1]}行的车辆起终点或时段不符")
+            group_counts[group] += 1
         if not parameters.begin<=depart<parameters.end:raise ValueError('生成车辆时间越界')
+    if parameters.edge_csv:
+        for group, count in group_counts.items():
+            expected = flows[group].get('number')
+            if not count or (expected is not None and int(expected) != count):
+                raise ValueError(f"Edge OD CSV 第{group.split('_')[-1]}行的发车数量不符")
     # Read every route, not only the default first route-loading window.
     await native([find_binary('sumo',runtime.sumo_home),'-n',parameters.source_file,'-r',result,
         '--route-steps','0','--begin',parameters.begin,'--end',parameters.begin,'--no-step-log','true'],run)

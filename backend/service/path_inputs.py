@@ -208,6 +208,7 @@ async def bind_paths(engine, state, files):
     if len(routes) > 1 or routes and 'route_pool' not in flow.resources:
         raise PathInputError('当前任务不接受该车流文件。')
     bound = []
+    rejected = {}
     for role, (record, local) in zip(roles, networks):
         if local:
             path, data, name = local
@@ -235,7 +236,7 @@ async def bind_paths(engine, state, files):
                 roles=allowed,
                 role=task.interaction.get('role') or sorted(allowed)[0],
             )
-            records = await register_files(manager, state, control, parts)
+            records = await register_files(manager, state, control, parts, rejected=rejected)
             if routes and any(r['role'] == 'route_pool' for r in records):
                 raise PathInputError('请只提供一份候选路线池。')
             for r in records:
@@ -245,7 +246,8 @@ async def bind_paths(engine, state, files):
         bind(engine, state, record, 'demand', 'route_pool')
         bound.append(record['filename'])
     logger.info('[路径解析] 已校验并绑定 {} 个本地输入文件，继续检查任务参数。', len(bound))
-    return BotMessage(text='已校验并使用文件：' + '、'.join(bound) + '。')
+    notice = '\n' + rejected['demand_input'] if rejected else ''
+    return BotMessage(text='已校验并使用文件：' + '、'.join(bound) + '。' + notice)
 
 
 async def handle_direct_reply(engine, state, paths):

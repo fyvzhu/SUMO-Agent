@@ -133,9 +133,29 @@ class TrafficInputs:
         return result
 
 
+def partition_inputs(parts, allowed, requested):
+    """Keep unambiguous files, without arbitrarily picking one of two duplicates."""
+    accepted, duplicates, errors = {}, set(), []
+    for part in parts:
+        try:
+            role, = identify_roles([part], allowed, requested)
+        except ValueError as exc:
+            errors.append(f'{part[1]}（{exc}）')
+            continue
+        if role in accepted:
+            duplicates.add(role)
+            errors.append(f'{part[1]} 与 {accepted[role][1]} 用途重复，请只提供一份')
+        else:
+            accepted[role] = part
+    for role in duplicates:
+        del accepted[role]
+    return accepted, errors
+
+
 def identify_roles(parts, allowed, requested):
     """Identify an unordered group by its content. Never guess ambiguous roles."""
     markers = {
+        'edge_od': [{'origin_edge', 'destination_edge'}],
         'od_data': [{'origin_lon', 'destination_lon'}, {'O_lon', 'D_lon'}],
         'od_matrix': [{'origin_zone', 'destination_zone'}],
         'inflows': [{'source_edge'}],

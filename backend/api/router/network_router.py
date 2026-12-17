@@ -132,4 +132,5 @@ async def get_artifact(network_id: str, kind: str,
             return PlainTextResponse(safe_text(content, manager.workspace_root, limit=None), headers=headers)
         except (OSError, ValueError) as exc:
             raise HTTPException(404, "Artifact not found") from exc
-    return FileResponse(path, filename=path.name, media_type="application/xml")
+    media = {'zones_geojson': 'application/geo+json', 'zones_shp': 'application/zip', 'zone_ids': 'text/csv'}
+    return FileResponse(path, filename=path.name, media_type=media.get(kind, 'application/xml'))

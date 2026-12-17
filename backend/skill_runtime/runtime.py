@@ -82,7 +82,12 @@ class SkillRuntime:
                 from backend.infrastructure.sumo.background import prepare_result_background
                 from backend.infrastructure.artifacts import write_manifest
                 # CLI callers also prepare a default background, under a separate deadline.
-                preparation=asyncio.create_task(prepare_result_background(result,self))
+                async def prepare_layers():
+                    from backend.infrastructure.sumo.admin_zones import prepare_zones
+                    background = await prepare_result_background(result, self)
+                    return await prepare_zones(background, self)
+
+                preparation = asyncio.create_task(prepare_layers())
                 try:
                     if cancellation is not None:
                         done,_=await asyncio.wait({preparation,cancellation},return_when=asyncio.FIRST_COMPLETED)

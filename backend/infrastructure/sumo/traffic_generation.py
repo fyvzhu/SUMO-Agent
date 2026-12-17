@@ -24,6 +24,10 @@ async def generate_traffic(parameters,output_dir,runtime,version,progress=None,*
         logger.info('[车流准备] {}已通过源路网版本校验，时段 {} 至 {} 秒，车型 {}。',
                     METHOD_LABELS[parameters.method], parameters.begin, parameters.end, parameters.vehicle_class)
         generated,report=await BUILDERS[parameters.method](parameters,net,run,runtime,rng)
+        if parameters.edge_csv:
+            window = {key: report[key] for key in ('begin', 'end')}
+            parameters = parameters.model_copy(update=window)
+            run.content['parameters'].update(window)
         if progress:await progress('正在严格路由并检查所有车辆及 SUMO 加载')
         fields = {'input_records':'输入记录', 'mapped_records':'已映射记录', 'zones':'交通分区',
                   'matrix_vehicles':'矩阵车辆数', 'turn_relations':'转向关系', 'observations':'检测器观测',
