@@ -7,13 +7,13 @@ metadata:
 
 ## 输入与职责
 
-提供origin、destination（明确方向Edge ID或唯一道路名），以及vehicle_count/rate_vph/traffic_level之一。可选via_edge_ids。缺参追问，多方向名称不取第一条。
+提供origin、destination（明确方向Edge ID或唯一道路名），车辆总数 vehicle_count 和小时流率 rate_vph 必须且只能提供一项。起终点模式不收集轻中重或发车方式。可选 via_edge_ids，按给定顺序途经。缺参追问，多方向名称不取第一条。
 
 `method=od_pair`。输入模型为 `backend.skill_runtime.traffic_models.TrafficParameters`；应用以资源ID收集文件，Worker解析为受控input_files。CLI由使用者明确提供source_file、source_sha256和input_files。输入角色：无需文件。
 
 ## 执行流程
 
-校验源SHA256和输入 → 按本方法构造需求 → 调用本机SUMO工具 → 严格duarouter路由 → 核对数量、时间、车型、权限及连接 → SUMO读取所有路线验证 → 发布时间戳ROU与manifest。
+校验源SHA256和输入 → 写入 SUMO flow 的 number 或 vehsPerHour → 调用本机SUMO工具 → duarouter 展开逐车路线 → 核对数量、时间、车型、权限及连接 → SUMO读取所有路线验证 → 发布时间戳ROU与manifest。
 
 不执行Markdown，不接受模型提供的任意服务器路径，不使用ignore-errors掩盖失败。用户确认由应用完成；取消/超时会终止子进程。旧路网不覆盖，失败不发布完整成功资源。
 

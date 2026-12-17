@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from backend.model.job_record import JobRecord
@@ -142,7 +142,9 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
     async def _job_views(self, owner_id, session_id, job_id=None):
         # Return the actual output location only to the owning user/session.
         key = owner_key(owner_id)
-        query = (select(JobRecord, NetworkRecord.output_dir)
+        quality = func.json_unquote(func.json_extract(NetworkRecord.metadata_json, '$.quality_status'))
+        edit = func.json_extract(NetworkRecord.metadata_json, '$.edit_result')
+        query = (select(JobRecord, NetworkRecord.output_dir, quality, edit)
                  .outerjoin(NetworkRecord, (NetworkRecord.id == JobRecord.network_id) &
                             (NetworkRecord.owner_id == key))
                  .where(JobRecord.owner_id == key).order_by(JobRecord.created_at.desc()))
@@ -150,7 +152,8 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
             query = query.where(JobRecord.id == job_id)
         async with self.session_factory() as session:
             rows = (await session.execute(query)).all()
-            return [job_view(row, directory) for row,directory in rows
+            return [job_view(row, directory, rating, json.loads(result) if isinstance(result,str) else result)
+                    for row,directory,rating,result in rows
                     if session_id is None or json.loads(row.parameters_json).get('session_id') == session_id]
 
     async def get_job(self, owner_id, job_id,session_id=None) -> dict | None:

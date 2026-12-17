@@ -49,6 +49,8 @@ class NetworkPolicy:
                 task.resources.clear()
         if 'location' in updates or ('area_mode' in updates and updates['area_mode'] != task.slots.get('area_mode')):
             retained.pop('_resolved_place', None)
+            retained.pop('_retry_location', None)
+            retained.pop('_resolution_error', None)
         task.slots = {**retained, **proposed}
         invalidate_confirmation(task)
         task.step_id = flow.start_step().id

@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import sumoIcon from '../assets/SUMO_icon2.png'
 import userIcon from '../../../frontend_materials/用户.png'
 import { resourceLabel } from '../resources.js'
+import DemandChart from './DemandChart.vue'
 const props = defineProps({ messages: Array, draft: String, userId: String, resourceLoading: Boolean, busy: Boolean, loading: Boolean, disabled: Boolean, error: String, failed: Object, activeInteractionId: String })
 const emit = defineEmits(['update:draft', 'send', 'upload', 'retry', 'reload', 'refresh', 'user-change', 'preview'])
 const userDraft = ref(props.userId)
@@ -71,6 +72,7 @@ function submit(event) {
             <div class="section-header"><div class="avatar-wrapper"><img v-if="message.role === 'user'" :src="userIcon" class="user-avatar" alt="用户" /><img v-else :src="sumoIcon" class="avatar" alt="SUMO Agent" /></div><span v-if="message.role !== 'user'" class="agent-name">SUMO Agent</span><span v-if="message.pending" class="muted tiny">发送中</span><span v-if="message.failed" class="danger tiny">发送失败</span></div>
             <div class="turn-bubble" :class="message.role === 'user' ? 'user-bubble' : 'bot-bubble'">
               <div class="bot-text-row"><p v-if="message.text" class="message-text">{{ message.text }}</p><button v-if="message.role !== 'user'" type="button" class="copy-button" :title="copied === message.id ? '已复制' : '复制文字'" @click="copy(message)">{{ copied === message.id ? '✓' : '📋' }}</button></div>
+              <DemandChart v-if="message.role === 'assistant' && message.chart" :chart="message.chart" />
                 <div v-if="message.object && message.object.type !== 'job'" class="object-card"><span class="object-card-badge">{{ resourceLabel(message.object.type) }}</span><strong>{{ message.object.title || message.object.id }}</strong><code>{{ message.object.id }}</code><details><summary>查看详情</summary><pre>{{ JSON.stringify(message.object, null, 2) }}</pre></details></div>
             </div>
             <div v-if="isActive(message) && message.interaction.files?.length" class="flow-controls">

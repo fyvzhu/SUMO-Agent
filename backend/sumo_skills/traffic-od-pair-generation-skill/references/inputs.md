@@ -1,6 +1,6 @@
 # 指定起终点参数说明
 
-提供origin、destination（明确方向Edge ID或唯一道路名），以及vehicle_count/rate_vph/traffic_level之一。可选via_edge_ids。缺参追问，多方向名称不取第一条。
+提供origin、destination（明确方向Edge ID或唯一道路名），车辆总数 vehicle_count 和小时流率 rate_vph 必须且只能提供一项。起终点模式不收集轻中重或发车方式。可选 via_edge_ids，按给定顺序途经。缺参追问，多方向名称不取第一条。
 
 共同默认：begin=0、end=3600（仿真秒）、vehicle_class=passenger、seed=42。CSV使用UTF-8；数值必须有限、计数非负整数、时间位于请求时段。实际日期指定time_origin及其时区。默认crs=EPSG:4326，local_xy须明确声明。
 

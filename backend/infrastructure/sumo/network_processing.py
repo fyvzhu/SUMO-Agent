@@ -23,7 +23,9 @@ from backend.config.config import settings
 from backend.infrastructure.logging import logger
 from .environment import find_netconvert
 from .process_runner import run_process
-from .validation import NetworkValidationError, _permits, inspect_network, validate_network
+from .validation import NetworkValidationError, inspect_network, validate_network
+from .network_topology import (external_edges as _edges, lanes as _lanes, lane_pair as _lane_pair,
+                               permits as _permits, turn_graph, weak_components)
 
 
 def _sha(path: Path) -> str:
@@ -34,58 +36,12 @@ def _sha(path: Path) -> str:
     return checksum.hexdigest()
 
 
-def _edges(root):
-    return {e.get('id'): e for e in root.findall('edge')
-            if e.get('function') != 'internal' and not e.get('id', '').startswith(':')}
-
-
-def _lanes(edge):
-    return {int(lane.get('index', str(i))): lane for i, lane in enumerate(edge.findall('lane'))}
-
-
 def _key(connection):
     return (connection.get('from'), connection.get('to'), connection.get('fromLane'), connection.get('toLane'))
 
 
 def _external_connections(root):
     return {_key(c): c for c in root.findall('connection') if not c.get('from', '').startswith(':')}
-
-
-def _lane_pair(connection, edges):
-    try:
-        source, target = edges[connection.get('from')], edges[connection.get('to')]
-        if source.get('to') != target.get('from'):
-            return None
-        a, b = int(connection.get('fromLane')), int(connection.get('toLane'))
-        if a < 0 or b < 0:
-            return None
-        return _lanes(source)[a], _lanes(target)[b]
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
-def _components(root, edges, kind):
-    graph = {key: set() for key, edge in edges.items() if any(_permits(lane, kind) for lane in edge.findall('lane'))}
-    for connection in root.findall('connection'):
-        a, b = connection.get('from'), connection.get('to')
-        pair = _lane_pair(connection, edges)
-        if a in graph and b in graph and pair and all(_permits(lane, kind) for lane in pair) and _permits(connection, kind):
-            graph[a].add(b)
-            graph[b].add(a)
-    remaining, components = set(graph), []
-    for start in sorted(graph):
-        if start not in remaining:
-            continue
-        pending, found = [start], set()
-        while pending:
-            current = pending.pop()
-            if current not in remaining:
-                continue
-            remaining.remove(current)
-            found.add(current)
-            pending.extend(graph[current] & remaining)
-        components.append(found)
-    return sorted(components, key=lambda values: (-len(values), min(values)))
 
 
 def _patches(root, patch, vehicle_classes):
@@ -178,7 +134,7 @@ def _save_history(path, report):
 async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: str = '',
                             netconvert_binary: str = 'netconvert', backup_root: Path | None = None,
                             progress=None, connection_patch: list[dict] | None = None,
-                            extract_core: bool = True) -> dict:
+                            extract_core: bool = True, edit=None) -> dict:
     """Condition a trusted unpublished candidate, preserving source and attempt history.
 
     Existing executable-validator ``review_required`` route diagnostics are kept
@@ -283,7 +239,7 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                     'added': len(additions - set(connections)), 'deleted': len(deletions), 'invalid_removed': len(invalid)})
             edges = _edges(root)
             basis = 'passenger' if any(any(_permits(lane, 'passenger') for lane in edge.findall('lane')) for edge in edges.values()) else vehicle_classes[0]
-            components = _components(root, edges, basis)
+            components = weak_components(turn_graph(root, edges, basis))
             if not components:
                 raise ValueError('Network has no usable connected component')
             keep = set(components[0]) if extract_core else set(edges)
@@ -318,11 +274,11 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                 current = candidate
             await _progress(progress, 'validating_conditioned_network')
             try:
-                report['validation'] = await validate_network(current, vehicle_classes, sumo_home)
+                report['validation'] = await validate_network(current, vehicle_classes, sumo_home, edit=edit)
             except NetworkValidationError as exc:
                 report['validation'] = exc.report
                 raise
-            if report['validation']['structure']['status'] != 'pass' or report['validation']['sumo_load']['status'] != 'pass':
+            if any(report['validation'][key]['status'] != 'pass' for key in ('structure','permissions','sumo_load')):
                 raise RuntimeError('Conditioned network did not pass required validation')
             report['final_sha256'] = _sha(current)
             # No await between source recheck and atomic replacement.

@@ -24,7 +24,7 @@ CLI：`python backend/sumo_skills/simplified-network-generation-skill/scripts/ge
 默认输出为 `manifest.json` 和 `simplified_network_<Asia/Shanghai时间戳>.net.xml`。不下载或伪造 OSM。
 显式自定义目录可保留无关文件，但必须使用唯一 `manifest_<时间戳>.json`，任何已有产物不得覆盖。
 运行 netgenerate 后，执行结构/车道权限检查、实际 SUMO 加载、各交通类别的连通性诊断和固定随机种子 42、最多 24 条 OD 的严格 duarouter 路径探测。探测不修复路径、不忽略错误。
-结构或加载失败阻止成功；连通性或路径探测异常产生 `review_required`，`pass` 仅表示这些有限检查通过，不代表现实道路或交通行为保真。
+结构、车型权限或加载失败阻止发布。局部通行限制记为 `advisory`。路网分离或路径探测不完整等产生 `review_required`。`pass` 仅表示这些有限检查通过，不代表现实道路或交通行为保真。
 manifest 保留命令、实际工具日志和完整验证报告；默认目录不保留额外验证临时文件。
 生成与验证使用现有 Windows 隐藏窗口进程执行器；取消/超时回收子进程。
 共享连接修复/验证通过 `network_processing.condition_network(extract_core=False)` 执行。规则网格不会因诊断结果额外删除道路；前端不显示“待检查”徽标，后台保留真实检查报告。

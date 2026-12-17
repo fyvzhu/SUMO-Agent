@@ -1,16 +1,35 @@
 """Immutable role-tagged input assets, isolated by owner and conversation."""
 
 import hashlib, json, os, re, shutil, uuid
-from backend.infrastructure.sumo.traffic_io import inspect_input
+from backend.infrastructure.sumo.traffic_io import _xml_root, inspect_input
 from backend.infrastructure.logging import logger
+from .parsing import upload_limit
+
+
+def inspect_demand(data, name):
+    """Accept self-contained SUMO demand. Pair validation also checks network semantics."""
+    if not name.lower().endswith('.rou.xml') or not data or len(data) > upload_limit(name):
+        raise ValueError('请提供有效的 .rou.xml 车流文件。')
+    root = _xml_root(data, '车流')
+    if root.tag != 'routes':
+        raise ValueError('车流文件必须以 <routes> 为根节点。')
+    for item in root.iter():
+        if item.tag == 'include' or '}' in item.tag or any(
+            key.split('}')[-1] in {'file', 'files', 'href', 'output'} for key in item.attrib
+        ):
+            raise ValueError('车流 XML 不允许引用外部文件。')
+    records = sum(item.tag in {'vehicle', 'flow', 'trip', 'person', 'personFlow'} for item in root)
+    if not records and any(item.tag not in {'vType', 'vTypeDistribution'} for item in root):
+        raise ValueError('请提供包含车辆或车流的 .rou.xml 文件，不能仅提供候选路线池。')
+    return {'format': 'xml', 'records': records}
 
 
 class TrafficInputs:
-    def create_input(self, owner_id, session_id, task_id, role, data, filename):
+    def create_input(self, owner_id, session_id, task_id, role, data, filename, *, origin=None):
         if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', session_id):
             raise ValueError('车流输入需要有效会话')
         name = self._name(filename)
-        summary = inspect_input(data, name, role)
+        summary = inspect_demand(data, name) if role == 'source_demand' else inspect_input(data, name, role)
         owner = self._owner(owner_id)
         id_ = uuid.uuid4().hex
         descriptor = {
@@ -29,6 +48,10 @@ class TrafficInputs:
             'descriptor': descriptor,
             'sha256': hashlib.sha256(data).hexdigest(),
         }
+        if role == 'source_demand':
+            descriptor['sha256'] = metadata['sha256']
+            if origin:
+                metadata['_local_origin'] = str(origin)
         directory = self.root / owner
         directory.mkdir(mode=0o700, exist_ok=True)
         if directory.is_symlink() or directory.resolve() != directory:
@@ -54,7 +77,7 @@ class TrafficInputs:
         )
         return descriptor
 
-    def get_input(self, owner_id, id_, session_id):
+    def get_input(self, owner_id, id_, session_id, *, verify_origin=False):
         owner = self._owner(owner_id)
         if not isinstance(id_, str) or not re.fullmatch(r'[a-f0-9]{32}', id_):
             raise ValueError('无效输入资源编号')
@@ -63,29 +86,36 @@ class TrafficInputs:
             for path in (directory.parent, directory, directory / 'metadata.json', directory / 'original'):
                 if path.is_symlink() or path.resolve() != path:
                     raise ValueError('不安全的输入路径')
-            from backend.uploads.parsing import MAX_UPLOAD_BYTES
-
-            if (directory / 'metadata.json').stat().st_size > 65536 or (
-                directory / 'original'
-            ).stat().st_size > MAX_UPLOAD_BYTES:
+            if (directory / 'metadata.json').stat().st_size > 65536:
                 raise ValueError('存储文件大小异常')
             metadata = json.loads((directory / 'metadata.json').read_text(encoding='utf-8'))
             descriptor = metadata['descriptor']
             if (
                 metadata.get('owner') != owner
                 or metadata.get('session_id') != session_id
+                or descriptor.get('session_id') != session_id
                 or descriptor.get('type') != 'demand_input'
                 or descriptor.get('id') != id_
             ):
                 raise ValueError('输入不属于当前用户或会话')
-            if hashlib.sha256((directory / 'original').read_bytes()).hexdigest() != metadata['sha256']:
+            if (directory / 'original').stat().st_size > upload_limit(descriptor['name']):
+                raise ValueError('存储文件大小异常')
+            with (directory / 'original').open('rb') as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            if digest != metadata['sha256'] or descriptor.get('sha256', digest) != digest:
                 raise ValueError('输入完整性检查失败')
+            if verify_origin and (origin := metadata.get('_local_origin')):
+                from backend.service.path_inputs import checked_input
+
+                _, data = checked_input(origin)
+                if hashlib.sha256(data).hexdigest() != metadata['sha256']:
+                    raise ValueError('原车流已变更，请重新提供车流文件。')
             return descriptor
         except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
             raise ValueError('输入资源不可用') from exc
 
-    def input_path(self, owner_id, id_, session_id):
-        self.get_input(owner_id, id_, session_id)
+    def input_path(self, owner_id, id_, session_id, *, verify_origin=False):
+        self.get_input(owner_id, id_, session_id, verify_origin=verify_origin)
         return self.root / self._owner(owner_id) / id_ / 'original'
 
     def list_inputs(self, owner_id, session_id):
@@ -105,8 +135,6 @@ class TrafficInputs:
 
 def identify_roles(parts, allowed, requested):
     """Identify an unordered group by its content. Never guess ambiguous roles."""
-    from backend.infrastructure.sumo.traffic_io import _xml_root
-
     markers = {
         'od_data': [{'origin_lon', 'destination_lon'}, {'O_lon', 'D_lon'}],
         'od_matrix': [{'origin_zone', 'destination_zone'}],

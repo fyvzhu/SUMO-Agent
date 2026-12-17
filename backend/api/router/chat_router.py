@@ -106,7 +106,7 @@ def _build_chat_response(process_result: ProcessResult) -> ChatResponse:
             ChatBotMessage(
                 text=bot_msg.text,
                 upload=upload_for_history(bot_msg.upload),
-                interaction=bot_msg.interaction, visualization=bot_msg.visualization,
+                interaction=bot_msg.interaction, visualization=bot_msg.visualization, chart=bot_msg.chart,
                 object=ChatObject(
                     type=bot_msg.object.type,
                     id=bot_msg.object.id,

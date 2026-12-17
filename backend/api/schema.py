@@ -39,6 +39,7 @@ class ChatBotMessage(BaseModel):
     object: ChatObject | None = None
     upload: dict | None = None
     visualization: dict | None = None
+    chart: dict | None = None
     interaction: dict | None = None
 
 

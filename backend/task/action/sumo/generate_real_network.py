@@ -26,6 +26,7 @@ class PrepareNetworkSummary(Action):
             task.slots.setdefault('network_name', 'real_network')
         normalize_directory(task.slots)
         task.slots.pop('_resolution_error', None)
+        task.slots.pop('_retry_location', None)
         if task.slots.get('area_mode') == 'place_area' and not task.slots.get('_resolved_place'):
             try:
                 async with httpx.AsyncClient(timeout=settings.http_timeout_seconds,
@@ -37,9 +38,9 @@ class PrepareNetworkSummary(Action):
                 reason = str(exc).strip() or type(exc).__name__
                 logger.warning('地名范围解析失败 类型={} 原因={}', type(exc).__name__, reason)
                 task.slots['_resolution_error'] = True
-                task.slots.pop('location', None)
+                task.slots['_retry_location'] = task.slots.pop('location')
                 task.slots.pop('bbox', None)
-                return ActionResult(messages=[BotMessage(text=f'地名范围暂未确定：{reason}。请重试、补充更完整的地名，或改用其他生成方式。')])
+                return ActionResult(messages=[BotMessage(text=f'地名范围暂未确定：{reason}。回复“请重试”可重新解析该地名，也可提供更完整的地名或更换生成方式。')])
         if task.slots.get('upload_id') and self.job_manager is not None:
             store = getattr(self.job_manager, 'upload_store', None)
             if store is not None:
@@ -71,19 +72,23 @@ class GenerateRealNetwork(Action):
     async def run(self, state, action_kwargs):
         if self.job_manager is None:
             raise RuntimeError('Network job manager is not configured')
-        task = state.active_task
-        parameters = confirmed_payload(state)
-        result = await self.job_manager.submit_network(
-            owner_id=state.user_id, parameters=parameters, request_id=task.action_request_id,
-            session_id=state.current_session_id)
-        if not isinstance(result, dict):
-            raise ValueError('submit_network returned an invalid result')
-        job_id = result.get('job_id')
-        if not isinstance(job_id, (str, int)) or not str(job_id):
-            raise ValueError('submit_network must return job_id')
-        network_id, status = result.get('network_id'), result.get('status')
-        kind = '简化路网' if parameters.get('network_type') == 'simplified' else '真实路网'
-        text = f"已提交{kind}生成任务，正在处理，请稍等。"
-        obj = FocusedObject(type='job', id=str(job_id), title=f'{kind}生成任务',
-                            attributes={'network_id': network_id, 'status': status})
-        return ActionResult(messages=[BotMessage(text=text, object=obj)])
+        message = await submit_generation(self.job_manager, state, confirmed_payload(state))
+        return ActionResult(messages=[message])
+
+
+async def submit_generation(manager, state, parameters, *, retry=False):
+    result = await manager.submit_network(
+        owner_id=state.user_id, parameters=parameters,
+        request_id=state.pending_turn.user_message.message_id, session_id=state.current_session_id)
+    if not isinstance(result, dict):
+        raise ValueError('submit_network returned an invalid result')
+    job_id = result.get('job_id')
+    if not isinstance(job_id, (str, int)) or not str(job_id):
+        raise ValueError('submit_network must return job_id')
+    network_id, status = result.get('network_id'), result.get('status')
+    kind = '简化路网' if parameters.get('network_type') == 'simplified' else '真实路网'
+    text = (f'已重新提交{kind}生成任务，沿用上次确认的参数和输出设置，请稍等。'
+            if retry else f'已提交{kind}生成任务，正在处理，请稍等。')
+    obj = FocusedObject(type='job', id=str(job_id), title=f'{kind}生成任务',
+                        attributes={'network_id': network_id, 'status': status})
+    return BotMessage(text=text, object=obj)

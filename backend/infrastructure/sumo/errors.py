@@ -12,7 +12,7 @@ def failure_message(error, stage=None):
     if stage=='background' or '[background]' in text:
         return '环境背景生成或加载失败，路网任务尚未完成。详细原因已记录在后端日志中。'
     if stage == 'download' or '[download]' in text or '下载 OSM 失败' in text:
-        return '道路数据下载失败，下载服务暂未返回有效数据。请稍后重试。'
+        return '道路数据下载失败，下载服务暂未返回有效数据。请稍后回复“请重试”，我会按原参数重新下载。'
     if stage == 'conversion' or '[conversion]' in text:
         return '道路数据已下载，但路网转换失败，未加入仿真资源。'
     if stage == 'validation' or '[validation]' in text:

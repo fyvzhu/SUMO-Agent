@@ -34,7 +34,8 @@ def safe_text(value, root: Path, limit: int | None = 2000) -> str:
     return text[:limit]
 
 
-def job_view(row, directory=None) -> dict:
+def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
+    chart = None
     from backend.infrastructure.sumo.errors import failure_message
     notification = {
         'SUCCESS': '路网已生成，已通过必要校验。',
@@ -51,11 +52,25 @@ def job_view(row, directory=None) -> dict:
             notification='本次有效需求为0辆，已保存并通过加载校验。可在右侧查看，或调整车流程度、数量及生成时长。'
         if row.status=='SUCCESS' and row.progress=='completed_target_unmet':
             notification='车流已生成，但实测未达到请求的负载等级。实际进入量、速度、排队和完成量可在右侧车流资源中查看。'
+        if parameters.get('method') == 'edit':
+            notification = {'SUCCESS':'车流已修改并通过必要校验，原文件已保留。',
+                            'FAILED':'车流修改失败，未发布新版本。请核对源文件与修改要求。',
+                            'CANCELED':'车流修改任务已取消。'}.get(row.status)
+            if row.status == 'SUCCESS' and edit_result:
+                notification += '\n' + edit_result['text']
+                if 'before_mix' in edit_result and 'after_mix' in edit_result:
+                    chart = {'kind':'mix','title':'计划车型构成对比','before_mix':edit_result['before_mix'],
+                             'after_mix':edit_result['after_mix']}
     if parameters.get('network_type') == 'edited':
         if row.status == 'SUCCESS':
             notification = '路网已修改并通过必要校验，原始路网文件已保留。'
         elif row.status == 'CANCELED':
             notification = '路网修改任务已取消。'
+    if row.status == 'SUCCESS' and parameters.get('network_type') != 'traffic':
+        if quality == 'advisory':
+            notification += '部分道路或抽样路径通行受限，使用前请核对所需路线。'
+        elif quality == 'review_required':
+            notification += '路网连通性或路径探测需复核，详情见校验报告。'
     if row.status == 'SUCCESS' and directory:
         notification += f'\n保存位置：{directory}\n您可以在右侧仿真资源栏查看和下载相关文件。'
     return {
@@ -64,6 +79,7 @@ def job_view(row, directory=None) -> dict:
         "parameters": json.loads(row.parameters_json), "error": row.error,
         'session_id':json.loads(row.parameters_json).get('session_id'),
         'notification': notification,
+        **({'chart':chart} if chart else {}),
         **{key: getattr(row, key).isoformat() if getattr(row, key) else None
            for key in ("created_at", "updated_at", "started_at", "finished_at")},
     }
@@ -87,9 +103,19 @@ def public_metadata(raw: dict) -> dict:
         return False
     allowed = ("nodes", "edges", "tls_count", "bbox", "validated", "background_supported", "vehicle_count", "begin", "end")
     result = {key: value for key, value in raw.items() if key in allowed and numeric(value)}
-    if raw.get('network_type')=='traffic' or raw.get('method') in {'random','od_pair','geo_od','taz_od','turn_ratio','detector','gps'}:
-        result.update({k:raw[k] for k in ('method','arrival_process','source_sha256') if isinstance(raw.get(k),str)})
+    if raw.get('network_type')=='traffic' or raw.get('method') in {'edit','random','od_pair','geo_od','taz_od','turn_ratio','detector','gps'}:
+        result.update({k:raw[k] for k in ('method','arrival_process','source_sha256','demand_sha256') if isinstance(raw.get(k),str)})
         result['resource_type']='demand'
+        if raw.get('method') == 'edit':
+            result.update({k:raw[k] for k in ('operation','source_demand_id','source_demand_sha256')
+                           if isinstance(raw.get(k),str)})
+            edit = raw.get('edit_result') or {}
+            if isinstance(edit.get('text'), str):
+                summary = {'text':safe_text(edit['text'],Path.cwd())}
+                for key in ('before_mix','after_mix'):
+                    if isinstance(edit.get(key), dict):
+                        summary[key] = {k:v for k,v in edit[key].items() if isinstance(v,int)}
+                result['edit_result'] = summary
         # Persisting and returning a public record use this same projection.
         # Keep the canonical public fields stable through both passes.
         report={}
@@ -109,14 +135,14 @@ def public_metadata(raw: dict) -> dict:
             result['rate_vph']=report['rate_vph']
         metrics=report.get('load_metrics',{})
         metric_fields={'planned','inserted','completed','running','waiting_to_depart','not_released',
-            'mean_speed_mps','speed_ratio','speed_limit_ratio','halting_fraction','mean_queue_m',
+            'mean_speed_mps','mean_accumulation','production_vkm_h','speed_ratio','speed_limit_ratio','halting_fraction','mean_queue_m',
             'max_queue_m','mean_depart_delay_s','mean_pending_depart_delay_s','mean_time_loss_s','throughput_vph'}
         result['load_metrics']={k:v for k,v in metrics.items() if k in metric_fields
             and isinstance(v,(int,float)) and math.isfinite(v)}
     # Background diagnostics remain in internal manifests/logs, never public UI metadata.
     if raw.get('download_source') in {'osm_map', 'overpass'}:
         result['download_source'] = raw['download_source']
-    if raw.get('quality_status') in {'pass', 'review_required', 'fail'}:
+    if raw.get('quality_status') in {'pass', 'advisory', 'review_required', 'fail'}:
         result['quality_status'] = raw['quality_status']
     if raw.get('network_type') in {'real', 'simplified', 'edited'}:
         result['network_type'] = raw['network_type']
@@ -124,10 +150,13 @@ def public_metadata(raw: dict) -> dict:
         result['network_type'] = 'simplified'
     report = raw.get('validation')
     if isinstance(report, dict):
-        statuses = {'pass','review_required','fail','not_applicable'}
+        statuses = {'pass','advisory','review_required','fail','not_applicable'}
         fields = {'tested','submitted','routed','failed','unresolved','seed','strict','batch_completed',
                   'nodes','edges','tls_count','weak_components','strong_components','largest_weak_fraction',
-                  'largest_strong_fraction','usable_edges'}
+                  'largest_strong_fraction','usable_edges','entries','exits','interior','unexpected_count',
+                  'off_corridor','core_components','boundary_pairs','boundary_reachable','invalid_endpoint',
+                  'unreachable','timeout_count','tool_error','compared','exhaustive','before','after','lost',
+                  'unexpected_lost','unexpected_removed','unexpected_turns'}
         text_fields = {'log','error','reason','count_semantics'}
         def project(value):
             if not isinstance(value, dict):
@@ -140,7 +169,7 @@ def public_metadata(raw: dict) -> dict:
                     safe[key] = safe_text(item, Path.cwd(), limit=16000)
                 elif key in fields and (item is None or isinstance(item, (bool,int,float))) and numeric(item):
                     safe[key] = item
-                elif key in {'statistics','classes','structure','permissions','connectivity','sumo_load','routeability','usable_edges'} and isinstance(item, dict):
+                elif key in {'comparison','statistics','classes','structure','permissions','connectivity','sumo_load','routeability','usable_edges'} and isinstance(item, dict):
                     if key in {'classes','usable_edges'}:
                         safe[key] = {kind:(project(values) if isinstance(values,dict) else values)
                                      for kind,values in item.items() if kind in {'passenger','bus','truck','bicycle','pedestrian'}

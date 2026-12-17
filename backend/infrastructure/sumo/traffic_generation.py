@@ -33,11 +33,19 @@ async def generate_traffic(parameters,output_dir,runtime,version,progress=None,*
         logger.info('[需求生成] {}，正在核对每辆车的路线及 SUMO 加载结果。', detail or METHOD_LABELS[parameters.method])
         allow_empty=report.get('requested_departures')==0 or report.get('expected_exact_count')==0
         routes,count,validation=await route_and_validate(parameters,run,runtime,generated,allow_empty=allow_empty)
-        if parameters.vehicle_count is not None and count!=parameters.vehicle_count:raise ValueError('实际车辆数与用户指定总数不符')
+        if parameters.method == 'od_pair':
+            report['requested_departures'] = count
+        if parameters.method == 'random' and count != report['requested_departures']:
+            raise ValueError('发布车辆数与已试跑的泊松样本不符')
+        if parameters.method != 'random' and parameters.vehicle_count is not None and count!=parameters.vehicle_count:raise ValueError('实际车辆数与用户指定总数不符')
         if report.get('expected_exact_count') is not None and count!=report['expected_exact_count']:raise ValueError('数据记录或数量与生成车辆数不符')
-        metadata={**run.content,'skill':TRAFFIC_SKILLS[parameters.method],'skill_version':version,'status':'SUCCESS',
+        with routes.open('rb') as stream:
+            checksum = (await asyncio.to_thread(hashlib.file_digest, stream, 'sha256')).hexdigest()
+        metadata={**run.content,'demand_sha256':checksum,'skill':TRAFFIC_SKILLS[parameters.method],'skill_version':version,'status':'SUCCESS',
             'validated':True,'vehicle_count':count,'begin':parameters.begin,'end':parameters.end,'method':parameters.method,
-            'arrival_process':('uniform_fixed_count' if parameters.vehicle_count is not None else parameters.arrival_process),
+            'arrival_process':('sumo_flow' if parameters.method == 'od_pair' else
+                               'uniform_fixed_count' if parameters.method != 'random' and parameters.vehicle_count is not None
+                               else parameters.arrival_process),
             'source_sha256':parameters.source_sha256,'validation':{**validation,**report},
             'artifacts':{'routes':routes.name}}
         run.finish(metadata)

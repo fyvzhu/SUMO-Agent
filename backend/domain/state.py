@@ -312,7 +312,7 @@ class DialogueState:
 
     def reset_running_state_for_new_session(self):
         """
-        session会话超时（60min超时时间）
+        开始新会话前清空本次运行状态
         :return:
         """
         self.active_task = None

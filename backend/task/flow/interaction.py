@@ -74,12 +74,35 @@ def reply(state, flow):
         return [CancelFlowCommand(command='cancel_flow')]
     if 'source_network' in flow.resources and text in {'上传路网', '更换路网', '上传本地路网'}:
         return [SetSlotsCommand(command='set_slots', slots={'upload_role': 'source_network'})]
+    if 'source_demand' in flow.resources and text in {'上传车流', '更换车流', '上传本地车流', '更换车流文件'}:
+        return [SetSlotsCommand(command='set_slots', slots={'upload_role': 'source_demand'})]
     if flow.supports_output_dir and text in {'使用默认目录', '恢复默认目录'}:
         task.slots.pop('output_dir', None)
         invalidate_confirmation(task)
         task.step_id = flow.start_step().id
         state.end_active_system_task()
         return []
+    if task.flow_id == 'traffic_generation' and task.slots.get('method') == 'od_pair':
+        if req.get('kind') == 'confirm' and ('arrival_process' in task.payload or 'traffic_level' in task.payload):
+            # Refresh legacy OD confirmations before accepting a submission.
+            if explicit_confirmation(text) is True:
+                invalidate_confirmation(task)
+                task.step_id = 'prepare'
+                state.end_active_system_task()
+                return []
+        if req.get('slot') in {'vehicle_count', 'traffic_level'}:
+            from .traffic_policy import od_quantity
+            if req.get('slot') == 'traffic_level' and (text in {'1','2','3'} or any(
+                text in [item['label'], *item.get('aliases', [])] for item in req.get('items', [])
+            )):
+                # Never interpret a stale OD menu index as a vehicle count.
+                invalidate_confirmation(task)
+                task.step_id = 'prepare'
+                state.end_active_system_task()
+                return []
+            quantity = od_quantity(text)
+            if quantity:
+                return [SetSlotsCommand(command='set_slots', slots=quantity)]
     if req.get('kind') == 'confirm':
         answer = explicit_confirmation(text)
         if answer is False:

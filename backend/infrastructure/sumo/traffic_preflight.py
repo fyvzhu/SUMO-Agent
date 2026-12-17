@@ -7,10 +7,10 @@ class MissingInput(ValueError):
 
 async def preflight(request,files,catalog):
     if request.method=='od_pair':
-        for reference in (request.origin,request.destination):
+        for reference in (request.origin,*request.via_edge_ids,request.destination):
             if reference in catalog.edges:continue
             selection=catalog.search_roads(reference)
-            if len(selection['edge_ids'])!=1:raise ValueError('起终道路未唯一定位，请提供具体方向的 Edge ID：'+reference)
+            if len(selection['edge_ids'])!=1:raise ValueError('起点、终点或途经道路未唯一定位，请提供具体方向的 Edge ID：'+reference)
     needs_geography=request.method in {'geo_od','gps'} or (request.method=='taz_od' and 'zones' in files and not is_xml(files['zones']))
     if needs_geography and request.crs=='EPSG:4326' and catalog._inverse is None:
         raise ValueError('该路网没有地理投影；真实经纬度不能直接用于未配准网格。可明确使用 local_xy 或选择真实路网。')

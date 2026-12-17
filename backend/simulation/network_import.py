@@ -10,7 +10,9 @@ from uuid import uuid5, NAMESPACE_URL
 from backend.config.config import settings
 from backend.infrastructure.logging import logger
 from backend.infrastructure.sumo.network_query import _read_xml
-from backend.infrastructure.sumo.validation import inspect_network, _tool, find_binary
+from backend.infrastructure.sumo.validation import NetworkValidationError, validate_network
+from backend.infrastructure.sumo.network_topology import external_edges, permits
+from backend.skill_runtime.edit_models import VEHICLE_CLASSES
 from backend.model.network_record import NetworkRecord
 from .resources import network_view, owner_key
 
@@ -22,13 +24,15 @@ def inspect_upload(path):
             k in element.attrib for k in ('href', 'file', 'output')
         ):
             raise ValueError('请提供不引用外部文件的独立 SUMO 路网。')
-    stats, _, _ = inspect_network(path, [])
-    stats['edges'] = sum(
-        1
-        for e in root.findall('edge')
-        if e.get('function') != 'internal' and not e.get('id', '').startswith(':')
-    )
-    return stats, digest
+    edges = external_edges(root)
+    # Upload has no requested class. Prefer passenger, but retain dedicated bus/rail networks.
+    kinds = ['passenger', *sorted(VEHICLE_CLASSES - {'passenger', 'ignoring'})]
+    kind = next((kind for kind in kinds if any(
+        permits(lane, kind) for edge in edges.values() for lane in edge.iterfind('lane')
+    )), None)
+    if kind is None:
+        raise ValueError('上传路网没有可供支持车型通行的道路。')
+    return len(edges), kind, digest
 
 
 async def import_network(manager, owner, session_id, data, name, *, origin=None):
@@ -43,19 +47,16 @@ async def import_network(manager, owner, session_id, data, name, *, origin=None)
     with TemporaryDirectory(prefix='sumo-net-check-') as tmp:
         path = Path(tmp) / 'input.net.xml'
         await asyncio.to_thread(path.write_bytes, data)
-        stats, checksum = await asyncio.to_thread(inspect_upload, path)
+        count, kind, checksum = await asyncio.to_thread(inspect_upload, path)
+        if checksum != digest:
+            raise ValueError('路网文件在校验期间已变更，请重新上传。')
         try:
-            binary = find_binary('sumo', settings.sumo_home)
-            check = await _tool(
-                [str(binary), '--net-file', str(path), '--end', '0', '--xml-validation', 'never'],
-                Path(tmp),
-                'load',
-            )
-        except RuntimeError as exc:
-            raise ValueError('无法运行 SUMO 路网加载校验。') from exc
-        if check['status'] != 'pass' or digest != checksum:
-            logger.warning('上传路网加载失败 reason={}', check.get('log', '')[-1000:])
-            raise ValueError('SUMO 无法加载该路网，请检查节点、车道和连接。')
+            validation = await validate_network(path, [kind], settings.sumo_home)
+        except NetworkValidationError as exc:
+            logger.warning('[路网导入] 上传路网未通过结构或加载校验，原因 {}', exc)
+            raise ValueError('SUMO 无法加载该路网，请检查节点、车道和连接。') from exc
+        stats = dict(validation['statistics'], edges=count, validation=validation,
+                     quality_status=validation['status'])
     async with manager._lock:
         async with manager.session_factory() as session:
             existing = await session.get(NetworkRecord, identifier)

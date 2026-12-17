@@ -13,6 +13,8 @@ def job_label(parameters):
     if kind == 'edited':
         return EDIT_LABELS.get(parameters.get('operation'), '路网修改')
     if kind == 'traffic':
+        if parameters.get('method')=='edit':
+            return '车流修改'
         return METHOD_LABELS.get(parameters.get('method'), '车流生成')
     return '简化路网生成' if kind == 'simplified' else '真实路网下载'
 
@@ -20,6 +22,8 @@ def job_label(parameters):
 # These are display names only. Leave the planning schema and prompts unchanged.
 _FIELDS = {
     **ROLE_LABELS,
+    'source_demand':'源车流', 'demand_id':'车流编号', 'vehicle_mix':'车型比例',
+    'traffic_query_action':'车流查询内容', 'traffic_edit_operation':'车流修改方式',
     'network_type':'路网类型', 'nx':'横向路口数', 'ny':'纵向路口数', 'road_length_m':'路口间距',
     'lanes':'每方向车道数', 'output_dir':'输出目录', 'upload_id':'上传文件', 'zone_ids':'分区编号',
     'network_id':'路网编号', 'query_action':'查询内容', 'edit_operation':'修改方式', 'road_name':'道路名称',

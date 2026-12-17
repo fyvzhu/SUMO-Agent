@@ -7,7 +7,7 @@ TRAFFIC_SKILLS={
     'geo_od':'traffic-geo-od-generation-skill','taz_od':'traffic-taz-od-generation-skill',
     'turn_ratio':'traffic-turn-ratio-generation-skill','detector':'traffic-detector-generation-skill',
     'gps':'traffic-gps-generation-skill'}
-METHOD_LABELS=dict(zip(TRAFFIC_SKILLS,['边界随机车流','指定起终点','经纬度 OD 数据','交通分区 OD 矩阵','交叉口转向比例','道路检测器流量','GPS 车辆轨迹']))
+METHOD_LABELS=dict(zip(TRAFFIC_SKILLS,['随机车流','指定起终点','经纬度 OD 数据','交通分区 OD 矩阵','交叉口转向比例','道路检测器流量','GPS 车辆轨迹']))
 ROLES={'od_data','zones','od_matrix','inflows','turns','detectors','counts','route_pool','gps'}
 REQUIRED_ROLES={'random':(),'od_pair':(),'geo_od':('od_data',),'taz_od':('zones','od_matrix'),
     'turn_ratio':('inflows','turns'),'detector':('counts',),'gps':('gps',)}
@@ -35,7 +35,7 @@ class TrafficRequest(BaseModel):
     end:StrictFloat=Field(default=3600,gt=0)
     vehicle_count:StrictInt|None=Field(default=None,gt=0)
     rate_vph:StrictFloat|None=Field(default=None,gt=0)
-    arrival_process:Literal['poisson','uniform','constant']='poisson'
+    arrival_process:Literal['poisson','uniform','constant']|None=None
     vehicle_class:Literal['passenger','bus','truck','bicycle']='passenger'
     seed:StrictInt=Field(default=42,ge=0,le=2147483647)
     origin:str|None=Field(default=None,min_length=1,max_length=200)
@@ -51,6 +51,15 @@ class TrafficRequest(BaseModel):
 
     @model_validator(mode='after')
     def valid_values(self):
+        if self.method == 'od_pair':
+            if self.traffic_level is not None:
+                raise ValueError('指定起终点请提供车辆总数或小时流率，不支持车流程度')
+            if self.arrival_process is not None:
+                raise ValueError('指定起终点由 SUMO 根据总数或小时流率安排发车')
+        elif self.arrival_process is None:
+            self.arrival_process = 'poisson'
+        if self.method == 'random' and self.arrival_process != 'poisson':
+            raise ValueError('随机车流仅支持泊松发车')
         if self.end<=self.begin:raise ValueError('结束时间必须晚于开始时间')
         if self.vehicle_count is not None and self.rate_vph is not None:raise ValueError('车辆总数和小时流率只能选择一种')
         if set(self.inputs)-allowed_roles(self.method):raise ValueError('未知车流文件角色')
@@ -63,22 +72,31 @@ class TrafficRequest(BaseModel):
         missing=[]
         if not self.method:missing.append('method')
         if not self.network_id:missing.append('network_id')
-        if self.method in {'random','od_pair'}:
+        if self.method == 'random':
             if self.vehicle_count is None and self.rate_vph is None and not self.traffic_level:missing.append('traffic_level')
-        if self.method=='od_pair':missing.extend(k for k in ('origin','destination') if not getattr(self,k))
+        if self.method == 'od_pair':
+            missing.extend(k for k in ('origin','destination') if not getattr(self,k))
+            if self.vehicle_count is None and self.rate_vph is None:
+                missing.append('vehicle_count')
         if self.method:missing.extend('inputs.'+r for r in REQUIRED_ROLES[self.method] if r not in self.inputs)
         if self.method=='detector' and self.engine=='dfrouter' and 'detectors' not in self.inputs:missing.append('inputs.detectors')
         return missing
 
+    @staticmethod
+    def check_missing(missing):
+        if missing:
+            labels = {'vehicle_count':'车辆总数或小时流率（二选一）','origin':'起点道路','destination':'终点道路'}
+            raise ValueError('车流参数尚缺：'+', '.join(labels.get(k,k) for k in missing))
+
     def validate_complete(self):
         missing=self.required_missing()
         if getattr(self,'source_file',None):missing=[k for k in missing if k!='network_id']
-        if missing:raise ValueError('车流参数尚缺：'+', '.join(missing))
+        self.check_missing(missing)
 
 class TrafficParameters(TrafficRequest):
     source_file:str
     input_files:dict[str,str]=Field(default_factory=dict)
     def validate_complete(self):
         missing=[k for k in self.required_missing() if k!='network_id' and not (k.startswith('inputs.') and k[7:] in self.input_files)]
-        if missing:raise ValueError('车流参数尚缺：'+', '.join(missing))
+        self.check_missing(missing)
         if not self.source_sha256:raise ValueError('执行需要源路网版本摘要')

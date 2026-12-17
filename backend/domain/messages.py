@@ -86,6 +86,7 @@ class BotMessage:
     object: FocusedObject | None = None  # 扩展字段
     upload: dict | None = None
     visualization: dict | None = None
+    chart: dict | None = None
     interaction: dict | None = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -93,6 +94,7 @@ class BotMessage:
         if self.interaction:result['interaction']=self.interaction
         if self.upload is not None:
             result['upload'] = dict(self.upload)
+        if self.chart is not None:result['chart']=self.chart
         if self.visualization is not None:result['visualization']=dict(self.visualization)
         return result
 
@@ -103,7 +105,7 @@ class BotMessage:
             object=FocusedObject.from_dict(data['object']) if data.get('object') else None,
             interaction=data.get('interaction'),
             upload=data.get('upload'),
-            visualization=data.get('visualization'),
+            visualization=data.get('visualization'), chart=data.get('chart'),
         )
 
 
@@ -124,4 +126,5 @@ class ChatHistoryMessage:
     object: FocusedObject | None = None
     upload: dict | None = None
     visualization: dict | None = None
+    chart: dict | None = None
     interaction: dict | None = None

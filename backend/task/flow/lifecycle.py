@@ -6,8 +6,11 @@ from backend.skill_runtime.operation_labels import field_name
 from .confirmation import invalidate_confirmation
 
 
+SESSION_IDLE_DAYS = 7
+
+
 def expired(session, now):
-    return session.closed_at is not None or now - session.last_activity_at > 3600
+    return session.closed_at is not None or now - session.last_activity_at > SESSION_IDLE_DAYS * 86400
 
 
 def prepare_session(state, now=None):
@@ -40,14 +43,24 @@ def restore(state, flows, policies, flow_id=None, task_id=None):
     return True
 
 
-def link_dependency(state, flow, messages):
+def link_dependency(state, flow, messages, flows):
     if not state.paused_tasks or not flow.produces:
         return
     parent = state.paused_tasks[-1]
     request = parent.interaction
-    if request.get('kind') != 'resource' or request.get('resource_type') != flow.produces:
+    if request.get('kind') != 'resource':
         return
+    role = request['role']
+    if request.get('resource_type') != flow.produces:
+        # A multi-file prompt can wait for either missing input, never replace a valid one.
+        resources = flows.get_flow_by_id(parent.flow_id).resources
+        matches = [key for key in request.get('roles', ())
+                   if resources.get(key) == flow.produces and
+                   (key not in parent.resources or key == parent.slots.get('upload_role'))]
+        if len(matches) != 1:
+            return
+        role = matches[0]
     job = next((m.object for m in messages if m.object and m.object.type == 'job'), None)
     if job:
-        parent.waiting_job = dict(job_id=job.id, role=request['role'], resource_type=flow.produces)
-        logger.bind(job_id=job.id).info('[等待资源] 已关联前置任务，待所需资源 {} 就绪后继续处理。', field_name(request['role']))
+        parent.waiting_job = dict(job_id=job.id, role=role, resource_type=flow.produces)
+        logger.bind(job_id=job.id).info('[等待资源] 已关联前置任务，待所需资源 {} 就绪后继续处理。', field_name(role))

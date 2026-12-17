@@ -59,7 +59,7 @@ class HistoryBuilder:
         """
         if object_msg is None:
             return ''
-        label = {'network': '路网对象', 'job': '任务对象', 'upload': '上传文件'}.get(object_msg.type, '不支持的对象')
+        label = {'network': '路网对象', 'job': '任务对象', 'upload': '上传文件', 'demand': '车流对象', 'demand_input': '车流输入文件'}.get(object_msg.type, '不支持的对象')
         id = object_msg.id
         title = object_msg.title
         attributes: Dict[str, Any] = object_msg.attributes
@@ -93,5 +93,5 @@ class HistoryBuilder:
             text=bot_message.text,
             object=bot_message.object,
             upload=upload_for_history(bot_message.upload),
-            interaction=bot_message.interaction, visualization=bot_message.visualization,
+            interaction=bot_message.interaction, visualization=bot_message.visualization, chart=bot_message.chart,
         )

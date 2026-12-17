@@ -208,7 +208,7 @@ slots:
   vehicle_count:
     type: number
     label: vehicle_count
-    description: 明确指定的总车辆数，整数；和rate_vph二选一。
+    description: 随机车流为时段内预计车辆数，指定起终点为总车辆数，追加时为新增车辆数，整数；和rate_vph二选一。
   rate_vph:
     type: number
     label: rate_vph
@@ -216,7 +216,7 @@ slots:
   arrival_process:
     type: text
     label: arrival_process
-    description: 默认poisson；只有用户明确指定才填uniform或constant。
+    description: 随机和指定起终点均不填此项。其他方式默认poisson，仅明确指定时填uniform或constant。
   vehicle_class:
     type: text
     label: vehicle_class
@@ -268,7 +268,28 @@ slots:
   upload_role:
     type: text
     label: 文件上传角色
-    description: 明确要求上传或替换本地路网时填写source_network，对比路网用comparison_network。车流文件按需填写od_data/zones/od_matrix/inflows/turns/detectors/counts/route_pool/gps，不填路径。
+    description: 明确要求上传或替换本地路网时填写source_network，对比路网用comparison_network。查询或修改现有车流用source_demand，车流生成的输入按需填写od_data/zones/od_matrix/inflows/turns/detectors/counts/route_pool/gps，不填路径。
+
+  demand_id: {type: text, label: 车流编号, description: 已登记的车流资源ID。}
+  demand_reference: {type: text, label: 车流文件名, description: 仅提取用户提供的车流文件名。}
+  traffic_query_action:
+    type: text
+    label: 车流查询内容
+    choices: [summary, vehicle_types, time_distribution, od_distribution, edge_usage, vehicle_route, turn_ratio]
+  traffic_edit_operation:
+    type: text
+    label: 车流修改方式
+    choices: [add_vehicles, append_od, scale_global, scale_local, redistribute_vehicle_mix, reroute]
+  interval: {type: number, label: 发车统计间隔, description: 以秒计，15分钟为900。}
+  vehicle_id: {type: text, label: 车辆ID}
+  approach: {type: text, label: 路口进口, description: 进口方向或进口Edge ID。}
+  factor: {type: number, label: 缩放倍数, description: 增加30%填1.3，减少20%填0.8。}
+  percentage: {type: number, label: 绕行百分比, description: 一半填50，全部填100。}
+  vehicle_mix:
+    type: list
+    item_type: vehicle_share
+    label: 目标车型占比
+    description: 每项含vehicle_class和percentage，乘用车passenger、货车truck、公交车bus、自行车bicycle，70%填70。
 
 flows:
   real_network_generation:
@@ -550,7 +571,7 @@ flows:
     - scale
     - network_reference
     - selection_index
-    instructions: 用户要求上传或替换某类文件时提取upload_role，候选路线池为route_pool，检测器位置映射为detectors。根据用户需求提取method。随机=random，指定起终点=od_pair，经纬度OD=geo_od，交通分区OD=taz_od，转向比例=turn_ratio，检测器=detector，GPS轨迹=gps。轻/中/重提取traffic_level=light/medium/heavy。随机固定边界，默认泊松发车、0–3600秒、passenger、seed42，未提及时不要填默认值。已有参数不重复追问，缺项交collect。具体路网文件名写network_reference，已知资源ID写network_id。只提取明确给定的真实Edge
+    instructions: 用户要求上传或替换某类文件时提取upload_role，候选路线池为route_pool，检测器位置映射为detectors。根据用户需求提取method。随机=random，指定起终点=od_pair，经纬度OD=geo_od，交通分区OD=taz_od，转向比例=turn_ratio，检测器=detector，GPS轨迹=gps。仅随机车流提取traffic_level=light/medium/heavy。指定起终点按origin、destination、车辆总数vehicle_count或小时流率rate_vph收集。总数与流率二选一，纯数字数量按总数，每小时或辆/小时按流率，不填等级或发车方式。随机固定边界和泊松发车，默认0–3600秒、passenger、seed42，未提及时不要填默认值。已有参数不重复追问，缺项交collect。具体路网文件名写network_reference，已知资源ID写network_id。只提取明确给定的真实Edge
       ID，不猜名称对应编号。inputs仅为用户明确提供的已登记资源ID，文件必须由消息下方按钮上传或右侧发送，禁止猜upload_id。时长转换end。确认由服务端处理。补充参数用set_slots，不重复start_flow。
     steps:
     - id: start
@@ -573,3 +594,32 @@ flows:
     - id: end
       type: end
       next: []
+
+  traffic_query:
+    name: 车流查询
+    description: 对已有车流进行只读查询，统计计划车辆、车型、发车时间、OD、道路流量、车辆路径或路口转向。
+    policy: demand
+    resources: {source_network: network, source_demand: demand}
+    input_slots: [network_id, network_reference, demand_id, demand_reference, upload_role, selection_index, traffic_query_action, interval, vehicle_id, road_name, junction_id, approach]
+    instructions: traffic_query_action 依次为基本信息summary、车型vehicle_types、发车time_distribution、OD分布od_distribution、经过道路edge_usage、单车路线vehicle_route、转向比例turn_ratio。道路名或Edge ID填road_name。未指定查询内容时留空。继续查询沿用当前资源，菜单编号用selection_index。
+    steps:
+    - {id: start, type: start, next: prepare}
+    - {id: prepare, type: action, action: action_prepare_demand, next: collect}
+    - {id: collect, type: await_input, next: end}
+    - {id: end, type: end, next: []}
+  traffic_edit:
+    name: 车流修改
+    description: 对已有车流追加车辆、按OD追加、整体或局部缩放、重新分配车型比例、绕行。新建车流走traffic_generation。
+    policy: demand
+    supports_output_dir: true
+    produces: demand
+    resources: {source_network: network, source_demand: demand}
+    input_slots: [network_id, network_reference, demand_id, demand_reference, upload_role, selection_index, traffic_edit_operation, vehicle_count, vehicle_class, origin, destination, begin, end, road_name, factor, percentage, vehicle_mix, output_dir]
+    instructions: traffic_edit_operation 追加车辆add_vehicles、追加指定OD用append_od、整体缩放scale_global、经过指定道路的需求缩放scale_local、车型组成redistribute_vehicle_mix、绕行reroute。道路名或Edge ID写road_name。用factor表示缩放倍数，percentage仅用于绕行，车型比例填vehicle_mix。追加用vehicle_count。只填写明确需求，菜单编号用selection_index，确认由服务器处理。
+    steps:
+    - {id: start, type: start, next: prepare}
+    - {id: prepare, type: action, action: action_prepare_demand, next: collect}
+    - {id: collect, type: await_input, next: confirm}
+    - {id: confirm, type: confirm, next: execute}
+    - {id: execute, type: action, action: action_submit_demand_edit, next: end}
+    - {id: end, type: end, next: []}

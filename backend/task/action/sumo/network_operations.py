@@ -32,7 +32,7 @@ def describe_edit(model, rows):
             if model.new_lane_turn:
                 details.append('新增车道用途：'+{'left':'左转','right':'右转','straight':'直行'}[model.new_lane_turn])
             elif any(row['num_lanes']<model.num_lanes for row in rows):
-                details.append('新增车道优先沿用相邻车道的直行连接，保留原有转向。')
+                details.append('SUMO 将按原有通行方向自动分配车道功能。')
     elif op=='set_permissions':
         for label, classes in [('允许通行',model.allow),('禁止通行',model.disallow)]:
             if classes:

@@ -46,9 +46,9 @@ class ClarifyResponder:
         if reason is ClarifyReason.LLM_SERVICE:
             return '大模型服务暂时不可用或拒绝了请求，请稍后重试。本轮没有提交生成任务。'
         if reason is ClarifyReason.PLAN_SCHEMA:
-            return '大模型返回的规划格式连续校验失败，尚未执行任务；已保留当前参数，请重试。'
+            return '大模型返回的规划格式连续校验失败，本轮未执行，已保留之前的参数。请换一种说法重新发送需求。'
         if reason is ClarifyReason.INVALID_PLAN:
-            return '大模型已返回响应，但规划格式校验未通过，请重试或换一种表述。本轮没有提交任务。'
+            return '大模型已返回响应，但规划格式校验未通过。本轮未提交任务，请换一种说法重新发送需求。'
         if reason is ClarifyReason.INVALID_PARAMETERS:
             if state.active_task and state.active_task.flow_id in {'network_query','network_edit'}:
                 return ('路网操作参数未通过校验，本轮未执行操作。'

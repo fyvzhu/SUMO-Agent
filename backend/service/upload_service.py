@@ -8,7 +8,7 @@ import time
 
 from backend.domain.messages import BotMessage, FocusedObject, MessageType, ProcessResult, UserMessage
 from backend.task.flow.uploads import upload_control
-from backend.task.flow.lifecycle import expired
+from backend.task.flow.lifecycle import SESSION_IDLE_DAYS, expired
 from backend.uploads.parsing import upload_limit
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.operation_labels import field_name
@@ -101,7 +101,7 @@ async def handle_upload(
                 state.begin_turn(message)
                 messages = [
                     BotMessage(
-                        text='会话已超过60分钟未活动，已开启新会话。请重新提供路网需求；本次未接收文件。'
+                        text=f'会话已超过{SESSION_IDLE_DAYS}天未活动，已开启新会话。请重新提供路网需求；本次未接收文件。'
                     )
                 ]
                 state.pending_turn.bot_messages.extend(messages)
@@ -123,7 +123,10 @@ async def handle_upload(
             if extra_files and not control.get('multiple'):
                 raise ValueError('当前步骤只需要一个文件。')
             parts = parts if extra_files else [(data,name)]
-            records = await register_files(service.dialogue_engine.job_manager, state, control, parts)
+            rejected = {}
+            records = await register_files(
+                service.dialogue_engine.job_manager, state, control, parts, rejected=rejected
+            )
             descriptor = records[0]
             log.info('[文件上传] 文件解析及登记完成，共接收 {} 个文件，继续当前任务。', len(records))
         except ValueError as exc:
@@ -144,13 +147,15 @@ async def handle_upload(
         if extra_files:
             message.object.attributes['input_ids'] = [r['id'] for r in records[1:]]
             message.object.title = '、'.join(r['name'] for r in records)
+        if rejected:
+            message.object.attributes['rejected'] = rejected
         result = await service.dialogue_engine.handle_dialogue(state, message)
         state._snapshot_session()
         await service.dialogue_repository.save(state)
         return result
 
 
-async def register_files(manager, state, control, parts, *, origin=None):
+async def register_files(manager, state, control, parts, *, origin=None, rejected=None):
     """One validation and import path for browser files and authorized local files."""
     owner, sid, task = state.user_id, state.current_session_id, state.active_task
     store = manager.upload_store
@@ -159,6 +164,32 @@ async def register_files(manager, state, control, parts, *, origin=None):
     if kind == 'network':
         kwargs = {'origin':origin} if origin else {}
         return [await manager.import_network(owner, sid, data, name, **kwargs)]
+    if kind == 'demand_pair':
+        networks = [(data, name) for data, name in parts if name.lower().endswith('.net.xml')]
+        demands = [(data, name) for data, name in parts if name.lower().endswith('.rou.xml')]
+        if len(networks) + len(demands) != len(parts) or len(networks) > 1 or len(demands) > 1:
+            raise ValueError('请提供一份 .net.xml 路网和一份 .rou.xml 车流，也可分别提供。')
+        records = []
+        for role, group in (('source_network', networks), ('source_demand', demands)):
+            if not group:
+                continue
+            try:
+                if role == 'source_network':
+                    records.extend(await register_files(
+                        manager, state, {'resource_type': 'network'}, group, origin=origin
+                    ))
+                else:
+                    records.append(await asyncio.to_thread(
+                        store.create_input, owner, sid, task.task_id, role, *group[0], origin=origin
+                    ))
+            except ValueError as exc:
+                if rejected is None or len(parts) == 1:
+                    raise
+                rejected[role] = str(exc)
+                logger.warning('[文件上传] {}未通过校验，原因 {}', field_name(role), exc)
+        if not records:
+            raise ValueError(' '.join(rejected.values()))
+        return records
     if kind == 'demand_input':
         from backend.uploads.traffic_inputs import identify_roles
         roles = await asyncio.to_thread(identify_roles, parts, control['roles'], control['role'])

@@ -1,7 +1,7 @@
 # 项目开发约束
 
 - 开始或恢复工作先读 HANDOFF.md 与 AGENT_LEARNINGS.md，以实际源码和测试证据核实状态；不得把已讨论方案当成已实现功能。
-- 保留 E_Agent 的多轮澄清、会话记忆、任务挂起/恢复及60分钟滑动空闲超时；不同 Session 的上下文、选择对象和资源必须隔离，详见 AGENT_LEARNINGS.md。
+- 保留 E_Agent 的多轮澄清、会话记忆、任务挂起/恢复及7天滑动空闲超时；不同 Session 的上下文、选择对象和资源必须隔离，详见 AGENT_LEARNINGS.md。
 - 生产代码不得导入 tests 或依赖测试夹具。复用已有测试与正式实现，数据库测试使用隔离 MySQL，禁止清理业务库；验证命令见 HANDOFF.md。
 - 全链路统一 user_id；不保留 sender_id、旧客户端/旧参数/旧目录运行时兼容。已有持久数据采用显式、可核验的一次性迁移，禁止清空业务库；详见 AGENT_LEARNINGS.md。
 - 采用 SKILL.md frontmatter + scripts/references/assets 和显式 SkillRegistry；不得恢复独立 skill.yaml，不从文档动态执行任意代码；详见 AGENT_LEARNINGS.md。

@@ -61,6 +61,12 @@ def default_registry():
     from .traffic_models import TRAFFIC_SKILLS,TrafficParameters
     for method,name in TRAFFIC_SKILLS.items():
         registry.register(SkillSpec(name,'1.0.0','builtin:'+name,TrafficParameters,_traffic_entry(method)))
+    from .demand_models import DemandQuery, DemandEdit
+    from backend.infrastructure.sumo.demand_skills import query_skill, edit_skill
+    registry.register(SkillSpec('traffic-query-skill','1.0.0','builtin:traffic-query-skill',
+                                DemandQuery,query_skill,read_only=True))
+    registry.register(SkillSpec('traffic-edit-skill','1.0.0','builtin:traffic-edit-skill',
+                                DemandEdit,edit_skill))
     return registry
 
 def _traffic_entry(method):

@@ -365,4 +365,4 @@ def parse_upload(data: bytes, suffix: str) -> dict:
 
 
 def upload_limit(filename):
-    return 64 * 1024 * 1024 if (filename or '').lower().endswith('.net.xml') else MAX_UPLOAD_BYTES
+    return 64 * 1024 * 1024 if (filename or '').lower().endswith(('.net.xml', '.rou.xml')) else MAX_UPLOAD_BYTES

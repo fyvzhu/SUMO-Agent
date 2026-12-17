@@ -28,6 +28,7 @@ _PATH = re.compile(
     + _END
     + r').)+?(?=\.(?:xml|csv|geojson|json|zip)(?:\s|[^\x00-\x7f]|$|[,;"<>])|'
     + _END
+    + r'|(?:并且|并|然后)确认(?:提交|执行)(?:当前)?任务[。！!]?\s*$'
     + r'|\s+(?=(?:[A-Za-z]:[\\/]|/|输出到|保存到))|$)(?:\.(?:xml|csv|geojson|json|zip))?',
     re.I,
 )
@@ -126,11 +127,52 @@ async def registered(manager, state, path):
     return await manager.get_network(state.user_id, record_id, session_id=state.current_session_id)
 
 
+async def _bind_pair_paths(engine, state, files):
+    """Keep a valid half of a pair when the other local path cannot be read or imported."""
+    paths = {}
+    for raw in files:
+        kind = 'network' if raw.lower().endswith('.net.xml') else 'demand'
+        if kind in paths or kind == 'demand' and not raw.lower().endswith('.rou.xml'):
+            raise PathInputError('请分别提供一份 .net.xml 路网和一份 .rou.xml 车流。')
+        paths[kind] = Path(raw)
+    manager = engine.job_manager
+    errors, names, size = {}, [], 0
+    for kind, path in paths.items():
+        role = 'source_' + kind
+        try:
+            record = await registered(manager, state, path)
+            if record is None:
+                path, data = await asyncio.to_thread(checked_input, str(path))
+                size += len(data)
+                if size > 64 * 1024 * 1024:
+                    raise PathInputError('输入文件合计不能超过 64 MiB。')
+                (record,) = await register_files(
+                    manager, state, {'resource_type': 'demand_pair'}, [(data, path.name)], origin=path
+                )
+            elif record['type'] != kind:
+                raise PathInputError('文件类型与资源记录不匹配。')
+            bind(engine, state, record, kind, role)
+            names.append(record['filename'])
+        except (ValueError, OSError) as exc:
+            errors[role] = str(exc) if isinstance(exc, ValueError) else '文件不可访问，请核对路径。'
+            logger.warning('[路径解析] 无法绑定 {}，原因 {}', role, errors[role][:180])
+    if errors:
+        handler = engine.task_handler
+        command = SetSlotsCommand(command='set_slots', slots={'upload_role': next(iter(errors))})
+        handler.processor.run(state, [command], handler.flows)
+    if names:
+        logger.info('[路径解析] 已校验并绑定 {} 个路网或车流文件。', len(names))
+    text = '已校验并使用文件：' + '、'.join(names) + '。' if names else ''
+    return BotMessage(text=text + ' '.join(errors.values()))
+
+
 async def bind_paths(engine, state, files):
     task, manager = state.active_task, engine.job_manager
     flow = engine.task_handler.flows.get_flow_by_id(task.flow_id)
     if not manager or not flow.resources or len(files) > 4:
         raise PathInputError('请核对当前任务所需的输入文件，每次最多提供 4 个文件。')
+    if 'source_demand' in flow.resources:
+        return await _bind_pair_paths(engine, state, files)
     networks, parts, routes = [], [], []
     size = 0
     for raw in files:
@@ -218,16 +260,21 @@ async def handle_direct_reply(engine, state, paths):
     files, folders, remaining = paths
     if not files and not folders:
         return None
+    if state.active_task and len(folders) == 1 and not files:
+        # Handle only a directory reply. Other edits in the same turn still need planning.
+        prefix, _, tail = text.partition(folders[0])
+        prefix = prefix.strip(' “"')
+        tail = tail.strip(' ，,；;。！!、“”"')
+        if (not prefix or re.fullmatch(r'(?:请)?(?:帮我)?' + _OUTPUT.pattern, prefix)) and (
+            not tail or re.fullmatch(r'(?:并且|并|然后)?(?:请)?确认(?:提交|执行)?(?:当前)?(?:任务)?', tail)
+        ):
+            # A directory update invalidates the previous confirmation fingerprint.
+            logger.info('[输出目录] 已识别当前任务的目录设置，更新参数后将重新核对，尚未提交。')
+            return await run_with_paths(engine, state, [], paths)
     if not remaining or (
         state.active_task
         and remaining
         in {
-            '输出到',
-            '保存到',
-            '输出目录为',
-            '输出目录：',
-            '输出目录',
-            '输出路径为',
             '文件路径：',
             '文件路径为',
             '路网文件：',
@@ -237,6 +284,10 @@ async def handle_direct_reply(engine, state, paths):
             '使用',
             '路网：',
             '使用路网',
+            '车流文件：',
+            '车流文件',
+            '车流：',
+            '使用车流',
         }
     ):
         return await run_with_paths(engine, state, [], paths)
@@ -267,6 +318,9 @@ async def run_with_paths(engine, state, commands, paths):
                     if any(f.lower().endswith('.net.xml') for f in files):
                         for key in ('network_id', 'network_reference', 'network_name', 'other_network_id'):
                             values.pop(key, None)
+                    if any(f.lower().endswith('.rou.xml') for f in files):
+                        values.pop('demand_id', None)
+                        values.pop('demand_reference', None)
                 values.pop('output_dir', None)
                 if not values:
                     continue

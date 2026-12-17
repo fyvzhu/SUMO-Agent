@@ -23,6 +23,14 @@ async def resolve_object(manager, state, obj):
                 raise ValueError('文件类型不适用于当前区域模式，请更换文件或区域模式。')
             return record, control['role']
         kind = control['resource_type']
+        if kind == 'demand_pair':
+            # Pair uploads are registered NET first, followed by at most one ROU.
+            record = await manager.get_network(state.user_id, identifier, **scope)
+            if record:
+                if record.get('parameters', {}).get('network_type') != 'uploaded':
+                    raise ValueError('请选择当前任务上传的路网。')
+                return record, 'network'
+            kind = 'demand_input'
     if kind == 'job':
         return await manager.get_job(owner_id=state.user_id, job_id=identifier, **scope), kind
     if kind == 'demand_input':
@@ -41,14 +49,16 @@ async def resolve_object(manager, state, obj):
 
 
 def input_kind(record):
-    return 'demand' if record['role'] == 'route_pool' else record['role']
+    return 'demand' if record['role'] in {'route_pool', 'source_demand'} else record['role']
 
 
 def bind(engine, state, record, kind, role):
     task = state.active_task
     handler = engine.task_handler
     flow = handler.flows.get_flow_by_id(task.flow_id)
-    if flow.resources.get(role) != kind:
+    if flow.resources.get(role) != kind or (
+        record.get('type') == 'demand_input' and record.get('role') != role
+    ):
         raise ValueError('当前任务不接受该文件。')
     ref = ResourceRef.from_record(record, kind, state.current_session_id)
     if kind == 'network':
@@ -77,6 +87,8 @@ def bind(engine, state, record, kind, role):
             task.slots.pop('network_reference', None)
             task.slots.pop('network_name', None)
             updates = {'network_id': ref.resource_id}
+    elif role == 'source_demand':
+        updates = {'demand_id': ref.resource_id}
     elif kind in FILE_MODES:
         task.slots['_upload_descriptor'] = record
         task.slots.pop('zone_ids', None)
@@ -117,9 +129,18 @@ async def handle_resource(engine, state, message):
         id=obj.id,
         type=record.get('type', kind),
         title=name,
-        attributes={k: record[k] for k in ('job_id', 'network_id', 'status') if k in record},
+        attributes={k: record[k] for k in ('job_id', 'network_id', 'status', 'role') if k in record},
     )
+    if kind == 'demand':
+        # A generated ROU's inventory network_id is its own resource id.
+        verified.attributes.pop('network_id', None)
+        if parent := record.get('parameters', {}).get('parent_network_id'):
+            verified.attributes['network_id'] = parent
     if not task or kind == 'job':
+        if not task and kind in {'network', 'demand'}:
+            from .demand_sources import pair_selection
+
+            pair_selection(state, verified)
         state.set_focused_object(verified)
         return [BotMessage(text=f'已选择“{name}”。您希望如何使用它？', object=verified)]
     flow = engine.task_handler.flows.get_flow_by_id(task.flow_id)
@@ -149,13 +170,15 @@ async def handle_resource(engine, state, message):
         if obj.type == 'upload':
             raise
         return [BotMessage(text=str(exc))]
-    if kind == 'network' and role == 'source_network':
+    if kind == 'network' and role == 'source_network' and 'source_demand' not in flow.resources:
         state.set_focused_object(verified)
     if kind in FILE_MODES:
         text = (
             f"已解析文件 {name}，共 {record['feature_count']} 条记录；"
             f"范围为 WGS84 外包矩形 {record['bbox']}（不表示精确裁剪）。"
         )
+    elif kind == 'network' and obj.type == 'upload' and obj.attributes.get('input_ids'):
+        text = f'已选择路网和车流文件“{name}”。'
     elif kind == 'network':
         text = f'已选择路网“{name}”。'
     else:
@@ -164,9 +187,16 @@ async def handle_resource(engine, state, message):
             if 'records' in record and not obj.attributes.get('input_ids')
             else f'已选择输入资源：{name}'
         )
+    commands = []
+    if obj.type == 'upload' and (rejected := obj.attributes.get('rejected')):
+        from backend.task.command.models import SetSlotsCommand
+
+        failed = next(iter(rejected))
+        text += f'\n{field_name(failed)}未通过校验。{rejected[failed]}'
+        commands.append(SetSlotsCommand(command='set_slots', slots={'upload_role': failed}))
     return [
         BotMessage(text=text, object=verified if kind == 'network' else None),
-        *await engine.task_handler.handle(state, commands=[]),
+        *await engine.task_handler.handle(state, commands=commands),
     ]
 
 

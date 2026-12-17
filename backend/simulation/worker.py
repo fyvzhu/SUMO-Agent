@@ -225,7 +225,7 @@ class Worker:
                         parameters.pop('output_dir', None)
                         if network_type=='traffic':
                             from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
-                            skill_name=TRAFFIC_SKILLS[parameters['method']]
+                            skill_name=('traffic-edit-skill' if parameters['method']=='edit' else TRAFFIC_SKILLS[parameters['method']])
                         else:
                             skill_name = {'real': 'real-network-generation-skill', 'simplified': 'simplified-network-generation-skill',
                                           'edited': 'network-edit-skill'}[network_type]
@@ -259,7 +259,10 @@ class Worker:
                                 progress=safe_text(stage, self.workspace_root)[:255], updated_at=datetime.utcnow()))
                             await session.commit()
                 options = ({'manifest_name': binding['manifest_name'], 'allow_existing_output': True} if binding else {})
-                if network_type=='traffic':
+                if skill_name=='traffic-edit-skill':
+                    parameters.pop('method')
+                    parameters.update(await self.demand_files(stored_metadata['user_id'], session_id, parameters))
+                elif network_type=='traffic':
                     if not await self.get_network(stored_metadata['user_id'],parent_id,session_id=session_id):
                         raise ValueError('车流源路网不属于当前会话')
                     source=await self.artifact(stored_metadata['user_id'],parent_id,'network')
@@ -430,6 +433,10 @@ def _log_result(log, label, metadata, elapsed):
         names = [title for key, title in [('connectivity', '连通性'), ('routeability', '路径探测')]
                  if checks.get(key, {}).get('status') == 'review_required']
         issues.append(('、'.join(names) or '路网质量') + '待复核')
+    elif checks.get('status') == 'advisory':
+        routes = checks['routeability']
+        log.info('[质量提示] {}存在局部通行限制，抽样可达 {}/{} 组，请按实际起终点核对路线。',
+                 label, routes['routed'], routes['submitted'])
     if background in ('failed', 'pending', 'empty'):
         issues.append({'failed':'背景转换失败', 'pending':'背景仍在准备', 'empty':'背景要素为空'}[background])
     if checks.get('target_met') is False:

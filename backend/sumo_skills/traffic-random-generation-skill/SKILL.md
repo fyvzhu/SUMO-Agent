@@ -1,13 +1,13 @@
 ---
 name: traffic-random-generation-skill
-description: 边界随机车流，对已有SUMO路网生成车流并严格验证所有车辆和路线。
+description: 随机车流，对已有SUMO路网生成车流并严格验证所有车辆和路线。
 metadata:
   version: "1.0.0"
 ---
 
 ## 输入与职责
 
-选择traffic_level=light/medium/heavy即可，默认0–3600秒、passenger、seed42、边界随机和泊松发车。先进行有预算的原生 SUMO 负载递增试跑，用实测流量峰值和速度、停驶、队列选择等级流率，替代 Edge 数量系数。缓存绑定路网内容（包含信号配置）、车型、SUMO版本、种子及路线池；每次实际输出仍完整试跑核验。未达目标进行有限反馈调整，仍未达到则如实报告，不保证任意路网都能达到目标。vehicle_count明确给定时改为固定数量随机时刻；rate_vph为平均小时需求，不能同时给总数。检查边界候选、权限与可达性，不回退全网随机。
+选择traffic_level=light/medium/heavy即可，默认0–3600秒、passenger、seed42、边界随机和泊松发车。根据有效车道公里与边界车道数初始化，原生 SUMO 递增试跑并细化区间，按需换种子复测。结合实测在网车辆数、单位时间行驶总里程、速度、停驶、队列选择流率。缓存绑定路网内容（包含信号配置）、车型、SUMO版本、种子及路线池；每次实际输出仍完整试跑核验。未达目标进行有限反馈调整，仍未达到则如实报告，不保证任意路网都能达到目标。仅用泊松发车，vehicle_count表示时段内预计车辆数；rate_vph为平均小时需求，不能同时给总数。检查边界候选、权限与可达性，不回退全网随机。
 
 `method=random`。输入模型为 `backend.skill_runtime.traffic_models.TrafficParameters`；应用以资源ID收集文件，Worker解析为受控input_files。CLI由使用者明确提供source_file、source_sha256和input_files。输入角色：无需文件。
 

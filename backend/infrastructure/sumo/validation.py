@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import math
-import random
-import re
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -15,26 +13,14 @@ from pathlib import Path
 from backend.infrastructure.logging import logger
 from .environment import find_binary
 from .process_runner import run_process
-
-PROBE_SEED = 42
-MAX_PROBES = 24
-COUNT_SEMANTICS = (
-    'submitted counts supplied OD pairs; routed counts returned routes; unresolved includes '
-    'unattempted or failed pairs after a strict batch abort. tested and failed are null when '
-    'the batch did not complete; unresolved pairs are not proven unroutable.'
-)
+from .network_topology import RoadTopology, MAX_PROBES, permits, compare_edit, edit_targets
+from .route_probes import diagnose
 
 
 class NetworkValidationError(RuntimeError):
     def __init__(self, message, report):
         super().__init__(message)
         self.report = report
-
-
-def _permits(lane, kind):
-    allow = set(lane.get('allow', '').split())
-    disallow = set(lane.get('disallow', '').split())
-    return (not allow or 'all' in allow or kind in allow) and not ({'all', kind} & disallow)
 
 
 def inspect_network(path: Path, vehicle_classes: list[str]) -> tuple[dict, dict, ET.Element]:
@@ -64,7 +50,7 @@ def inspect_network(path: Path, vehicle_classes: list[str]) -> tuple[dict, dict,
                 if not math.isfinite(value) or value <= 0:
                     raise ValueError(f'Lane {key} must be finite and positive')
         for kind in vehicle_classes:
-            if any(_permits(lane, kind) for lane in edge.findall('lane')):
+            if any(permits(lane, kind) for lane in edge.findall('lane')):
                 by_class[kind][edge.get('id')] = edge
     if any(not values for values in by_class.values()):
         raise ValueError('Network has no usable edges for one or more requested vehicle classes')
@@ -73,69 +59,27 @@ def inspect_network(path: Path, vehicle_classes: list[str]) -> tuple[dict, dict,
     return statistics, by_class, root
 
 
-def _component_sizes(graph):
-    """Iterative DFS avoids recursion failures on large imported networks."""
-    remaining, sizes = set(graph), []
-    while remaining:
-        pending, count = [next(iter(remaining))], 0
-        while pending:
-            node = pending.pop()
-            if node not in remaining:
-                continue
-            remaining.remove(node)
-            count += 1
-            pending.extend(graph[node] & remaining)
-        sizes.append(count)
-    return sorted(sizes, reverse=True)
-
-
-def _strong_sizes(graph):
-    seen, order = set(), []
-    for start in graph:
-        if start in seen:
-            continue
-        pending = [(start, False)]
-        while pending:
-            node, done = pending.pop()
-            if done:
-                order.append(node)
-            elif node not in seen:
-                seen.add(node)
-                pending.append((node, True))
-                pending.extend((n, False) for n in graph[node] if n not in seen)
-    reverse = {n: set() for n in graph}
-    for node, targets in graph.items():
-        for target in targets:
-            reverse[target].add(node)
-    seen, sizes = set(), []
-    for start in reversed(order):
-        if start in seen:
-            continue
-        pending, count = [start], 0
-        while pending:
-            node = pending.pop()
-            if node in seen:
-                continue
-            seen.add(node)
-            count += 1
-            pending.extend(reverse[node] - seen)
-        sizes.append(count)
-    return sorted(sizes, reverse=True)
-
-
-async def _tool(command, directory, name):
+async def _tool(command, directory, name, *, timeout=30):
     log = directory / f'{name}.log'
     try:
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(timeout):
             output = await run_process(command, log)
         return {'status': 'pass', 'command': command, 'log': output}
-    except (RuntimeError, TimeoutError) as exc:
-        return {'status': 'fail', 'command': command, 'log': log.read_text(encoding='utf-8') if log.is_file() else '',
-                'error': str(exc) or 'Tool exceeded 30 second validation deadline'}
+    except (RuntimeError, OSError) as exc:
+        return {'status': 'fail', 'timeout': isinstance(exc, TimeoutError), 'command': command,
+                'log': log.read_text(encoding='utf-8', errors='replace')[-16384:] if log.is_file() else '',
+                'error': str(exc) or f'Tool exceeded {timeout:g} second validation deadline'}
+
+
+def _quality(checks):
+    statuses = {check['status'] for check in checks}
+    if 'review_required' in statuses:
+        return 'review_required'
+    return 'advisory' if 'advisory' in statuses else 'pass'
 
 
 async def validate_network(path: Path, vehicle_classes: list[str], sumo_home: str = '',
-                           sumo_binary: str = 'sumo', duarouter_binary: str = 'duarouter') -> dict:
+                           sumo_binary: str = 'sumo', duarouter_binary: str = 'duarouter', *, edit=None) -> dict:
     report = {'status': 'fail', 'scope': 'structural and executable network checks; no real-world fidelity claim'}
     try:
         statistics, by_class, root = inspect_network(path, vehicle_classes)
@@ -144,32 +88,41 @@ async def validate_network(path: Path, vehicle_classes: list[str], sumo_home: st
         raise NetworkValidationError(f'Network structure validation failed: {exc}', report) from exc
     report.update(statistics=statistics, structure={'status': 'pass'},
                   permissions={'status': 'pass', 'usable_edges': {k: len(v) for k, v in by_class.items()}})
-    connectivity = {}
-    for kind, edges in by_class.items():
-        graph = {n: set() for n in edges}
-        weak = {n: set() for n in edges}
-        # Only explicit SUMO turn connections establish directed route connectivity.
-        for connection in root.findall('connection'):
-            a, b = connection.get('from'), connection.get('to')
-            if a in graph and b in graph:
-                source = edges[a].findall('lane')
-                target = edges[b].findall('lane')
-                try:
-                    permits = _permits(source[int(connection.get('fromLane'))], kind) and _permits(target[int(connection.get('toLane'))], kind)
-                except (ValueError, TypeError, IndexError):
-                    permits = False
-                if permits:
-                    graph[a].add(b)
-                    weak[a].add(b)
-                    weak[b].add(a)
-        weak_sizes, strong_sizes = _component_sizes(weak), _strong_sizes(graph)
-        connectivity[kind] = {'weak_components': len(weak_sizes), 'strong_components': len(strong_sizes),
-            'largest_weak_fraction': weak_sizes[0] / len(edges), 'largest_strong_fraction': strong_sizes[0] / len(edges)}
-    report['connectivity'] = {'status': 'pass' if all(v['strong_components'] == 1 for v in connectivity.values()) else 'review_required',
-                              'classes': connectivity}
+    if not by_class:
+        raise NetworkValidationError('At least one vehicle class is required', report)
+    connectivity, probes = {}, {}
+    for i, kind in enumerate(by_class):
+        topology = RoadTopology(root, kind)
+        stats = topology.diagnostics()
+        connectivity[kind] = stats
+        budget = max(1, MAX_PROBES // len(by_class) + int(i < MAX_PROBES % len(by_class)))
+        focus = set()
+        if edit is not None:
+            source, plan = edit
+            before = RoadTopology(source, kind)
+            focus = edit_targets(plan, before)
+            baseline = before.sample(budget, focus)
+            delta = compare_edit(before, topology, plan, baseline)
+            stats['comparison'] = delta
+            if delta['status'] != 'pass':
+                stats['status'] = 'review_required'
+            logger.log('INFO' if delta['status'] == 'pass' else 'WARNING',
+                       '[修改复核] {} {}可达组合 {} → {}，丢失 {} 组，非预期丢失 {} 组，异常转向丢失 {} 个。',
+                       kind, '全量' if delta['exhaustive'] else '抽样', delta['before'], delta['after'],
+                       delta['lost'], delta['unexpected_lost'], delta['unexpected_turns'])
+            del before
+        pairs = topology.sample(budget, focus)
+        if not pairs:
+            stats['status'] = 'review_required'
+        for (a, b), label in pairs.items():
+            identifier = f'probe_{len(probes)+1}'
+            probes[identifier] = dict(id=identifier, vehicle_class=kind, origin=a, destination=b, category=label)
+        logger.info('[道路分类] {} 可用入口 {} 条、出口 {} 条、内部道路 {} 条，异常端点道路 {} 条。',
+                    kind, stats['entries'], stats['exits'], stats['interior'], stats['unexpected_count'])
+        del topology
+    report['connectivity'] = {'status': _quality(connectivity.values()), 'classes': connectivity}
     try:
         sumo = find_binary(sumo_binary, sumo_home)
-        router = find_binary(duarouter_binary, sumo_home)
     except RuntimeError as exc:
         report['sumo_load'] = {'status': 'fail', 'error': str(exc), 'log': ''}
         raise NetworkValidationError(str(exc), report) from exc
@@ -180,59 +133,51 @@ async def validate_network(path: Path, vehicle_classes: list[str], sumo_home: st
         if report['sumo_load']['status'] != 'pass':
             logger.debug('[路网加载] SUMO 未能加载候选路网，原因 {}', report['sumo_load'].get('error'))
             raise NetworkValidationError('SUMO could not load generated network', report)
-        trips = ET.Element('routes')
-        randomizer = random.Random(PROBE_SEED)
-        for index, kind in enumerate(vehicle_classes):
-            ET.SubElement(trips, 'vType', id=f'probe_type_{index}', vClass=kind)
-            edge_ids = sorted(by_class[kind])
-            pairs = set()
-            budget = min(MAX_PROBES // len(vehicle_classes), len(edge_ids) * (len(edge_ids) - 1))
-            while len(pairs) < budget:
-                a, b = randomizer.sample(edge_ids, 2)
-                pairs.add((a, b))
-            for a, b in sorted(pairs):
-                ET.SubElement(trips, 'trip', id=f'probe_{len(trips)}', type=f'probe_type_{index}', depart='0', **{'from': a, 'to': b})
-        tested = len(trips.findall('trip'))
-        if tested:
-            source, target = directory / 'probe.trips.xml', directory / 'probe.rou.xml'
-            ET.ElementTree(trips).write(source, encoding='utf-8', xml_declaration=True)
-            diagnostic = await _tool([str(router), '--net-file', str(path), '--route-files', str(source),
-                '--output-file', str(target), '--seed', str(PROBE_SEED), '--ignore-errors', 'false',
-                '--repair', 'false', '--no-step-log', 'true', '--xml-validation', 'never'], directory, 'duarouter')
-            try:
-                routed = len(ET.parse(target).getroot().findall('vehicle')) if target.is_file() else 0
-            except ET.ParseError:
-                routed = 0
-            completed = diagnostic['status'] == 'pass'
-            unresolved = tested - routed
-            diagnostic.update(status='pass' if completed and unresolved == 0 else 'review_required',
-                              submitted=tested, tested=tested if completed else None, routed=routed,
-                              failed=0 if completed and unresolved == 0 else None, unresolved=unresolved,
-                              batch_completed=completed, count_semantics=COUNT_SEMANTICS,
-                              seed=PROBE_SEED, strict=True)
+        try:
+            router = find_binary(duarouter_binary, sumo_home)
+        except RuntimeError as exc:
+            diagnostic = await diagnose(None, path, directory, probes, _tool, unavailable=str(exc))
         else:
-            diagnostic = {'status': 'review_required', 'submitted': 0, 'tested': 0, 'routed': 0, 'failed': 0,
-                          'unresolved': 0, 'batch_completed': False, 'count_semantics': COUNT_SEMANTICS,
-                          'seed': PROBE_SEED, 'strict': True, 'log': '', 'reason': 'Fewer than two usable edges'}
+            diagnostic = await diagnose(router, path, directory, probes, _tool)
         report['routeability'] = diagnostic
-    report['status'] = ('pass' if all(report[key]['status'] == 'pass' for key in
-                        ('connectivity', 'routeability')) else 'review_required')
+    # Only downgrade local gaps after loading and validating at least one
+    # route per vehicle class. Never downgrade a regression against the source.
+    if diagnostic['status'] in {'pass', 'advisory'}:
+        for kind, stats in connectivity.items():
+            if (stats['weak_components'] == 1 and stats['entries'] and stats['exits']
+                    and 0 < stats['off_corridor'] < len(by_class[kind])
+                    and stats.get('comparison', {}).get('status', 'pass') == 'pass'
+                    and any(p['vehicle_class'] == kind and p['status'] == 'routed' for p in probes.values())):
+                stats['status'] = 'advisory'
+        report['connectivity']['status'] = _quality(connectivity.values())
+    for kind, stats in connectivity.items():
+        logger.log('WARNING' if stats['status'] == 'review_required' else 'INFO',
+                   '[连通性] {} 弱连通分量 {} 个，内部强连通分量 {} 个，未覆盖道路 {} 条，{}。',
+                   kind, stats['weak_components'], stats['core_components'], stats['off_corridor'],
+                   {'pass': '检查通过', 'advisory': f"局部通行受限，示例 {stats['affected_edges']}",
+                    'review_required': f"需复核，相关道路 {stats['affected_edges']}"}[stats['status']])
+    report['status'] = _quality((report['connectivity'], diagnostic))
     logger.info('[路网校验] 结构、通行权限及 SUMO 加载通过，节点 {} 个，可用道路 {} 条。',
                 statistics['nodes'], statistics['edges'])
-    if report['connectivity']['status'] != 'pass':
-        logger.warning('[连通性] 各车型强连通分量数量为 {}，部分道路间的可达性需要复核。',
-                       '、'.join(f"{k} {v['strong_components']}" for k, v in connectivity.items()))
     if diagnostic['status'] == 'pass':
-        logger.info('[路径探测] duarouter 已完成全部 {} 组路径探测，返回 {} 条有效路线。',
-                    diagnostic['submitted'], diagnostic['routed'])
+        logger.info('[路径探测] duarouter 完成 {} 组分层路径探测，全部返回有效路线。', diagnostic['routed'])
     else:
-        detail = diagnostic.get('error') or diagnostic.get('reason') or diagnostic.get('log') or '未返回全部路径'
-        reason = detail.splitlines()[0]
-        disconnected = re.search(r"No connection between edge '([^']+)' and edge '([^']+)'", reason)
-        if disconnected:
-            reason = f'duarouter 未找到 {disconnected[1]} 到 {disconnected[2]} 的路径。'
-        logger.warning('[路径探测] 提交 {} 组，返回 {} 组，{} 组未确认，{}。{}',
-                       diagnostic['submitted'], diagnostic['routed'], diagnostic['unresolved'],
-                       '批次已结束' if diagnostic['batch_completed'] else '批次未完成', reason)
+        detail = diagnostic.get('reason') or diagnostic.get('log') or diagnostic.get('error') or '路由文件未返回完整结果'
+        failure = next((p for p in probes.values() if p['status'] != 'routed'), None)
+        reason = next((line for line in detail.splitlines() if 'Error:' in line), detail.splitlines()[0])
+        if diagnostic['timeout_count']:
+            reason = '路由工具超过探测时限'
+        elif failure and failure['status'] == 'unreachable':
+            reason = '当前车型没有可用的转向路径'
+        elif failure and failure['status'] == 'invalid_endpoint':
+            reason = '出发或到达道路不存在或禁止当前车型通行'
+        if failure:
+            reason = f"{failure['vehicle_class']} {failure['origin']} → {failure['destination']}，{reason}"
+        emit = logger.info if diagnostic['status'] == 'advisory' else logger.warning
+        emit('[路径探测] 提交 {} 组，成功 {} 组，不可达 {} 组，端点无效 {} 组，{} 组未确认（工具错误 {}，超时 {}）。{}',
+                       diagnostic['submitted'], diagnostic['routed'], diagnostic['unreachable'],
+                       diagnostic['invalid_endpoint'], diagnostic['unresolved'], diagnostic['tool_error'],
+                       diagnostic['timeout_count'], reason[:300])
         logger.debug('[路径诊断] {}', detail)
+    logger.debug('[路径明细] {}', diagnostic['probes'])
     return report

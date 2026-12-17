@@ -80,7 +80,7 @@ class FlowExecutor:
                 ask(state.active_task, message.text, slot=current.slot_name)
                 message.interaction = dict(id=state.active_task.interaction['id'], kind='value')
             if not state.active_system_task and state.active_task:
-                link_dependency(state, flow, result.messages)
+                link_dependency(state, flow, result.messages, flows)
             messages.extend(result.messages)
             if state.current_active_task() is current and isinstance(step, ActionFlowStep):
                 self._advance_next_step(state, step)
@@ -97,6 +97,8 @@ class FlowExecutor:
                 slot = request.get('slot') or request.get('role')
                 label = field_name(slot, flows) or {
                     'choice': '所需选项', 'resource': '输入文件'}.get(request.get('kind'), '所需信息')
+                if task.flow_id == 'traffic_generation' and task.slots.get('method') == 'od_pair' and slot == 'vehicle_count':
+                    label = '车辆总数或小时流率'
                 logger.info('[参数澄清] {}正在等待用户补充{}，当前进度已保留。', title, label)
         return messages
 

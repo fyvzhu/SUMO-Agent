@@ -4,6 +4,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 from .environment import find_binary
 from .process_runner import run_process
+from .network_topology import demand_boundaries
 from .traffic_io import number,write,xml
 from backend.infrastructure.logging import logger
 
@@ -41,6 +42,19 @@ def demand_rate(parameters,net):
     if parameters.rate_vph is not None:return parameters.rate_vph
     raise ValueError('需求等级必须先经过路网负载标定，不能按 Edge 数量推算流率')
 
+def poisson_departures(begin, end, rate, rng, max_vehicles=None):
+    intensity = number(rate, '小时流率', positive=True) / 3600
+    time = begin
+    result = []
+    while True:
+        time += rng.expovariate(intensity)
+        if time >= end:
+            return result
+        if max_vehicles is not None and len(result) >= max_vehicles:
+            raise ValueError('实际泊松样本超过车辆预算，未截断样本或启动试跑')
+        result.append(time)
+
+
 def departures(parameters,net,rng,begin=None,end=None,count=None,rate=None):
     begin=parameters.begin if begin is None else begin;end=parameters.end if end is None else end
     if count is None:count=parameters.vehicle_count
@@ -50,12 +64,7 @@ def departures(parameters,net,rng,begin=None,end=None,count=None,rate=None):
     rate=demand_rate(parameters,net) if rate is None else rate
     rate=number(rate,'小时流率',positive=True)
     if parameters.arrival_process=='poisson':
-        time=begin;result=[]
-        while True:
-            time+=rng.expovariate(rate/3600)
-            if time>=end:break
-            result.append(time)
-        return result
+        return poisson_departures(begin, end, rate, rng)
     count=round(rate*(end-begin)/3600)
     if parameters.arrival_process=='uniform':return sorted(rng.uniform(begin,end) for _ in range(count))
     return [begin+i*(end-begin)/max(1,count) for i in range(count)]
@@ -82,11 +91,13 @@ async def random_pool(parameters,net,run,runtime,size=200):
     await native(command,run)
     root=xml(routes);paths=[v.get('edges','').split() for v in root.iter('route') if v.get('edges')]
     if not paths:raise ValueError('没有可达的边界入口/出口，请选择入口或修正路网')
-    edges={e.getID():e for e in allowed_edges(net,parameters)}
-    for path in paths:
-        if path[0] not in edges or path[-1] not in edges or not edges[path[0]].is_fringe(edges[path[0]]._incoming) or not edges[path[-1]].is_fringe(edges[path[-1]]._outgoing):
-            raise ValueError('边界随机候选未通过入口/出口检查')
-    return paths
+    entries, exits = demand_boundaries(net, parameters.vehicle_class)
+    valid = [path for path in paths if len(path) > 1 and path[0] in entries and path[-1] in exits]
+    if not valid:
+        raise ValueError('边界随机候选未通过入口/出口检查')
+    if len(valid) < len(paths):
+        logger.info('[边界分析] 已排除 {} 条不符合实体边界或车辆通行条件的候选路线。', len(paths)-len(valid))
+    return valid
 
 async def route_and_validate(parameters,run,runtime,generated,allow_empty=False):
     result=run.reserve('.rou.xml','traffic')
@@ -127,7 +138,7 @@ async def route_and_validate(parameters,run,runtime,generated,allow_empty=False)
         actual_classes.add(actual)
         for eid in path:resolve_edge(net,eid,parameters.model_copy(update={'vehicle_class':actual}))
         for a,b in zip(path,path[1:]):
-            if net.getEdge(b) not in net.getEdge(a).getOutgoing():raise ValueError('生成路线包含不连续路段')
+            if net.getEdge(b) not in net.getEdge(a).getAllowedOutgoing(actual):raise ValueError('生成路线包含不连续路段')
         depart=number(vehicle.get('depart'),'出发时间')
         if not parameters.begin<=depart<parameters.end:raise ValueError('生成车辆时间越界')
     # Read every route, not only the default first route-loading window.

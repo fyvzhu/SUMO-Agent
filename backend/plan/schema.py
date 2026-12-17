@@ -88,8 +88,10 @@ class IdleDecision(DecisionPayload):
 
 
 def build_decision_schema(flows: FlowsList, target=None, *, idle=False) -> type[DecisionPayload]:
+    from backend.skill_runtime.demand_models import VehicleShare
     number = StrictInt | StrictFloat
     types = {
+        'vehicle_share': VehicleShare,
         'text': StrictStr,
         'number': number,
         'boolean': StrictBool,

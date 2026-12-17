@@ -92,6 +92,7 @@ class NativeView:
             )
             self.placed = False
             self.ready = None
+            self.computed = False
             logger.debug('NetEdit 预览进程启动 pid={} 高亮对象数={}', self.proc.pid, len(selection))
         except BaseException:
             self.close()
@@ -143,7 +144,7 @@ class NativeView:
             return None
         if time.monotonic() - self.ready < 0.35:
             return None
-        if action:
+        if self.computed and action:
             # FOX handles keyboard navigation even when its window is behind
             # the browser. Never forward arbitrary keystrokes or desktop input.
             keys = [0x6B if action.zoom > 0 else 0x6D] * abs(action.zoom)
@@ -151,9 +152,7 @@ class NativeView:
                 if step:
                     keys.extend([positive if step > 0 else negative] * max(1, round(abs(step) * 13)))
             for key in keys:
-                scan = user.MapVirtualKeyW(key, 0)
-                user.PostMessageW(target, 0x100, key, 1 | (scan << 16))
-                user.PostMessageW(target, 0x101, key, 1 | (scan << 16) | 0xC0000000)
+                self._send_key(user, target, key)
             time.sleep(0.12)
         # ImageGrab(window=...) uses PrintWindow on this HWND. Never capture the desktop.
         if self.proc.poll() is not None or hwnd not in {r[0] for r in _windows(self.proc.pid)}:
@@ -165,6 +164,24 @@ class NativeView:
         im = im.crop((left, top, left + w, top + h))
         if im.getextrema()[0][0] == im.getextrema()[0][1]:
             return None
+        if not self.computed:
+            # FOX creates the canvas before loading the network. Wait for actual
+            # drawing before computing junctions, and discard the uncomputed frame.
+            self._send_key(user, target, 0x74)  # F5, Compute Junctions
+            self.computed = True
+            self.ready = time.monotonic()
+            logger.info('[路网预览] 已通知 NetEdit 计算路口形状，等待预览画面刷新，进程 {}。', self.proc.pid)
+            return None
         buf = BytesIO()
         im.save(buf, format='PNG', compress_level=1)
         return base64.b64encode(buf.getvalue()).decode('ascii')
+
+    def _send_key(self, user, target, key):
+        owner = wt.DWORD()
+        user.GetWindowThreadProcessId(target, ct.byref(owner))
+        if self.proc.poll() is not None or owner.value != self.proc.pid:
+            raise ValueError('预览窗口已关闭。')
+        flags = 1 | (user.MapVirtualKeyW(key, 0) << 16)
+        if not (user.PostMessageW(target, 0x100, key, flags)
+                and user.PostMessageW(target, 0x101, key, flags | 0xC0000000)):
+            raise ValueError('无法向 NetEdit 预览窗口发送操作。')

@@ -56,7 +56,8 @@ class SkillRuntime:
         logger.debug('[技能调用] 开始加载并校验 {}', skill_name)
         manifest = load_manifest(self.skill_root, skill_name, self.registry)
         parsed = spec.parameter_model.model_validate(parameters)
-        task_label='车流生成' if skill_name.startswith('traffic-') else '技能执行'
+        task_label={'traffic-query-skill':'车流查询','traffic-edit-skill':'车流修改'}.get(
+            skill_name,'车流生成' if skill_name.startswith('traffic-') else '技能执行')
         if hasattr(parsed, 'validate_complete'):
             parsed.validate_complete()
         if cancel_event is not None and cancel_event.is_set():

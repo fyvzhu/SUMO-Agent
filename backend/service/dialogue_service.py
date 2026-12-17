@@ -186,6 +186,8 @@ class DialogueService:
             if record and record['type'] == dependency['resource_type']:
                 bind(self.dialogue_engine, state, record, record['type'], dependency['role'])
                 notice = f"所需资源 {record['filename']} 已生成，继续刚才的任务。"
+            elif job['status'] == 'FAILED' and job.get('parameters', {}).get('network_type') == 'real':
+                notice = '前置路网任务失败。回复“请重试”可按原参数重新下载，也可以提供其他路网。'
             else:
                 notice = '前置任务失败或已取消，请重新提供所需资源。'
             # Ephemeral event context for Actions. Persist only the system response.

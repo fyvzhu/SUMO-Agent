@@ -1,0 +1,118 @@
+"""Collect a pair once. Only server-confirmed edits enter the durable worker."""
+import asyncio
+from collections import Counter
+
+from pydantic import ValidationError
+from backend.domain.messages import BotMessage, FocusedObject
+from backend.infrastructure.logging import logger
+from backend.infrastructure.sumo.demand_skills import checked_catalog, SourceMismatch
+from backend.service.demand_sources import hydrate_sources, remember_sources
+from backend.skill_runtime.demand_models import DemandEdit, DemandQuery
+from backend.task.action.base import Action, ActionResult
+from backend.task.flow.confirmation import confirmed_payload
+from backend.task.flow.demand_policy import EDIT, FIELDS, QUERY
+from backend.task.flow.interaction import ask, choice_items
+from backend.task.flow.output import normalize_directory
+
+PROMPTS = {
+    'road_name': '请提供道路名称或 Edge ID。',
+    'vehicle_id': '请提供要查询的车辆 ID。',
+    'junction_id': '请提供路口 ID，也可以一起说明进口方向。',
+    'vehicle_count': '请提供新增车辆数量（正整数）。',
+    'origin': '请提供新增车辆的起点道路名称或 Edge ID。',
+    'destination': '请提供新增车辆的终点道路名称或 Edge ID。',
+    'factor': '请说明车流如何缩放，例如“增加30%”或“减少20%”。',
+    'percentage': '希望经过该道路的车辆中有多少比例尝试绕行？例如“50%”。',
+    'vehicle_mix': '请提供目标车型比例，例如“乘用车70%、货车20%、公交车10%”。',
+}
+ALIASES = {'road_name':'road','vehicle_count':'count'}
+
+
+class PrepareDemand(Action):
+    name = 'action_prepare_demand'
+
+    def __init__(self, manager):
+        self.manager = manager
+
+    async def run(self, state, action_kwargs):
+        task = state.active_task
+        slots = task.slots
+        pending = await hydrate_sources(self.manager, state)
+        if pending is not None:
+            return pending
+        edit = task.flow_id == 'traffic_edit'
+        key = 'traffic_edit_operation' if edit else 'traffic_query_action'
+        labels = EDIT if edit else QUERY
+        op = slots.get(key)
+        fields = FIELDS[op] if op else ()
+        missing = next((k for k in fields if k in PROMPTS and k not in slots), None)
+        options = {ALIASES.get(k,k):slots[k] for k in fields if k in slots}
+        ids = {k:slots[k] for k in ('network_id','demand_id')}
+        runtime = self.manager.skill_runtime
+        try:
+            try:
+                files = await self.manager.demand_files(state.user_id, state.current_session_id, ids)
+            except (ValueError, OSError) as exc:
+                raise SourceMismatch('所选路网或车流已变化或不可用，请核对文件。') from exc
+            params = {**ids, **files, 'operation':op or 'summary', **options}
+            if op and not edit and not missing:
+                result = await runtime.invoke('traffic-query-skill', params)
+                remember_sources(state)
+                return ActionResult(messages=[BotMessage(**result.metadata)])
+            if not op or missing:
+                catalog = await checked_catalog(DemandQuery(**ids, **files, operation='summary'), runtime)
+                remember_sources(state)
+                if not op:
+                    items = choice_items(key,labels)
+                    for item in items:
+                        item['aliases'] = [item['label'].split('（')[0]]
+                    question = '请选择车流修改操作：' if edit else '请选择车流查询内容：'
+                    return ask(task, '路网与车流匹配校验通过。'+question, items=items, slot=key)
+                prompt = PROMPTS[missing]
+                if missing == 'vehicle_mix':
+                    counts = Counter(v.vclass for v in catalog.vehicles)
+                    names = {'passenger':'乘用车','truck':'货车','bus':'公交车','bicycle':'自行车'}
+                    parts = [f'{names.get(k,k)} {v}辆（{v/len(catalog.vehicles):.1%}）' for k,v in counts.items()]
+                    prompt = f'当前共{len(catalog.vehicles)}辆车，'+'、'.join(parts)+'。\n'+prompt
+                return ask(task, prompt, slot=missing)
+            from backend.infrastructure.sumo.traffic_edit import preview_edit
+            model = DemandEdit.model_validate(params)
+            catalog = await checked_catalog(model, runtime)
+            remember_sources(state)
+            preview = await asyncio.to_thread(preview_edit, catalog, model.options())
+        except SourceMismatch as exc:
+            slots['upload_role'] = 'source_demand'
+            return await hydrate_sources(self.manager, state, reason=f'{exc} 可仅替换有问题的文件，已保留本次需求。')
+        except ValidationError as exc:
+            field = exc.errors(include_input=False)[0]['loc'][0]
+            label = {'interval':'统计间隔（秒）','begin':'起始时间','end':'结束时间','count':'新增车辆数量',
+                     'percentage':'绕行百分比','factor':'缩放倍数','vehicle_mix':'车型比例'}.get(field,field)
+            return ask(task, f'请核对{label}，并重新提供有效数值。', slot='vehicle_count' if field == 'count' else field)
+        except ValueError as exc:
+            logger.info('[车流参数] {}暂时不能执行，原因 {}', labels.get(op), exc)
+            return ask(task, f'{exc} 请调整查询条件或修改要求，也可替换输入文件。', slot=key)
+        normalize_directory(slots)
+        task.payload = model.model_dump(exclude={'source_file','demand_file'},exclude_none=True)
+        if slots.get('output_dir'):
+            task.payload['output_dir'] = slots['output_dir']
+        task.summary = (
+            '请确认车流修改参数：\n源路网：'+task.resources['source_network']['filename']+
+            '\n源车流：'+task.resources['source_demand']['filename']+
+            '\n修改内容：'+labels[op]+'\n'+preview['text']+'\n将生成新版本，保留原车流文件。')
+        logger.info('[车流预检] {}已通过输入和可行性检查，等待用户核对修改摘要。', labels[op])
+        return ActionResult()
+
+
+class SubmitDemandEdit(Action):
+    name = 'action_submit_demand_edit'
+
+    def __init__(self, manager):
+        self.manager = manager
+
+    async def run(self, state, action_kwargs):
+        task = state.active_task
+        job = await self.manager.submit_demand_edit(
+            state.user_id, confirmed_payload(state), task.action_request_id, state.current_session_id)
+        obj = FocusedObject(type='job',id=job['id'],title='车流修改任务',
+                            attributes={'network_id':job['network_id'],'status':job['status']})
+        return ActionResult(messages=[BotMessage(text='已提交车流修改任务，正在处理，请稍等。',object=obj)])

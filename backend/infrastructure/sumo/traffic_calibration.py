@@ -36,6 +36,28 @@ def classify_load(metrics):
     return 'light'
 
 
+def select_attempt(attempts, level):
+    """Prefer a measured match, then the closest grade and speed band."""
+    if not level or len(attempts) == 1:
+        return 0
+    grades = ('light', 'medium', 'heavy')
+    def distance(index):
+        sample = attempts[index]
+        actual = sample['achieved_level']
+        if actual == 'unobserved':
+            return (len(grades), 0)
+        speed = sample['metrics']['speed_ratio']
+        # For equally heavy samples prefer the one that still moves traffic.
+        if level == 'medium':
+            gap = abs(speed - .75)
+        elif level == 'heavy' and actual != 'heavy':
+            gap = speed
+        else:
+            gap = -speed
+        return (abs(grades.index(actual) - grades.index(level)), gap)
+    return min(range(len(attempts)), key=distance)
+
+
 def valid_reference(metrics, entry_lanes):
     return (metrics['inserted']>0 and metrics['observed_vehicle_samples']>0
             and metrics['waiting_to_depart']==0 and metrics['halting_fraction']<=.2
@@ -71,6 +93,9 @@ def read_metrics(directory, *, begin, end, planned):
         'planned':planned, 'inserted':inserted, 'completed':completed, 'running':running,
         'waiting_to_depart':waiting, 'not_released':planned-inserted-waiting,
         'mean_speed_mps':weighted('meanSpeed'),
+        # Uniform time samples after warmup, including steps with no vehicles.
+        'mean_accumulation':weight / max(1, len(observed)),
+        'production_vkm_h':3.6 * weighted('meanSpeed') * weight / max(1, len(observed)),
         'speed_ratio':weighted('meanSpeedRelative', 1),
         'halting_fraction':sum(int(s.get('halting', 0)) for s in moving)/weight if weight else 0,
         'mean_queue_m':sum(queues)/len(queues) if queues else 0,
@@ -111,6 +136,69 @@ def choose_rates(probes):
             'capacity_scope':'peak_completed_flow_in_bounded_network_probe'}
 
 
+def effective_lane_km(net, kind, entries, exits):
+    """Count usable lanes on directed entry-to-exit corridors only."""
+    from .network_topology import reachable, reverse_graph
+    edges = {e.getID(): e for e in net.getEdges() if not e.isSpecial() and e.allows(kind)}
+    graph = {key: {t.getID() for t in edge.getAllowedOutgoing(kind) if t.getID() in edges}
+             for key, edge in edges.items()}
+    usable = reachable(graph, entries & edges.keys()) & reachable(reverse_graph(graph), exits & edges.keys())
+    return math.fsum(lane.getLength() for key in usable
+                     for lane in edges[key].getLanes() if lane.allows(kind)) / 1000
+
+
+def next_random_probe(probes, lane_km, remaining):
+    """Expand the range until congestion appears, then refine its lower edge."""
+    heavy = [p for p in probes if classify_load(p['metrics']) == 'heavy']
+    if not heavy:
+        top = max(p['rate_vph'] for p in probes)
+        # The lane-km prior only seeds the search, bounded by boundary supply.
+        return min(4 * top, max(2 * top, 45 * lane_km)), False
+    upper = min(p['rate_vph'] for p in heavy)
+    lower = max((p['rate_vph'] for p in probes if p['rate_vph'] < upper
+                 and classify_load(p['metrics']) in ('light', 'medium')), default=0)
+    near_threshold = any(p['rate_vph'] == upper and p['metrics']['speed_ratio'] >= .45 for p in heavy)
+    if lower and (upper <= lower * 1.25 or (remaining == 1 and near_threshold)):
+        if sum(p['rate_vph'] == upper for p in probes) == 1:
+            return upper, True
+    return (lower + upper) / 2, False
+
+
+def random_calibration(probes, lane_km):
+    # Compare rates with equal weight. A split seed vote does not certify heavy.
+    by_rate = {}
+    for probe in probes:
+        if classify_load(probe['metrics']) != 'unobserved':
+            by_rate.setdefault(probe['rate_vph'], []).append(probe['metrics'])
+    grouped = []
+    for rate, samples in sorted(by_rate.items()):
+        metrics = {k: math.fsum(s[k] for s in samples) / len(samples)
+                   for k in ('speed_ratio','halting_fraction','halting_excess_fraction','mean_queue_m',
+                             'inserted','throughput_vph','production_vkm_h','mean_accumulation')}
+        grouped.append(dict(rate_vph=rate, metrics=metrics))
+    result = choose_rates(grouped)
+    peak = max(grouped, key=lambda p: p['metrics']['production_vkm_h'])
+    reliable = [p for p in grouped if all(classify_load(s) == 'heavy' for s in by_rate[p['rate_vph']])]
+    rates = result['rates']
+    if reliable:
+        # Prefer a measured heavy point that still moves traffic.
+        viable = [p for p in reliable if p['metrics']['production_vkm_h'] >= .6 * peak['metrics']['production_vkm_h']]
+        rates['heavy'] = (viable or reliable)[0]['rate_vph']
+    else:
+        rates['heavy'] = grouped[-1]['rate_vph']
+    if rates['light'] >= rates['heavy']:
+        rates['light'] = rates['heavy'] * .2
+    below = [p for p in grouped if rates['light'] < p['rate_vph'] < rates['heavy']]
+    last_light = max((p['rate_vph'] for p in below if classify_load(p['metrics']) == 'light'),
+                     default=rates['light'])
+    rates['medium'] = next((p['rate_vph'] for p in below if classify_load(p['metrics']) == 'medium'),
+                           (last_light + rates['heavy']) / 2)
+    return {**result, 'probes':probes, 'effective_lane_km':lane_km,
+            'heavy_observed':bool(reliable), 'peak_production_vkm_h':peak['metrics']['production_vkm_h'],
+            'critical_accumulation':peak['metrics']['mean_accumulation'],
+            'critical_scope':'accumulation_at_peak_sampled_production'}
+
+
 def cache_key(network_bytes, vehicle_class, tool_version, options, pool):
     content = json.dumps({'algorithm':ALGORITHM, 'class':vehicle_class, 'tool':tool_version,
                           'options':options, 'pool':pool}, sort_keys=True, separators=(',',':'))
@@ -144,6 +232,11 @@ def read_cache(directory, key):
             raise ValueError('Invalid cached measured capacity')
         if not isinstance(payload['probes'],list) or not payload['probes']:
             raise ValueError('Missing cached measurement probes')
+        if 'effective_lane_km' in payload:
+            for field in ('effective_lane_km','peak_production_vkm_h','critical_accumulation'):
+                value = payload[field]
+                if not isinstance(value, (int,float)) or not math.isfinite(value) or value <= 0:
+                    raise ValueError('Invalid cached network load curve')
         for probe in payload['probes']:
             if not isinstance(probe['rate_vph'],(int,float)) or not math.isfinite(probe['rate_vph']) or probe['rate_vph']<=0:
                 raise ValueError('Invalid cached probe rate')
@@ -168,13 +261,18 @@ def write_cache(directory, key, payload):
 
 
 def sampled_routes(parameters, pool, rate, path, *, begin=None, end=None, max_vehicles=None):
-    from .traffic_common import demand_root, departures
+    from .traffic_common import demand_root, departures, poisson_departures
     from .traffic_io import write
     begin = parameters.begin if begin is None else begin
     end = parameters.end if end is None else end
     p = parameters.model_copy(update={'begin':begin,'end':end,'vehicle_count':None,'rate_vph':rate})
     rng = random.Random(parameters.seed)
-    times = departures(p, None, rng, rate=rate)
+    if p.method == 'random':
+        times = poisson_departures(begin, end, rate, rng, max_vehicles)
+        # Keep the same OD sequence when varying only the arrival intensity.
+        rng = random.Random(f'route:{parameters.seed}')
+    else:
+        times = departures(p, None, rng, rate=rate)
     if max_vehicles is not None and len(times)>max_vehicles:
         raise ValueError('实际泊松样本超过标定车辆预算，未截断样本或启动试跑')
     root = demand_root(p)
@@ -209,21 +307,31 @@ async def calibrate(parameters, net, pool, run, runtime):
     options = {'horizon':runtime.traffic_probe_seconds, 'probes':runtime.traffic_probe_limit,
                'seed':parameters.seed, 'arrival_process':parameters.arrival_process,
                'max_vehicles':runtime.traffic_max_vehicles}
+    random_mode = parameters.method == 'random'
+    if random_mode:
+        options['search'] = 'lane-km-production-v4'
     version = await run_process([str(find_binary('sumo',runtime.sumo_home)), '--version'])
     key = cache_key(Path(parameters.source_file).read_bytes(), parameters.vehicle_class, version, options, pool)
     cached = read_cache(runtime.traffic_cache_root, key)
-    if cached is not None:
+    if cached is not None and (not random_mode or 'effective_lane_km' in cached):
         logger.info('[容量标定] 命中有效标定缓存，复用实测峰值通行量 {:.1f} 辆/小时。', cached['capacity_vph'])
         logger.debug('标定缓存命中 key={}', key)
         return {**cached, 'cache':'hit', 'cache_key':key}
-    from .traffic_common import allowed_edges
-    edges = allowed_edges(net, parameters)
-    lanes = lambda e:sum(l.allows(parameters.vehicle_class) for l in e.getLanes())
-    entry_lanes = sum(lanes(e) for e in edges if e.is_fringe(e._incoming))
-    exit_lanes = sum(lanes(e) for e in edges if e.is_fringe(e._outgoing))
+    from .network_topology import demand_boundaries
+    entries, exits = demand_boundaries(net, parameters.vehicle_class)
+    def lane_count(ids):
+        return sum(lane.allows(parameters.vehicle_class) for key in ids for lane in net.getEdge(key).getLanes())
+    entry_lanes, exit_lanes = lane_count(entries), lane_count(exits)
     logger.info('[容量标定] 无可用缓存，入口 {} 车道、出口 {} 车道，开始分级试跑。', entry_lanes, exit_lanes)
     # Lane count seeds the search only; no final level is derived from edge count.
     rate = max(60, min(entry_lanes, exit_lanes)*25)
+    if random_mode:
+        lane_km = effective_lane_km(net, parameters.vehicle_class, entries, exits)
+        if lane_km <= 0:
+            raise ValueError('没有适合当前车型的边界进出通道')
+        rate = min(rate, max(60, rate * .8, 20 * lane_km))
+        logger.info('[容量标定] 有效车道长度 {:.2f} 车道公里，低负载试跑从 {:.1f} 辆/小时开始。', lane_km, rate)
+    repeat_seed = False
     probes = [];raw_probes=[];baseline=None;status='complete'
     started = time.monotonic()
     try:
@@ -233,12 +341,18 @@ async def calibrate(parameters, net, pool, run, runtime):
                 for index in range(runtime.traffic_probe_limit):
                     if rate*options['horizon']/3600 > runtime.traffic_max_vehicles:
                         status='vehicle_budget';break
-                    routes, count = sampled_routes(parameters, pool, rate, directory/f'probe-{index}.rou.xml',
+                    trial = parameters
+                    if repeat_seed:
+                        trial = parameters.model_copy(update={'seed':(parameters.seed + 1) % 2147483648})
+                    routes, count = sampled_routes(trial, pool, rate, directory/f'probe-{index}.rou.xml',
                         begin=0, end=options['horizon'],max_vehicles=runtime.traffic_max_vehicles)
-                    metrics = await measure(parameters, routes, directory/f'probe-{index}', runtime,
+                    metrics = await measure(trial, routes, directory/f'probe-{index}', runtime,
                                             planned=count, begin=0, end=options['horizon'])
-                    raw_probes.append({'rate_vph':rate,'metrics':metrics})
+                    raw_probes.append({'rate_vph':rate,'metrics':metrics,'seed':trial.seed})
                     if baseline is None:
+                        if random_mode and not metrics['observed_vehicle_samples']:
+                            rate *= 2
+                            continue
                         if not valid_reference(metrics,entry_lanes):
                             logger.warning('[容量标定] 发车率 {} 下未建立低负载基准，停驶比例 {:.3f}，将降低发车率。',rate,metrics['halting_fraction'])
                             rate/=4
@@ -249,6 +363,14 @@ async def calibrate(parameters, net, pool, run, runtime):
                     logger.info('[标定试跑] 第 {} 轮发车率 {:.1f} 辆/小时，均速 {:.2f} 米/秒，完成 {} 辆，耗时 {:.2f} 秒。',
                                 index+1, rate, observed['mean_speed_mps'], observed['completed'], time.monotonic()-started)
                     logger.debug('试跑负载 {}，相对速度 {:.3f}', classify_load(observed), observed['speed_ratio'])
+                    if random_mode:
+                        logger.info('[负载曲线] 种子 {}，平均在网 {:.1f} 辆，单位时间行驶总里程 {:.1f} 车公里/小时。',
+                                    trial.seed, observed['mean_accumulation'], observed['production_vkm_h'])
+                        remaining = runtime.traffic_probe_limit - index - 1
+                        if not remaining:
+                            break
+                        rate, repeat_seed = next_random_probe(probes, lane_km, remaining)
+                        continue
                     if sum(classify_load(p['metrics'])=='heavy' for p in probes)>=2:
                         break
                     rate*=2
@@ -260,7 +382,8 @@ async def calibrate(parameters, net, pool, run, runtime):
         logger.warning('[容量标定] 已达到试跑时限，仅使用已完成的测量结果。')
     if baseline is None:
         raise ValueError('未能建立可观测且无明显拥堵的低负载参照，未宣称标定成功')
-    result = {**choose_rates(probes), 'free_flow_reference':baseline,'search_status':status}
+    selection = random_calibration(probes, lane_km) if random_mode else choose_rates(probes)
+    result = {**selection, 'free_flow_reference':baseline,'search_status':status}
     try:
         if status=='complete':write_cache(runtime.traffic_cache_root, key, result)
     except OSError as exc:

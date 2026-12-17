@@ -9,10 +9,12 @@ from backend.task.flow.output import normalize_directory
 from backend.task.flow.collection import resolve_network
 from backend.task.flow.interaction import ask, choice_items
 
+LEVELS = {'light': '轻', 'medium': '中', 'heavy': '重'}
 PROMPTS = {
     'method': '请选择车流生成方式：',
     'network_id': '请发送右侧需要使用的路网，或提供完整路网文件名。',
-    'traffic_level': '请选择车流程度：\n1、轻\n2、中\n3、重\n默认生成一小时车流；也可直接指定车辆总数或小时流率。',
+    'traffic_level': '请选择车流程度：',
+    'vehicle_count': '请提供车辆总数或小时流率（二选一），例如“300辆”或“每小时600辆”。',
     'origin': '请提供起点道路的完整 Edge ID；中文道路名存在多个方向时需明确具体路段。',
     'destination': '请提供终点道路的完整 Edge ID。',
 }
@@ -49,6 +51,47 @@ def ask_input(task, role, text=None):
     )
 
 
+def generation_summary(request: TrafficRequest, filename: str) -> str:
+    lines = ['请确认车流生成参数：', f'路网：{filename}', f'方式：{METHOD_LABELS[request.method]}',
+             f'时段：{request.begin:g}–{request.end:g} 秒']
+    if request.method == 'random':
+        if request.vehicle_class != 'passenger':
+            types = {'truck': '货车', 'bus': '公交车', 'bicycle': '自行车'}
+            lines.append('车型：' + types[request.vehicle_class])
+        if request.vehicle_count is not None:
+            lines.append(f'预计车辆数：{request.vehicle_count} 辆')
+        elif request.rate_vph is not None:
+            lines.append(f'小时流率：{request.rate_vph:g} 辆/小时')
+        else:
+            lines.append('程度：' + LEVELS[request.traffic_level])
+        lines.append('发车方式：泊松发车，实际数量会围绕预期数量波动。')
+    elif request.method == 'od_pair':
+        lines.extend([f'起点：{request.origin}', f'终点：{request.destination}'])
+        if request.via_edge_ids:
+            lines.append('途经道路：' + ' → '.join(request.via_edge_ids))
+        if request.vehicle_class != 'passenger':
+            lines.append(f'车型：{request.vehicle_class}')
+        if request.vehicle_count is not None:
+            lines.append(f'车辆总数：{request.vehicle_count} 辆')
+        else:
+            lines.append(f'小时流率：{request.rate_vph:g} 辆/小时')
+    else:
+        vehicle = ('按原生PKW/LKW数据分别生成乘用车和货车'
+                   if request.method == 'detector' and request.engine == 'dfrouter' else request.vehicle_class)
+        lines[-1] += f'；车型：{vehicle}'
+        if request.vehicle_count is not None:
+            lines.append(f'总车辆数 {request.vehicle_count}')
+        elif request.rate_vph is not None:
+            lines.append(f'小时流率 {request.rate_vph}')
+        elif request.traffic_level:
+            lines.append('程度 ' + LEVELS[request.traffic_level])
+        else:
+            lines.append('按输入数据的记录和计数')
+    if request.inputs:
+        lines.append('输入：' + '、'.join(ROLE_LABELS[k] for k in request.inputs))
+    return '\n'.join(lines)
+
+
 class PrepareTraffic(Action):
     name = 'action_prepare_traffic'
 
@@ -67,6 +110,12 @@ class PrepareTraffic(Action):
         if s.get('upload_role'):
             role = s['upload_role']
             return ask_input(task, role)
+        if method == 'od_pair':
+            # A resumed task may still carry slots from an older confirmation.
+            s.pop('traffic_level', None)
+            s.pop('arrival_process', None)
+            if s.get('vehicle_count') is not None and s.get('rate_vph') is not None:
+                return ask(task, '总数与流率不能同时指定。' + PROMPTS['vehicle_count'], slot='vehicle_count')
         normalize_directory(s)
         data = {k: v for k, v in s.items() if k in TrafficRequest.model_fields and k != 'source_sha256'}
         try:
@@ -80,10 +129,10 @@ class PrepareTraffic(Action):
                 role = key[7:]
                 return ask_input(task, role)
             if key == 'traffic_level':
-                items = choice_items(key, {'light': '轻', 'medium': '中', 'heavy': '重'})
+                items = choice_items(key, LEVELS)
                 for item, aliases in zip(items, (['轻度'], ['中等', '中度'], ['重度'])):
                     item['aliases'] = aliases
-                return ask(task, PROMPTS[key], items=items, inline=True, slot=key)
+                return ask(task, PROMPTS[key], items=items, slot=key)
             return ask(task, PROMPTS.get(key, '请补充参数：' + key), slot=key)
         try:
             catalog = await self.manager.source_catalog(state.user_id, record['id'])
@@ -102,37 +151,7 @@ class PrepareTraffic(Action):
             **request.model_dump(mode='json', exclude_none=True),
             'source_sha256': catalog.source_sha256,
         }
-        quantity = (
-            f'总车辆数 {request.vehicle_count}'
-            if request.vehicle_count is not None
-            else (
-                f'小时流率 {request.rate_vph}'
-                if request.rate_vph is not None
-                else (
-                    '程度 ' + {'light': '轻', 'medium': '中', 'heavy': '重'}[request.traffic_level]
-                    if request.traffic_level
-                    else '按输入数据的记录和计数'
-                )
-            )
-        )
-        names = [ROLE_LABELS[k] for k in request.inputs]
-        vehicle_label = (
-            '按原生PKW/LKW数据分别生成乘用车和货车'
-            if method == 'detector' and request.engine == 'dfrouter'
-            else request.vehicle_class
-        )
-        task.summary = f"请确认车流生成参数：\n路网：{record.get('filename') or record['id']}\n方式：{METHOD_LABELS[method]}\n" f'时段：{request.begin:g}–{request.end:g} 秒；车型：{vehicle_label}\n{quantity}' + (
-            '\n边界随机；'
-            + (
-                '固定总数，随机出发时刻'
-                if request.vehicle_count is not None
-                else '默认泊松发车，实际数量会围绕预期数量波动'
-            )
-            if method == 'random'
-            else ''
-        ) + (
-            '\n输入：' + '、'.join(names) if names else ''
-        )
+        task.summary = generation_summary(request, record.get('filename') or record['id'])
         logger.info('[资源解析] 已核对{}的源路网，匹配 {} 类输入，仿真时段 {} 至 {} 秒。',
                     METHOD_LABELS[method], len(request.inputs), request.begin, request.end)
         return ActionResult()

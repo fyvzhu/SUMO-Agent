@@ -39,7 +39,7 @@
 Vue3/Vite → FastAPI(user_id/session_id) → DialogueService/MySQL → DialogueEngine/严格TurnPlanner → Flow/Action → NetworkJobManager/Worker → 显式SkillRuntime/12个Skill → SUMO/OSM → 受控产物与资源界面。
 
 - 六种真实区域入口、双向简化网格及边界延伸、名称查询、八种编辑、计划预览/实际差异/PNG、七种车流、自动背景、双输出日志均保留。
-- 多轮澄清、完整参数跳过重复收集、服务端用户确认、会话隔离、任务挂起/恢复、严格>3600秒滑动空闲超时保留。job和network对象选择都核验当前Session。
+- 多轮澄清、完整参数跳过重复收集、服务端用户确认、会话隔离、任务挂起/恢复、严格>7天滑动空闲超时保留。job和network对象选择都核验当前Session。
 - API/领域/JSON/ORM真实列统一user_id；SHA256 owner_id仍用于隔离。后台提交必须明确Session。输出默认用户/Session/新时间三级目录；自定义路径仍受绑定/归属/版本/不覆盖约束。
 - 删除旧place_radius/include_background参数迁移、手动背景API/Job、旧目录及无Session资源回退、旧NET重新转换名称、无用演示与休眠onboarding；保留当前collect_upload分派和coordinate_radius。
 - 仅真实路网及真实来源衍生编辑准备背景，简化来源不下载。真实任务同步等待本地背景转换，不使用背景缓存或独立背景下载；背景失败保留道路并明确提示。编辑背景的父子协调和原子发布保留。
@@ -48,13 +48,13 @@ Vue3/Vite → FastAPI(user_id/session_id) → DialogueService/MySQL → Dialogue
 
 关键位置：
 
-- `backend/infrastructure/sumo/traffic_calibration.py`：原生指标、有效低负载参照、有限递增试跑、曲线峰值、分级选择、版本缓存。
-- `traffic_methods.py::random_demand`：严格边界池、泊松或明确总量、先路由后测量、完整时段验证、最多3次反馈调整。
+- `backend/infrastructure/sumo/traffic_calibration.py`：原生指标、有效低负载参照、有效车道公里、递增与区间细化试跑、流量与行驶总里程曲线峰值、分级选择、版本缓存。
+- `traffic_methods.py::random_demand`：严格边界池、仅泊松发车、先路由后测量、完整时段验证、最多3次反馈调整。
 - `traffic_common.py::route_and_validate`：保持实际测量车辆的发布签名、数量/权限/连续连接/全路线加载；不再按Edge数推算流率。
 - `simulation/resources.py::public_metadata`：幂等公开目标/实测等级与数值指标；`worker.py`区分未达目标与合法零需求；`ResourceCard.vue`实际显示结果。
 - `config/config.py`、`SkillRuntime.__init__`、`api/app.py`：TRAFFIC_*默认900秒/轮、7轮、标定墙钟90秒、单次实际试跑90秒、车辆预算100000，总Skill默认240秒。缓存workspace/cache/traffic。
 
-默认路网＋轻/中/重、1小时、passenger、seed42、泊松。显式总数固定N且随机时刻；显式流率不篡改。合法零样本不补车。没有有效运行观测不能宣称轻达标；入口积压不能单独证明重。未达到目标如实显示；缓存命中仍核验本次实际发布车辆。
+默认路网＋轻/中/重、1小时、passenger、seed42、泊松。随机车流显式数量按期望值折算小时发车率；显式流率不篡改。合法零样本不补车。没有有效运行观测不能宣称轻达标；入口积压不能单独证明重。未达到目标如实显示；缓存命中仍核验本次实际发布车辆。
 
 本轮重要修复证据：SUMO内部毫秒精度会改变路由后时刻，原“先测再路由”已改；无观测误报light、缓存缺baseline仍命中、实际泊松超预算、公开指标二次投影丢失、跨Session选job均有回归覆盖。容量是有限窗口网络试跑估计，不能当作任意城市的固定系数或每车道物理容量。
 

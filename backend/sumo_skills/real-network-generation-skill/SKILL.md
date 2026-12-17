@@ -55,7 +55,7 @@ netconvert 仅从显式 `netconvert_binary` 路径、`sumo_home` 配置、PATH �
 流程：Nominatim 地理编码（仅地点模式）→ OSM 下载与服务切换 → OSM node/way 验证 → 无 shell 的 netconvert（保留街道名和原始 ID）→ 保留中文名与别名 → 备份原始转换文件 → 连接修复和最大弱连通子网提取 → 结构检查、SUMO 加载和严格 duarouter 探测。
 
 共享 `network_processing.condition_network` 只处理有依据的连接补丁及无效车道引用，不通过虚构道路桥接地理区域。提取按显式车道连接和通行权限计算，详细的保留/移除 Edge ID、原始内容摘要、备份和处理历史继续保存在后台及 manifest。规则网格和编辑版本调用同一处理模块，但关闭额外子网提取，避免改变用户明确的网格或编辑范围。界面不展示“待检查”徽标和自动质量提示。
-验证报告 `validation.status` 区分 `pass / review_required / fail`。结构或实际 SUMO 加载失败阻止成功；非完全连通、路径失败或可探测边不足时需要 review。`validated: true` 表示强制结构/加载门槛通过，不表示所有诊断通过。固定种子 42，最多 24 条 OD，不忽略错误或修复路径；命令、实际日志和报告均存入 manifest，验证临时文件自动清理。这些检查不证明现实道路或交通行为保真。
+验证报告 `validation.status` 区分 `pass / advisory / review_required / fail`。结构、车型权限或实际 SUMO 加载失败会阻止发布。局部通行限制记为 `advisory`。路网分离、缺少有效路线或探测不完整时需复核。`validated: true` 表示强制结构/加载门槛通过，不表示所有诊断通过。固定种子 42，最多 24 条 OD，不忽略错误或修复路径；命令、实际日志和报告均存入 manifest，验证临时文件自动清理。这些检查不证明现实道路或交通行为保真。
 
 小范围（bbox 的经纬度跨度乘积不超过 0.01 平方度）优先使用 OSM 标准 map API；失败后使用 Overpass。更大范围直接使用 Overpass，不因面积拒绝输入。这个阈值只选择数据服务，不是下载范围上限。Overpass 使用 overpass-api.de 和参考项目使用的 private.coffee，最多三轮；先尝试各服务，再等待 2 秒、4 秒开始下一轮。429 尊重 Retry-After；确定的数据库缺失错误和不可重试的 HTTP 错误停止重复请求该服务。查询 timeout 小于 HTTP 读取 timeout，不声明固定 32 MiB 查询内存。HTTP 200 HTML 错误页会记录实际服务端原因，并在 XML 安全检查前识别，不会启用 DTD 或把错误页交给 netconvert。应用不再设置 OSM/NET 文件体积硬上限；整个技能仍受总超时、取消和可用内存约束。
 

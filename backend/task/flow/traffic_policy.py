@@ -1,9 +1,23 @@
 """Traffic collection, mergeable resource roles and explicit confirmation."""
 
 import json
+import re
 from pydantic import TypeAdapter
 from backend.skill_runtime.traffic_models import TrafficRequest
 from .confirmation import invalidate_confirmation
+
+
+def od_quantity(text):
+    """Only interpret a standalone quantity while waiting for OD demand."""
+    count = re.fullmatch(r'([0-9]{1,9})\s*辆?', text)
+    if count and int(count[1]) > 0:
+        return {'vehicle_count': int(count[1])}
+    rate = re.fullmatch(r'每小时\s*([0-9]{1,9}(?:\.[0-9]+)?)\s*辆?', text)
+    if not rate:
+        rate = re.fullmatch(r'([0-9]{1,9}(?:\.[0-9]+)?)\s*辆\s*/\s*小时', text)
+    if rate and float(rate[1]) > 0:
+        return {'rate_vph': float(rate[1])}
+    return None
 
 
 def explicit_resource_bindings(text):
@@ -70,6 +84,16 @@ class TrafficPolicy:
             and updates['upload_role'] not in allowed | {'source_network'}
         ):
             raise ValueError('当前车流方式不接受该文件')
+        if method == 'od_pair':
+            # A level is meaningful only in random mode. Do not turn a previous
+            # Poisson expectation into an exact OD count on a mode switch.
+            if s.get('method') == 'random':
+                s.pop('vehicle_count', None)
+            s.pop('traffic_level', None)
+            updates.pop('traffic_level', None)
+        if method in {'random', 'od_pair'}:
+            s.pop('arrival_process', None)
+            updates.pop('arrival_process', None)
         if method != s.get('method'):
             s.pop('upload_role', None)
             if method != 'od_pair':

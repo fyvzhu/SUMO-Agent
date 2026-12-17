@@ -51,7 +51,7 @@ function syncJobNotifications() {
     if (messages.value.some((m) => m.id === notificationId)) continue
     const params=job.parameters??{}
     const visualization=job.status==='SUCCESS' && params.network_type==='edited' ? {network_id:job.network_id,other_network_id:params.parent_network_id,operation:'diff',stage:'actual',title:'查看实际修改前后对比'}:null
-    messages.value.push({ id: notificationId, role: 'assistant', text: job.notification,visualization })
+    messages.value.push({ id: notificationId, role: 'assistant', text: job.notification, visualization, chart: job.chart })
   }
 }
 function context() { return { version: epoch, sender: userId.value.trim(), signal: controller.signal,session:selectedSession.value } }

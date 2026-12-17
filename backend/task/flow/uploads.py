@@ -29,6 +29,13 @@ def upload_control(state):
         )
     elif req.get('resource_type') == 'network':
         control.update(accept='.net.xml', resource_type='network')
+    elif req.get('resource_type') == 'demand_pair':
+        control.update(
+            accept='.net.xml,.rou.xml',
+            resource_type='demand_pair',
+            roles=['source_network', 'source_demand'],
+            multiple=True,
+        )
     elif req.get('resource_type') == 'demand_input':
         roles = req['roles']
         control.update(
@@ -51,6 +58,8 @@ def file_guidance(control):
         'taz_extent': 'zones.zip',
         'zones': 'zones.xml',
         'route_pool': 'routes.rou.xml',
+        'source_network': 'example.net.xml',
+        'source_demand': 'example.rou.xml',
     }.get(role, 'example.net.xml' if control['resource_type'] == 'network' else 'data.csv')
     sample = settings.input_directories[0] / suffix
     sidebar = '' if role in FILE_MODES else '，或从右侧仿真资源栏发送已有文件'

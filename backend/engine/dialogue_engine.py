@@ -119,6 +119,10 @@ class DialogueEngine:
         flow = flows.get_flow_by_id(task.flow_id) if task else None
         from backend.task.flow.interaction import reply
         from backend.service.path_inputs import handle_direct_reply, run_with_paths, split_paths
+        from backend.task.flow.retry import retry_reply
+        retry = await retry_reply(self, state)
+        if retry is not None:
+            return retry
         paths = split_paths(state.pending_turn.user_message.text or '')
         direct = await handle_direct_reply(self,state,paths)
         if direct is not None:

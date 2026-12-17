@@ -34,5 +34,29 @@ class TrafficOperations:
             'network_type':'traffic','parent_network_id':request.network_id}
         return await self.submit_network(owner,data,request_id,session_id=session_id)
 
+    async def demand_files(self, owner, session_id, params):
+        from backend.service.demand_sources import resolve_source
+        files = {}
+        for kind, filename, hash_key in (('network','source_file','source_sha256'),
+                                         ('demand','demand_file','demand_sha256')):
+            _, path, digest = await resolve_source(
+                self, owner, session_id, 'source_'+kind, params[kind+'_id'])
+            if params.get(hash_key, digest) != digest:
+                raise JobConflictError('源路网或车流版本已变化，请重新确认。')
+            files[filename] = str(path)
+            files[hash_key] = digest
+        return files
+
+    async def submit_demand_edit(self, owner, payload, request_id, session_id):
+        from backend.skill_runtime.demand_models import DemandEdit
+        data = dict(payload)
+        directory = data.pop('output_dir', None)
+        files = await self.demand_files(owner, session_id, data)
+        DemandEdit.model_validate({**data, **files})
+        data.update(network_type='traffic', method='edit', parent_network_id=data['network_id'])
+        if directory:
+            data['output_dir'] = directory
+        return await self.submit_network(owner, data, request_id, session_id=session_id)
+
     async def list_traffic(self,owner,session_id=None):
         return await self.list_networks(owner,session_id=session_id,resource_type='traffic')
