@@ -64,7 +64,7 @@ class DialogueService:
     async def list_sessions(self, user_id):
         state = await self.dialogue_repository.load(user_id)
         return {
-            'sessions': [self._session_view(s) for s in reversed(state.sessions)],
+            'sessions': [self._session_view(s) for s in state.recent_sessions()],
             'current_session_id': state.current_session_id,
         }
 
@@ -79,7 +79,7 @@ class DialogueService:
             return {
                 'deleted_session_id': session_id,
                 'current_session_id': state.current_session_id,
-                'sessions': [self._session_view(s) for s in reversed(state.sessions)],
+                'sessions': [self._session_view(s) for s in state.recent_sessions()],
             }
 
     async def handle_message(self, user_message: UserMessage) -> ProcessResult:

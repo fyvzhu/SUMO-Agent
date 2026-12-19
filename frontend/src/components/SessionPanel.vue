@@ -1,4 +1,5 @@
 <script setup>
+import { formatTime } from '../resources.js'
 import { ref } from 'vue'
 defineProps({sessions:Array,selected:String,loading:Boolean,error:String,disabled:Boolean,deleteDisabled:Boolean})
 const emit=defineEmits(['create','select','delete'])
@@ -13,8 +14,8 @@ function remove(id) { confirming.value='';emit('delete',id) }
     <div class="session-list">
       <div v-for="session in sessions" :key="session.session_id" class="session-row" :class="{ selected:session.session_id===selected }">
         <div class="session-row-main">
-          <button type="button" class="session-item" :aria-current="session.session_id===selected ? 'true':undefined" :disabled="loading || disabled" @click="$emit('select',session.session_id)">
-            <span>{{ session.title || '新会话' }}</span><code>{{ session.label }}</code>
+          <button type="button" class="session-item" :title="`创建时间：${formatTime(session.started_at)}\n最近活动：${formatTime(session.updated_at)}`" :aria-current="session.session_id===selected ? 'true':undefined" :disabled="loading || disabled" @click="$emit('select',session.session_id)">
+            <span>{{ session.title || '新会话' }}</span><code>{{ session.label }}{{ session.started_at ? ' · ' + formatTime(session.started_at,true) : '' }}</code>
           </button>
           <button type="button" class="session-delete" :aria-label="`删除会话：${session.title || '新会话'}`" :disabled="loading || disabled || deleteDisabled" @click="confirming=session.session_id" title="删除会话">×</button>
         </div>

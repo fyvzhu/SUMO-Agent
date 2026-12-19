@@ -1,6 +1,6 @@
 """Merge only the current operation's inputs; every change invalidates confirmation."""
 from pydantic import TypeAdapter
-from backend.skill_runtime.demand_models import DemandEdit, DemandQuery, VehicleShare
+from backend.skill_runtime.demand_models import ADJUST_FIELDS, DemandEdit, DemandQuery, VehicleShare
 from .policies import PreparedPolicy
 
 QUERY = {
@@ -13,7 +13,7 @@ QUERY = {
     'turn_ratio': '路口转向比例（进口各方向的计划通行次数及占比）',
 }
 EDIT = {
-    'add_vehicles': '增加车辆', 'append_od': '追加指定 OD 车流',
+    'adjust_vehicles': '增减车辆', 'adjust_od': '增减指定 OD 车流（Edge ID）',
     'scale_global': '整体车流缩放', 'scale_local': '局部车流缩放',
     'redistribute_vehicle_mix': '重新分配车型比例', 'reroute': '修改车辆路线（绕行）',
 }
@@ -21,12 +21,13 @@ FIELDS = {
     'vehicle_total': (), 'vehicle_types': (), 'od_distribution': (),
     'time_distribution': ('interval',), 'edge_usage': ('road_name',),
     'vehicle_route': ('vehicle_id',), 'turn_ratio': ('junction_id','approach'),
-    'add_vehicles': ('vehicle_count','vehicle_class'),
-    'append_od': ('origin','destination','vehicle_count','begin','end','vehicle_class'),
+    'adjust_vehicles': (*ADJUST_FIELDS['adjust_vehicles'], 'vehicle_class'),
+    'adjust_od': ADJUST_FIELDS['adjust_od'],
     'scale_global': ('factor',), 'scale_local': ('road_name','factor'),
     'redistribute_vehicle_mix': ('vehicle_mix',), 'reroute': ('road_name','percentage'),
 }
 TYPES = {
+    'direction': DemandEdit.model_fields['direction'].annotation,
     'vehicle_count': int, 'selection_index': int, 'interval': float, 'begin': float, 'end': float,
     'factor': float, 'percentage': float, 'vehicle_mix': list[VehicleShare],
     'traffic_query_action': DemandQuery.model_fields['operation'].annotation,
@@ -53,15 +54,16 @@ class DemandPolicy(PreparedPolicy):
         task = state.active_task
         slots = task.slots
         action = 'traffic_query_action' if flow.id == 'traffic_query' else 'traffic_edit_operation'
-        # A concrete OD or departure window must never be lost to a broader "add" label.
         if action == 'traffic_edit_operation':
             operation = updates.get(action, slots.get(action))
-            if operation == 'add_vehicles' and {'origin','destination','begin','end'} & updates.keys():
-                updates[action] = 'append_od'
-                if slots.get(action) == 'add_vehicles':
-                    for key in FIELDS['add_vehicles']:
-                        if key in slots:
-                            updates.setdefault(key, slots[key])
+            if operation == 'adjust_vehicles' and {'origin','destination','begin','end'} & updates.keys():
+                updates[action] = 'adjust_od'
+            if slots.get(action) == 'adjust_vehicles' and updates.get(action) == 'adjust_od':
+                for key in FIELDS['adjust_vehicles']:
+                    if key in slots:
+                        updates.setdefault(key, slots[key])
+            if updates.get('direction') == 'increase' and slots.get('vehicle_class') == 'all':
+                slots.pop('vehicle_class')
             if operation == 'scale_global' and 'road_name' in updates:
                 updates[action] = 'scale_local'
         if action in updates and slots.get(action) and updates[action] != slots[action]:

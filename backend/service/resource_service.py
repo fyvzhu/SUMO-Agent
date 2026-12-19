@@ -11,6 +11,13 @@ from backend.task.flow.uploads import FILE_MODES, upload_control
 async def resolve_object(manager, state, obj):
     scope = dict(session_id=state.current_session_id)
     identifier, kind = obj.id, obj.type
+    if kind == 'region_input':
+        record = await asyncio.to_thread(manager.upload_store.get_region, state.user_id, identifier,
+                                         state.current_session_id)
+        control = upload_control(state)
+        if not control or control['role'] not in record['available_modes']:
+            raise ValueError('请先选择匹配的路网区域文件模式。')
+        return record, control['role']
     if kind == 'upload':
         control = upload_control(state)
         if not control or obj.attributes.get('task_id') != control['task_id']:
@@ -113,6 +120,8 @@ async def handle_resource(engine, state, message):
     except (ValueError, KeyError, PermissionError) as exc:
         if obj.type == 'upload':
             raise
+        if obj.type == 'region_input':
+            return [BotMessage(text='请在当前会话的路网生成任务中，选择与文件匹配的区域方式后再发送。')]
         logger.warning('资源校验失败 type={} reason={}', obj.type, exc)
         return [BotMessage(text='找不到此对象，或你无权访问。')]
     name = record.get('filename') or record.get('name') or ('任务' if kind == 'job' else '路网')

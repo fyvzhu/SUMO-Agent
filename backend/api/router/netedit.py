@@ -124,6 +124,17 @@ def viewport(points, bounds):
     return dict(x=(min(xs) + max(xs)) / 2, y=(min(ys) + max(ys)) / 2, zoom=max(100, zoom))
 
 
+def route_selections(data, index):
+    groups = data['route_view']['groups']
+    if not 0 <= index < len(groups):
+        raise ValueError('请选择有效的路线组。')
+    group = groups[index]
+    paths = [set(group[k]) for k in ('before', 'after') if group[k]]
+    if not paths:
+        raise ValueError('该组只有起终点，尚无确定路线。')
+    return paths
+
+
 @router.post('/open/{network_id}')
 async def open_view(
     network_id: str,
@@ -134,6 +145,7 @@ async def open_view(
     detail: bool = False,
     user_id: str = Depends(validated_owner),
     manager=Depends(get_job_manager),
+    route_index: int = 0,
 ):
     token = secrets.token_urlsafe(32)
     preview = Preview(user_id, session_id)
@@ -163,10 +175,16 @@ async def open_view(
                     data['before_sha256'],
                 ),
             )
-        parts = [
-            scene(net, ids, set(body.junction_ids), set(body.lane_ids or params.get('lane_ids', [])))
-            for _, net, _ in scenes
-        ]
+        if 'route_view' in data:
+            paths = route_selections(data, route_index)
+            ids = set.union(*paths)
+            scenes *= len(paths)
+            parts = [scene(data, path, set(), set()) for path in paths]
+        else:
+            parts = [
+                scene(net, ids, set(body.junction_ids), set(body.lane_ids or params.get('lane_ids', [])))
+                for _, net, _ in scenes
+            ]
         points = [p for _, ps in parts for p in ps]
         if detail and len(ids) == 1:
             # Both views must share a world-coordinate anchor, including after a lane change.

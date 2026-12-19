@@ -1,9 +1,15 @@
 """Version-bound read-only preview descriptors; never authorizes an edit."""
 def edit_preview(state):
     task=state.active_task
-    if not task or task.flow_id!='network_edit' or task.step_id!='confirm':return None
+    if not task or task.step_id!='confirm':return None
     payload=task.payload
     if not payload:return None
+    if task.flow_id == 'traffic_edit' and payload.get('route_plan_sha256'):
+        title = '预览绕行前后路线' if payload['operation'] == 'reroute' else '预览指定 OD 路线'
+        return dict(network_id=payload['network_id'], operation='traffic_routes',
+                    task_id=task.task_id, plan_fingerprint=task.summary_fingerprint,
+                    expected_source_sha256=payload['source_sha256'], title=title, stage='planned')
+    if task.flow_id != 'network_edit':return None
     new=payload.get('new_edge',{})
     connections=payload.get('connections',[])
     edges=payload.get('edge_ids',[]) or payload.get('crop_edge_ids',[]) or list({v for c in connections for v in (c['from_edge'],c['to_edge'])})

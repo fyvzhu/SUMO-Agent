@@ -1,10 +1,45 @@
 """Owner/session/version bound demand submission on the existing durable queue."""
 import asyncio
+import json
 from backend.infrastructure.artifacts import file_sha256
 from backend.skill_runtime.traffic_models import TrafficRequest
 from backend.simulation.resources import JobConflictError
 
 class TrafficOperations:
+    async def demand_route_view(self, owner, session_id, network_id, digest, demand_id, payload):
+        """Use a live confirmed revision for plans, or verified read-back evidence for results."""
+        from backend.infrastructure.sumo.traffic_edit import preview_edit, route_digest
+        from backend.infrastructure.sumo.demand_skills import checked_catalog
+        from backend.service.demand_sources import resolve_source
+        from backend.skill_runtime.demand_models import DemandEdit
+
+        if payload is not None:
+            files = await self.demand_files(owner, session_id, payload)
+            model = DemandEdit.model_validate({**{k:v for k,v in payload.items() if k != 'output_dir'}, **files})
+            catalog = await checked_catalog(model, self.skill_runtime)
+            plan = await asyncio.to_thread(preview_edit, catalog, model.options())
+            return plan['route_view']
+
+        row, _, output_digest = await resolve_source(self, owner, session_id, 'source_demand', demand_id)
+        params = row.get('parameters', {})
+        if (params.get('method') != 'edit' or params.get('parent_network_id') != network_id
+                or params.get('source_sha256') != digest or not params.get('route_plan_sha256')):
+            raise JobConflictError('该车流未关联此路网版本的路线对比。')
+        path = await self.artifact(owner, demand_id, 'metadata', session_id=session_id)
+
+        def read_result():
+            try:
+                manifest = json.loads(path.read_text(encoding='utf-8')) if path else {}
+                view = manifest['edit_result']['route_view']
+                if (manifest['demand_sha256'] == output_digest
+                        and route_digest(view) == params['route_plan_sha256']):
+                    return view
+            except (OSError, KeyError, ValueError, TypeError):
+                pass
+            raise JobConflictError('车流路线记录缺失或已变化，无法显示实际对比。')
+
+        return await asyncio.to_thread(read_result)
+
     async def traffic_input_files(self,owner,inputs,session_id):
         result={}
         for role,reference in inputs.items():

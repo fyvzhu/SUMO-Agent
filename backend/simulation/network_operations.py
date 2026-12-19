@@ -34,18 +34,26 @@ class NetworkOperations:
         record=await self.get_network(owner_id,network_id,session_id=session_id)
         if record is None:raise LookupError('找不到此会话中的路网。')
         target_bbox = None
+        payload = None
+        routes = request.operation == 'traffic_routes'
+        if routes and (not session_id or bool(request.demand_id) == bool(request.task_id)
+                       or request.other_network_id or request.edge_ids or request.lane_ids or request.junction_ids):
+            raise ValueError('请使用车流修改确认或结果中的路线入口。')
+        if not routes and request.demand_id:
+            raise ValueError('仅车流路线预览允许指定车流。')
         if request.operation == 'edit_target' or request.task_id or request.plan_fingerprint:
             from backend.repository.dialogue_state_repository import DialogueStateRepository
             async with self.session_factory() as session:state=await DialogueStateRepository(session).load(owner_id)
             if session_id:state.select_session(session_id)
             task=state.active_task
-            if (request.operation != 'edit_target' or not session_id or not task or task.task_id!=request.task_id or task.step_id!='confirm'
+            if (not session_id or not task or task.task_id!=request.task_id or task.step_id!='confirm'
                     or task.summary_fingerprint!=request.plan_fingerprint or task.slots.get('network_id')!=network_id):
                 raise JobConflictError('修改计划已更新或结束，请使用最新确认消息，或查看已完成的实际对比。')
             from backend.task.flow.visualization import edit_preview
             expected = edit_preview(state)
-            if (not expected or request.expected_source_sha256 != expected['expected_source_sha256']
-                    or any(set(getattr(request, field)) != set(expected[field])
+            if (not expected or request.operation != expected['operation']
+                    or request.expected_source_sha256 != expected['expected_source_sha256']
+                    or any(set(getattr(request, field)) != set(expected.get(field, []))
                            for field in ('edge_ids', 'lane_ids', 'junction_ids'))):
                 raise JobConflictError('预览目标与当前修改计划不一致，请使用最新确认消息。')
             payload = task.payload
@@ -55,6 +63,10 @@ class NetworkOperations:
         if request.expected_source_sha256 and catalog.source_sha256!=request.expected_source_sha256:
             raise JobConflictError('路网版本已变化，请重新确认预览。')
         data=request.model_dump(exclude_none=True)
+        if routes:
+            route_view = await self.demand_route_view(owner_id, session_id, network_id, catalog.source_sha256,
+                                                      request.demand_id, payload)
+            data = dict(operation='network', expected_source_sha256=catalog.source_sha256)
         if target_bbox is not None: data['target_bbox'] = target_bbox
         osm=await self.artifact(owner_id,network_id,'osm')
         poly=await self.artifact(owner_id,network_id,'poly')
@@ -67,6 +79,8 @@ class NetworkOperations:
                 raise LookupError('找不到此会话中的原路网版本。')
             data['other_file']=str(await self.artifact(owner_id,other,'network'))
         result=await self.skill_runtime.invoke('network-visualization-skill',data)
+        if routes:
+            result.metadata['result']['route_view'] = route_view
         if request.operation=='diff' and other==record['parameters'].get('parent_network_id'):
             view=result.metadata['result']
             plan=record['parameters']

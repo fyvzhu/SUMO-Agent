@@ -1,6 +1,7 @@
 """Immutable UUID uploads under hashed owner directories, published atomically."""
 from __future__ import annotations
 
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -35,7 +36,7 @@ class UploadStore(TrafficInputs):
             raise ValueError("Upload filename is empty or too long")
         return name
 
-    def create(self, user_id: str, data: bytes, filename: str, task_id: str) -> dict:
+    def create(self, user_id: str, data: bytes, filename: str, task_id: str, *, session_id: str | None = None) -> dict:
         owner = self._owner(user_id)
         if not isinstance(task_id, str) or not task_id or len(task_id) > 1000:
             raise ValueError("Upload task ID is required")
@@ -45,6 +46,7 @@ class UploadStore(TrafficInputs):
         upload_id = uuid.uuid4().hex
         descriptor = {"id": upload_id, "name": name, **parsed}
         metadata = {"owner": owner, "task_id": task_id, "descriptor": descriptor,
+                    "session_id": session_id, "created_at": datetime.utcnow().isoformat() + "Z",
                     "zones": zones, "sha256": hashlib.sha256(data).hexdigest()}
         directory = self.root / owner
         directory.mkdir(mode=0o700, exist_ok=True)
@@ -71,7 +73,7 @@ class UploadStore(TrafficInputs):
             os.fsync(stream.fileno())
 
     def get(self, user_id: str, upload_id: str, task_id: str | None = None,
-            zone_ids: list[str] | None = None) -> dict:
+            zone_ids: list[str] | None = None, *, session_id: str | None = None) -> dict:
         owner = self._owner(user_id)
         if not isinstance(upload_id, str) or not re.fullmatch(r"[0-9a-f]{32}", upload_id):
             raise ValueError("Invalid upload ID")
@@ -86,7 +88,11 @@ class UploadStore(TrafficInputs):
             metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
             if metadata.get("owner") != owner or (task_id is not None and metadata.get("task_id") != task_id):
                 raise ValueError("Upload is unavailable for this owner or task")
+            if session_id is not None and (not session_id or metadata.get("session_id") != session_id):
+                raise ValueError("区域文件不属于当前会话")
             descriptor = metadata["descriptor"]
+            if "available_modes" not in descriptor:
+                raise ValueError("请选择区域文件")
             if descriptor.get("id") != upload_id or file_sha256(original_path) != metadata["sha256"]:
                 raise ValueError("Stored upload integrity check failed")
             descriptor["bbox"] = merge_boxes([descriptor["bbox"]])
@@ -97,7 +103,22 @@ class UploadStore(TrafficInputs):
                 if any(zone not in metadata["zones"] for zone in zone_ids):
                     raise ValueError("Selected zone ID is absent from this upload")
                 descriptor["bbox"] = merge_boxes([metadata["zones"][zone] for zone in dict.fromkeys(zone_ids)])
-            return {key: descriptor[key] for key in ("id", "name", "kind", "bbox", "available_modes",
+            result = {key: descriptor[key] for key in ("id", "name", "kind", "bbox", "available_modes",
                                                      "zone_ids", "feature_count", "crs")}
+            if session_id is not None:
+                result.update(type='region_input', session_id=session_id, created_at=metadata['created_at'])
+            return result
         except (OSError, UnicodeError, KeyError, TypeError, json.JSONDecodeError) as exc:
             raise ValueError("Upload is unavailable or invalid") from exc
+
+    def get_region(self, owner, identifier, session_id):
+        if not session_id:
+            raise ValueError('请选择会话')
+        return self.get(owner, identifier, session_id=session_id)
+
+    def list_regions(self, owner, session_id):
+        return self._list_owned(owner, session_id, self.get_region)
+
+    def region_path(self, owner, identifier, session_id):
+        self.get_region(owner, identifier, session_id)
+        return self.root / self._owner(owner) / identifier / 'original'

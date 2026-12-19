@@ -44,8 +44,11 @@ class PrepareNetworkSummary(Action):
         if task.slots.get('upload_id') and self.job_manager is not None:
             store = getattr(self.job_manager, 'upload_store', None)
             if store is not None:
+                selected = task.slots.get('_upload_descriptor') or {}
+                reused = selected.get('type') == 'region_input' and selected.get('id') == task.slots['upload_id']
+                scope = {'session_id': state.current_session_id} if reused else {'task_id': task.task_id}
                 descriptor = await asyncio.to_thread(store.get, state.user_id, task.slots['upload_id'],
-                    task.task_id, task.slots.get('zone_ids'))
+                                                     zone_ids=task.slots.get('zone_ids'), **scope)
                 if task.slots.get('area_mode') not in descriptor['available_modes']:
                     raise ValueError('上传文件不支持所选生成模式')
                 task.slots['bbox'] = descriptor['bbox']

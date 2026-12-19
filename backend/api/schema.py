@@ -8,7 +8,7 @@ from backend.api.identity import UserIdentityRequest
 
 class ChatObject(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    type: Literal['network', 'job','demand','demand_input']
+    type: Literal['network', 'job','demand','demand_input','region_input']
     id: str = Field(min_length=1, max_length=128)
     title: str | None = Field(default=None, max_length=300)
     attributes: dict = Field(default_factory=dict)

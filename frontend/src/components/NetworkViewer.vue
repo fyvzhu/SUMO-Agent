@@ -1,12 +1,20 @@
 <script setup>
 import { computed,nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
 import NativeMap from './NativeMap.vue'
+import RouteInspector from './RouteInspector.vue'
 const native=ref(true)
 const props=defineProps({user:String,session:String,data:Object,descriptor:Object,loading:Boolean,error:String})
 defineEmits(['close'])
 const canvas=ref(null),host=ref(null),chosen=ref(''),mode=ref('overlay'),background=ref(true),lanes=ref(false),connections=ref(false)
 const view={x:0,y:0,scale:1};let observer,drag,frame=0,moved=false
-const selected=computed(()=>new Set([...(props.data?.selected_edges??[]),...(chosen.value?[chosen.value]:[])]))
+const routes=computed(()=>props.data?.route_view)
+const routeIndex=ref(0)
+const group=computed(()=>routes.value?.groups[routeIndex.value])
+const edgeMap=computed(()=>new Map((props.data?.edges??[]).map(e=>[e.id,e])))
+const selected=computed(()=>new Set([
+  ...(group.value ? [...group.value.before,...group.value.after] : props.data?.selected_edges??[]),
+  ...(chosen.value?[chosen.value]:[])
+]))
 const before=computed(()=>props.data?.before)
 const currentEdges=computed(()=>mode.value==='before' && before.value ? before.value.edges : props.data?.edges??[])
 const inspected=computed(()=>currentEdges.value.find(e=>e.id===chosen.value) || props.data?.edges?.find(e=>e.id===chosen.value) || before.value?.edges.find(e=>e.id===chosen.value))
@@ -14,9 +22,15 @@ const change=computed(()=>props.data?.changes?.changed_edges?.[chosen.value])
 const plan=computed(()=>props.descriptor?.plan)
 const planned=computed(()=>props.descriptor?.stage==='planned')
 const permission=e=>e?.lanes?.map(l=>`${l.id}：允许 ${l.allow?.join('、')||'默认'}；禁止 ${l.disallow?.join('、')||'无'}`).join('\n')
-function fit(focus=false) {
+async function locate(id){
+  chosen.value=id
+  native.value=false
+  await nextTick()
+  fit(true,id)
+}
+function fit(focus=false,only='') {
   const all=mode.value==='overlay' && before.value?[...currentEdges.value,...before.value.edges]:currentEdges.value
-  const edges=focus?all.filter(e=>selected.value.has(e.id)):all
+  const edges=focus?all.filter(e=>only?e.id===only:selected.value.has(e.id)):all
   const points=edges?.flatMap(e=>e.shape)??[]
   if(!points.length)return
   // Avoid argument spreading for city-sized networks.
@@ -56,11 +70,11 @@ function draw(){
   const changes=props.data?.changes,added=new Set(changes?.added_edges??[]),deleted=new Set(changes?.deleted_edges??[])
   if(mode.value==='overlay' && before.value)for(const e of before.value.edges)if(deleted.has(e.id))path(e.shape,'#d34545',3,[6,4])
   for(const e of currentEdges.value){
-    const target=selected.value.has(e.id)
+    const target=!group.value && selected.value.has(e.id)
     const tint=target?'#ab38b4':added.has(e.id)?'#15945b':changes?.changed_edges?.[e.id]?'#d88b16':'#83949b'
     path(e.shape,tint,target?3:Math.min(5,Math.max(1,e.num_lanes*.7)))
     if(target || view.scale>.7)arrow(e.shape,tint)
-    if(lanes.value && target)for(const lane of e.lanes??[])path(lane.shape,props.data?.selected_lanes?.includes(lane.id)?'#e52d78':'#287db5',1.3)
+    if(lanes.value && selected.value.has(e.id))for(const lane of e.lanes??[])path(lane.shape,props.data?.selected_lanes?.includes(lane.id)?'#e52d78':'#287db5',1.3)
   }
   const net=mode.value==='before' && before.value ? before.value:props.data
   for(const j of net?.junctions??[])if(props.data?.selected_junctions?.includes(j.id)){
@@ -79,6 +93,22 @@ function draw(){
     path(shape,'#15945b',3,[5,4])
   }
   if(planned.value && plan.value?.bbox){const [x,y,r,t]=plan.value.bbox;path([[x,y],[r,y],[r,t],[x,t],[x,y]],'#15945b',2,[5,4])}
+  if(group.value){
+    const old=new Set(group.value.before),updated=new Set(group.value.after)
+    const avoid=new Set(routes.value.matched_edges)
+    for(const id of selected.value){
+      const shape=edgeMap.value.get(id)?.shape
+      if(!shape?.length)continue
+      const tint=id===chosen.value?'#8626b0':avoid.has(id)?'#d57a00':!updated.has(id)?'#c13c4a':old.has(id)?'#1675b4':'#008454'
+      path(shape,tint,4,!updated.has(id)&&!avoid.has(id)&&id!==chosen.value?[7,3]:[])
+      arrow(shape,tint)
+    }
+    ctx.fillStyle='#263945';ctx.font='12px sans-serif'
+    const label=chosen.value ? chosen.value+' · '+(inspected.value?.name || '未命名道路') : props.descriptor.title
+    ctx.fillText(label,12,20)
+    ctx.fillText('红虚线 原路线　绿 新路线　蓝 共用　橙 避让道路　紫 选中',12,h-12)
+    return
+  }
   ctx.fillStyle='#263945';ctx.font='12px sans-serif';ctx.fillText(planned.value?'修改目标与计划（尚未执行）':before.value?'实际路网版本对比':'SUMO 路网',12,20)
   ctx.font='11px sans-serif';ctx.fillText('紫色：选择目标　绿色：新增　橙色：变化　红虚线：已删除',12,h-12)
 }
@@ -93,7 +123,8 @@ function up(event){drag=null;if(moved)return;const rect=canvas.value.getBounding
 }
 function exportImage(){const link=document.createElement('a');link.download=`${props.data?.filename||'network'}.png`;link.href=canvas.value.toDataURL('image/png');link.click()}
 watch(()=>props.data,async()=>{chosen.value='';mode.value=props.data?.before && !props.data.overlay_compatible?'after':'overlay';lanes.value=!!props.data?.selected_lanes?.length;await nextTick();fit()}, {immediate:true})
-watch(native,async active=>{if(!active){await nextTick();fit()}})
+watch(native,async active=>{if(!active){await nextTick();fit(!!group.value,chosen.value)}})
+watch(routeIndex,async()=>{chosen.value='';await nextTick();if(!native.value)fit(true)})
 watch([mode,background,lanes,connections],()=>{if(mode.value==='before' || mode.value==='after')fit();else schedule()})
 function key(event){if(event.key==='Escape')document.querySelector('.network-viewer-close')?.click()}
 onMounted(()=>{observer=new ResizeObserver(()=>schedule());observer.observe(host.value);document.addEventListener('keydown',key)})
@@ -107,16 +138,21 @@ onUnmounted(()=>{observer?.disconnect();cancelAnimationFrame(frame);document.rem
       <div class="viewer-toolbar">
         <button :aria-pressed="native" @click="native=true">NetEdit 实时画面</button>
         <button :aria-pressed="!native" @click="native=false">属性与叠加对比</button>
-        <span v-if="native">滚轮缩放，拖动平移{{ before?'，两侧同步显示':'' }}</span>
+        <span v-if="native">滚轮缩放，拖动平移{{ before || (group?.before.length && group?.after.length)?'，两侧同步显示':'' }}</span>
       </div>
-      <NativeMap v-if="native && data" v-bind="props"/>
       <div v-show="!native" class="viewer-toolbar"><button @click="zoom(1.3)">放大</button><button @click="zoom(.77)">缩小</button><button @click="fit()">全图</button><button @click="fit(true)">定位目标</button><button :disabled="!data" @click="exportImage">导出图片</button>
         <label><input v-model="background" type="checkbox" :disabled="!data?.background?.length" />背景</label><label><input v-model="lanes" type="checkbox" />目标车道</label><label><input v-model="connections" type="checkbox" />连接</label>
         <select v-if="before" v-model="mode" aria-label="对比显示模式"><option value="overlay" :disabled="!data?.overlay_compatible">叠加对比</option><option value="before">原版本</option><option value="after">新版本</option></select>
       </div>
       <p v-if="loading" class="viewer-notice">正在加载真实路网几何…</p><p v-if="error" class="error viewer-notice">{{ error }}</p>
-      <div v-show="!native" class="viewer-body"><div ref="host" class="viewer-map"><canvas ref="canvas" aria-label="路网地图，可拖动缩放和点击道路" @wheel="wheel" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag=null"></canvas></div>
-        <aside class="viewer-inspector"><p>{{ descriptor?.stage==='planned' ? '当前展示修改目标和计划，尚未执行修改。' : '展示实际路网文件。点击道路查看属性。' }}</p>
+      <div :class="native && !routes ? 'viewer-native-only' : 'viewer-body'">
+        <template v-if="native && data">
+          <p v-if="routes && !group?.before.length && !group?.after.length" class="viewer-notice">车流文件未记录完整路线，仅显示起终点。</p>
+          <NativeMap v-else :key="routeIndex" v-bind="props" :route-index="routeIndex"/>
+        </template>
+        <div v-show="!native" ref="host" class="viewer-map"><canvas ref="canvas" aria-label="路网地图，可拖动缩放和点击道路" @wheel="wheel" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag=null"></canvas></div>
+        <RouteInspector v-if="group" :view="routes" :index="routeIndex" :edges="edgeMap" :planned="planned" :chosen="chosen" @select="routeIndex=$event" @locate="locate"/>
+        <aside v-else-if="!native" class="viewer-inspector"><p>{{ descriptor?.stage==='planned' ? '当前展示修改目标和计划，尚未执行修改。' : '展示实际路网文件。点击道路查看属性。' }}</p>
           <p v-if="data?.background_status?.reason">{{ data.background_status.reason }}</p>
           <p v-if="before && !data?.overlay_compatible">两个坐标框架无法可靠叠加，请分别查看原版和新版。</p>
           <p v-if="data?.changes">新增 {{ data.changes.added_edges.length }}；删除 {{ data.changes.deleted_edges.length }}；变化 {{ Object.keys(data.changes.changed_edges).length }} 条道路；新增连接 {{ data.changes.added_connections.length }}；删除连接 {{ data.changes.deleted_connections.length }}。</p>
@@ -129,3 +165,6 @@ onUnmounted(()=>{observer?.disconnect();cancelAnimationFrame(frame);document.rem
     </section>
   </div>
 </template>
+<style scoped>
+.viewer-native-only{display:flex;flex:1;min-height:0}
+</style>

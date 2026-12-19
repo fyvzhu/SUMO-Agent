@@ -5,10 +5,11 @@ import math
 import re
 from pathlib import Path, PureWindowsPath
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from backend.infrastructure.artifacts import file_sha256
 from backend.model.network_record import NetworkRecord
+from backend.model.job_record import JobRecord
 
 ZONE_ARTIFACTS = ('taz', 'zones_geojson', 'zones_shp', 'zone_ids')
 ARTIFACT_KINDS = frozenset({"network", "osm", "poly", "metadata", "log", "routes", *ZONE_ARTIFACTS})
@@ -205,42 +206,59 @@ def public_metadata(raw: dict) -> dict:
     return result
 
 
-def network_view(row) -> dict:
+def network_view(row, finished_at=None) -> dict:
     kinds = json.loads(row.artifacts_json)
+    parameters = json.loads(row.parameters_json)
     raw_filename = kinds.get('network') or kinds.get('routes')
     filename = (PureWindowsPath(raw_filename).name if isinstance(raw_filename,str)
                 and not PureWindowsPath(raw_filename).is_absolute()
                 and not Path(raw_filename).is_absolute() else None)
     return {
         "id": row.id, "network_id": row.id, "job_id": row.job_id,
-        'type':'demand' if json.loads(row.parameters_json).get('network_type')=='traffic' else 'network',
-        'filename':filename, 'name':filename or json.loads(row.parameters_json).get('network_name') or row.id,
-        "status": row.status, "parameters": json.loads(row.parameters_json),
-        'session_id':json.loads(row.parameters_json).get('session_id'),
+        'type':'demand' if parameters.get('network_type')=='traffic' else 'network',
+        'filename':filename, 'name':filename or parameters.get('network_name') or row.id,
+        "status": row.status, "parameters": parameters,
+        'session_id':parameters.get('session_id'),
         "metadata": public_metadata(json.loads(row.metadata_json)),
         "artifacts": sorted(key for key in kinds if key in ARTIFACT_KINDS),
+        "resource_at": (finished_at or row.created_at).isoformat() + "Z",
         "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
     }
 
 
-class ResourceAccess:
-    async def list_networks(self, owner_id: str,session_id=None,resource_type='network') -> list:
-        async with self.session_factory() as session:
-            rows = (await session.scalars(select(NetworkRecord).where(
-                NetworkRecord.owner_id == owner_key(owner_id),
-                NetworkRecord.status == "SUCCESS",
-            ).order_by(NetworkRecord.created_at.desc()))).all()
-            return [network_view(row) for row in rows if (session_id is None or json.loads(row.parameters_json).get('session_id') == session_id)
-                and (json.loads(row.parameters_json).get('network_type')=='traffic')==(resource_type=='traffic')]
+def _published_resources(owner_id):
+    # Imported files have no job. Background updates must not reorder the cards.
+    return (select(NetworkRecord, JobRecord.finished_at)
+            .outerjoin(JobRecord, (JobRecord.id == NetworkRecord.job_id)
+                       & (JobRecord.owner_id == NetworkRecord.owner_id))
+            .where(NetworkRecord.owner_id == owner_key(owner_id), NetworkRecord.status == "SUCCESS"))
 
-    async def get_network(self, owner_id: str, network_id: str,session_id=None) -> dict | None:
+
+class ResourceAccess:
+    async def list_networks(self, owner_id: str, session_id=None, resource_type='network') -> list:
+        query = _published_resources(owner_id).order_by(
+            func.coalesce(JobRecord.finished_at, NetworkRecord.created_at).desc(),
+            NetworkRecord.created_at.desc(), NetworkRecord.id.desc())
         async with self.session_factory() as session:
-            row = await session.scalar(select(NetworkRecord).where(
-                NetworkRecord.id == network_id,
-                NetworkRecord.owner_id == owner_key(owner_id),
-                NetworkRecord.status == "SUCCESS",
-            ))
-            return network_view(row) if row and (session_id is None or json.loads(row.parameters_json).get('session_id') == session_id) else None
+            result = []
+            for row, finished_at in await session.execute(query):
+                params = json.loads(row.parameters_json)
+                if session_id is not None and params.get('session_id') != session_id:
+                    continue
+                if (params.get('network_type') == 'traffic') == (resource_type == 'traffic'):
+                    result.append(network_view(row, finished_at))
+            return result
+
+    async def get_network(self, owner_id: str, network_id: str, session_id=None) -> dict | None:
+        query = _published_resources(owner_id).where(NetworkRecord.id == network_id)
+        async with self.session_factory() as session:
+            record = (await session.execute(query)).one_or_none()
+            if not record:
+                return None
+            row, finished_at = record
+            if session_id is not None and json.loads(row.parameters_json).get('session_id') != session_id:
+                return None
+            return network_view(row, finished_at)
 
     async def artifact(self, owner_id: str, network_id: str, kind: str, session_id=None) -> Path | None:
         key = owner_key(owner_id)

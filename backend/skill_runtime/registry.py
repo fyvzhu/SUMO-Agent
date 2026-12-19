@@ -65,7 +65,7 @@ def default_registry():
     from backend.infrastructure.sumo.demand_skills import query_skill, edit_skill
     registry.register(SkillSpec('traffic-query-skill','2.0.0','builtin:traffic-query-skill',
                                 DemandQuery,query_skill,read_only=True))
-    registry.register(SkillSpec('traffic-edit-skill','1.0.0','builtin:traffic-edit-skill',
+    registry.register(SkillSpec('traffic-edit-skill','2.0.0','builtin:traffic-edit-skill',
                                 DemandEdit,edit_skill))
     return registry
 

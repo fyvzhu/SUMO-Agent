@@ -17,6 +17,13 @@ from .traffic_common import load_sumo_lib
 from .traffic_io import xml
 
 
+CLASS_NAMES = {
+    "passenger": "乘用车", "bus": "公交车", "truck": "货车", "bicycle": "自行车",
+    "motorcycle": "摩托车", "taxi": "出租车", "delivery": "配送车", "coach": "长途客车",
+    "trailer": "挂车", "emergency": "应急车辆", "evehicle": "电动车", "moped": "轻便摩托车",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Vehicle:
     id: str

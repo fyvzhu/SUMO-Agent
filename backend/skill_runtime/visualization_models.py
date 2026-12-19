@@ -5,7 +5,8 @@ from pydantic import BaseModel,ConfigDict,Field
 
 class VisualizationRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
-    operation:Literal['network','edges','junctions','connections','edit_target','diff']='network'
+    operation:Literal['network','edges','junctions','connections','edit_target','diff','traffic_routes']='network'
+    demand_id:str|None=Field(default=None,min_length=1,max_length=128)
     edge_ids:list[str]=Field(default_factory=list,max_length=100000)
     lane_ids:list[str]=Field(default_factory=list,max_length=100000)
     junction_ids:list[str]=Field(default_factory=list,max_length=100000)

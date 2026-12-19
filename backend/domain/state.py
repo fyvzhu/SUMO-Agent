@@ -91,6 +91,7 @@ class DialogueState:
     sessions: list[Session] = field(default_factory=list)  # 当前用户的所有回话都存储起来
     current_session_id: str | None = None  # 当前用户的session的sessionID
     last_session_start: float = 0.0
+    last_session_number: int = 0
     pending_turn: Turn | None = None  # turn会话的暂存区（变量：内存中缓冲区） 不会持久化
 
     def to_dict(self) -> Dict[str, Any]:
@@ -101,6 +102,7 @@ class DialogueState:
             "active_system_task": self.active_system_task.to_dict() if self.active_system_task else None,
             "focused_object": self.focused_object.to_dict() if self.focused_object else None,
             "last_session_start": self.last_session_start,
+            "last_session_number": self.last_session_number,
             "sessions": [session.to_dict() for session in self.sessions],
             "current_session_id": self.current_session_id
         }
@@ -115,24 +117,28 @@ class DialogueState:
                 'active_system_task') else None,
             focused_object=FocusedObject.from_dict(data['focused_object']) if data.get('focused_object') else None,
             last_session_start=data.get('last_session_start',0.0),
+            last_session_number=data.get('last_session_number', 0),
             sessions=[Session.from_dict(session_dict) for session_dict in data['sessions']],
             current_session_id=data.get('current_session_id'),
             pending_turn=Turn.from_dict(data['pending_turn']) if data.get('pending_turn') else None
         )
 
     def __post_init__(self):
-        # Assign existing unnumbered history in creation order, without moving files.
         for session in self.sessions:
             self.last_session_start = max(self.last_session_start, session.started_at)
+            self.last_session_number = max(self.last_session_number, session.number)
+        for session in self.sessions:
             if not session.number:
-                session.number = self.available_number()
+                self.last_session_number += 1
+                session.number = self.last_session_number
+
+    def recent_sessions(self):
+        return sorted(self.sessions, key=lambda s: (s.last_activity_at, s.number), reverse=True)
 
     def available_number(self):
-        used = {s.number for s in self.sessions}
-        for number in range(1, 101):
-            if number not in used:
-                return number
-        raise ValueError('已达到 100 个会话上限，请先删除不需要的会话。已生成的文件将保留。')
+        if len(self.sessions) >= 100:
+            raise ValueError('已达到 100 个会话上限，请先删除不需要的会话。已生成的文件将保留。')
+        return self.last_session_number + 1
 
     # --------------任务相关--------------------------
 
@@ -250,6 +256,7 @@ class DialogueState:
         self.last_session_start = max(now, self.last_session_start + .000002)
         session = Session(session_id=str(uuid.uuid4()), number=number, started_at=self.last_session_start, last_activity_at=now)
         self.sessions.append(session)
+        self.last_session_number = number
         self.current_session_id = session.session_id
 
     def _snapshot_session(self):
@@ -303,7 +310,7 @@ class DialogueState:
             self.reset_running_state_for_new_session()
             self.current_session_id=None
             if self.sessions:
-                self.select_session(self.sessions[-1].session_id)
+                self.select_session(self.recent_sessions()[0].session_id)
         if not self.sessions:
             self.start_session()
 

@@ -1,11 +1,17 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { nativePreview } from '../api.js'
+import { nativePreview, visualizationBody } from '../api.js'
 
-const props=defineProps({user:String,session:String,data:Object,descriptor:Object})
+const props=defineProps({user:String,session:String,data:Object,descriptor:Object,routeIndex:{type:Number,default:0}})
 const frames=ref([]), problem=ref(''), targets=ref([]), background=ref(false), focused=ref(true)
 const detail=ref(false)
-const labels=computed(()=>props.data.before?['修改前','修改后']:['路网'])
+const labels=computed(()=>{
+  const group=props.data.route_view?.groups[props.routeIndex]
+  if(!group)return props.data.before?['修改前','修改后']:['路网']
+  if(group.reason)return ['保留原路线']
+  if(group.before.length && group.after.length)return ['绕行前','绕行后']
+  return [group.after.length?'新增车辆路线':'减少车辆的原路线']
+})
 const changes=computed(()=>props.data.changes)
 let index=0, token='', timer, drag, pending={}, busy=false
 const call=(path,body)=>nativePreview(props.user,props.session,path,body)
@@ -28,9 +34,9 @@ async function start(focus=true,near=false){
   problem.value=''
   focused.value=focus
   const d=props.descriptor
-  const params=Object.fromEntries(['operation','edge_ids','lane_ids','junction_ids','other_network_id','expected_source_sha256','task_id','plan_fingerprint'].filter(k=>d[k]!=null).map(k=>[k,d[k]]))
+  const params=visualizationBody(d)
   try{
-    const result=await call('open/'+encodeURIComponent(d.network_id)+'?focus='+focus+'&detail='+near+'&background='+background.value,params)
+    const result=await call('open/'+encodeURIComponent(d.network_id)+'?focus='+focus+'&detail='+near+'&background='+background.value+'&route_index='+props.routeIndex,params)
     if(n!==index){close(result.token);return}
     token=result.token
     targets.value=result.targets
@@ -89,7 +95,7 @@ onUnmounted(stop)
     <p v-if="problem" class="error">{{ problem }} <button @click="start()">重试</button></p>
     <div v-else class="native-pair">
       <figure v-for="(label,i) in labels" :key="i">
-        <figcaption>{{ label }}　{{ changeLabel(i) }}</figcaption>
+        <figcaption>{{ label }}　{{ data.route_view ? '' : changeLabel(i) }}</figcaption>
         <img v-if="frames[i]" draggable="false" :alt="label+' NetEdit 路网'" :src="'data:image/png;base64,'+frames[i]"
           @wheel.prevent="move($event.deltaY>0?-1:1)" @pointerdown="down" @pointerup="up" @pointercancel="drag=null"/>
         <p v-else>正在加载 NetEdit 原生视图…</p>
@@ -103,7 +109,7 @@ onUnmounted(stop)
   </section>
 </template>
 <style scoped>
-.native-view{display:flex;flex-direction:column;min-height:0;flex:1}
+.native-view{display:flex;flex-direction:column;min-height:0;min-width:0;flex:1}
 .native-pair{display:flex;gap:12px;background:#ecf2f6;padding:12px;min-height:0;flex:1}
 figure{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:white;margin:0;border-radius:10px;overflow:hidden}
 figcaption{font-weight:600;color:#125e5b;padding:10px 8px 0}

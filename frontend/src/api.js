@@ -22,16 +22,18 @@ export const getHistory = (userId, signal,sessionId) => request(`/api/chat/histo
 export const getNetworks = (userId, signal,sessionId) => request(`/api/networks?${query(userId,sessionId)}`, { signal })
 export const getTraffic = (userId,signal,sessionId) => request(`/api/traffic?${query(userId,sessionId)}`,{signal})
 export const getTrafficInputs = (userId,signal,sessionId) => request(`/api/traffic-inputs?${query(userId,sessionId)}`,{signal})
-export async function downloadTrafficInput(userId,id,signal,sessionId) {
-  const response=await fetch(`/api/traffic-inputs/${segment(id)}/file?${query(userId,sessionId)}`,{signal})
+export async function downloadTrafficInput(userId,id,signal,sessionId,region=false) {
+  const response=await fetch(`/api/traffic-inputs/${segment(id)}/file?${query(userId,sessionId)}${region?'&region=true':''}`,{signal})
   if(!response.ok){const payload=await response.json();throw new Error(payload.detail||'输入文件下载失败')}
   const disposition=response.headers.get('Content-Disposition')??''
   const encoded=disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
   const filename=encoded?decodeURIComponent(encoded):disposition.match(/filename="([^"]+)"/i)?.[1]||'traffic-input'
   const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=filename.replace(/[\\/]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
+const viewFields=['operation','edge_ids','lane_ids','junction_ids','other_network_id','expected_source_sha256','task_id','plan_fingerprint','demand_id']
+export const visualizationBody = descriptor => Object.fromEntries(viewFields.filter(k=>descriptor[k]!=null).map(k=>[k,descriptor[k]]))
 export const visualizeNetwork = (userId,id,descriptor,signal,sessionId) => {
-  const body=Object.fromEntries(['operation','edge_ids','lane_ids','junction_ids','other_network_id','expected_source_sha256','task_id','plan_fingerprint'].filter(k=>descriptor[k]!==undefined).map(k=>[k,descriptor[k]]))
+  const body=visualizationBody(descriptor)
   return request(`/api/networks/${segment(id)}/visualization?${query(userId,sessionId)}`,{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
 }
 export async function downloadViewBundle(userId,id,style,signal,sessionId) {

@@ -28,7 +28,8 @@
 - 使用 SKILL.md frontmatter + scripts/references/assets 和显式SkillRegistry；当前12个Skill。Markdown不执行任意代码，不恢复skill.yaml。正式实现不导入tests，已有无tests副本实际执行回归。
 - 上传按用户/Session/Task/角色/摘要绑定，只在具体收集消息下显示“上传相关文件”。服务端解析资源ID与路径，UUID按明确用户JSON原样保留，不猜近似ID。
 - 生成路网、修改路网和生成车流均默认使用当前会话的新时间目录，上传文件、发送资源或输入路径均遵循相同规则。确认消息显示输出位置。可在确认前直接回复文件夹路径（例如 D:\SUMO），或回复“使用默认目录”。改目录后需要重新确认。只读查询不分配输出目录。
-- 每位用户可保留 100 个会话，显示编号为 `session_001` 至 `session_100`。编号按最小空位分配，删除会话保留成果文件。编号复用时新会话使用新的 UUID 和创建时间，API 及资源归属始终使用 UUID。已有会话按创建顺序分配显示编号，既有输出目录保持原位。
+- 每位用户最多同时保留 100 个会话。显示编号至少三位，使用会话状态中的 `last_session_number` 递增，删除不回收。首次读取缺少计数器的旧状态时，核对该用户存量会话与默认输出目录中的最大编号，在下次正常保存时持久化。既有会话、UUID 和目录保持不变。
+- 会话按最后交互时间排序，资源按任务完成时间或上传时间排序。真实路网显示 `area_mode`。使用当前会话的 `upload_id` 或 `inputs` 中的角色与编号匹配资源，禁止按文件名或顺序附会。历史范围文件只能由 `scripts/migrate_region_inputs.py` 核对用户、上传轮次和原件摘要后补齐归属。
 - Windows 本机默认打开 NetEdit 实时预览。后台为当前会话创建独立预览进程，网页只显示路网视图区。修改前后可并排观察，滚轮或加减键缩放，拖动或方向键平移。点击“路口细节”可查看单条目标道路的终点路口。蓝色为选中的对象，底栏列出关联变化。预览只转发导航指令，关闭或停止请求约 35 秒后回收对应进程。需要查询属性、叠加连接或导出图片时选择“属性与叠加对比”。
 - 自然语言路径在 `backend/service/path_inputs.py` 提取。已有资源先查当前会话；普通文件限制在 LOCAL_INPUT_ROOTS 或默认 workspace/inputs。路径与上传共用 register_files、校验、角色绑定。原始本地 NET 以校验过的副本执行，来源只由服务端记录。本地文件副本存入 workspace/uploads，独立于任务输出。
 - 六种真实入口：bbox、place_area、coordinate_radius、polygon、od_extent、taz_extent。旧place_radius和用户include_background参数已删除。上传几何外包矩形不是精确裁剪；无应用面积/半径上限。

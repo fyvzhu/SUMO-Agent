@@ -28,12 +28,27 @@ class OutputStore:
             raise ValueError('清单目录不能使用链接。')
         return directory
 
+    def _user_directory(self, user_id: str) -> Path:
+        key = owner_key(user_id)
+        label = re.sub(r'[^\w-]+', '_', user_id, flags=re.UNICODE).strip('_.-')[:40] or 'user'
+        return self.root / f'{label}__{key[:12]}'
+
+    def highest_session_number(self, user_id: str) -> int:
+        """Recover deleted session numbers from this owner's default output folders."""
+        directory = self._user_directory(user_id)
+        if not directory.is_dir() or directory.resolve() != directory:
+            return 0
+        highest = 0
+        for child in directory.iterdir():
+            match = re.fullmatch(r'session_(\d{3,})_\d{8}_\d{6}_\d{6}', child.name)
+            if match and child.is_dir() and child.resolve() == child:
+                highest = max(highest, int(match[1]))
+        return highest
+
     def allocate(self, user_id: str, session_id: str) -> Path:
         if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', session_id):
             raise ValueError('Invalid output session identifier')
-        key = owner_key(user_id)
-        label = re.sub(r'[^\w-]+', '_', user_id, flags=re.UNICODE).strip('_.-')[:40] or 'user'
-        user_dir = self.root / f'{label}__{key[:12]}'
+        user_dir = self._user_directory(user_id)
         user_dir.mkdir(parents=True, exist_ok=True)
         if user_dir.resolve() != user_dir or not user_dir.resolve().is_relative_to(self.root):
             raise ValueError('Invalid owner output directory')

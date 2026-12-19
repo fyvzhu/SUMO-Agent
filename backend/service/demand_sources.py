@@ -111,8 +111,9 @@ def _prompt(task, role, rows, reason):
     slot = 'network_id' if network else 'demand_id'
     label = '路网（.net.xml）' if network else '车流（.rou.xml）'
     text = f'请提供{label}。'
-    if not task.resources:
-        text = '需要路网（.net.xml）和车流（.rou.xml），可以一起提供或分别提供。'
+    if not task.resources and not network:
+        text = ('请选择或上传车流文件（.rou.xml）。已关联的源路网将自动匹配。'
+                '未关联时请补充路网（.net.xml），也可以一次提供两个文件。')
         if rows:
             text += f'也可以选择以下{label}。'
     elif reason and {'source_network', 'source_demand'} <= task.resources.keys():
@@ -129,7 +130,8 @@ def _prompt(task, role, rows, reason):
         roles=['source_network', 'source_demand'],
         files=[
             dict(label=label, provided=key in task.resources and key != role)
-            for key, label in (('source_network', '路网'), ('source_demand', '车流'))
+            for key, label in (('source_demand', '车流'), ('source_network', '路网'))
+            if task.resources or key == role
         ],
         items=[
             {'label': f"{row.get('filename') or row['name']}（{row['id']}）", 'updates': {slot: row['id']}}

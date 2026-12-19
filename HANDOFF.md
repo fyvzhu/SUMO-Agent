@@ -1,14 +1,20 @@
 # SUMO Agent 开发交接
 
-更新时间：2026-12-16（Asia/Shanghai）。工作目录 `D:\SUMO Agent`，原生Windows / PowerShell5.1。
+更新时间：2026-12-18（Asia/Shanghai）。工作目录 `D:\SUMO Agent`，原生Windows / PowerShell5.1。
 
 ## 当前目标、授权与完成状态
+
+2026-12-18 14:15 资源栏按当前会话的直接输入编号跨标签归组。上传路网和源车流归入关联成果，无关联时折叠展示。仅调整前端，不迁移文件。前端 29 项、隔离 MySQL 相关回归 131 项、Vite 构建通过。Edge 验证 session_008 的同名源路网分别下载及简洁查看包内容。
+
+2026-12-18 13:59 验证完成。隔离 MySQL 全量 545 项、前端 27 项均通过，无跳过。Vite 构建通过。Edge 在已有前后端只读检查 session_008 的路网和车流排序、生成方式、输入文件归组，并实际下载 inflows.csv 成功。
+
+2026-12-18 会话和资源栏调整基于 main 的 e328307。删除会话后递增编号，保留 UUID、原目录和六个自然月的空闲超时。资源按完成或上传时间排序，区域模式和车流摘要在卡片上展示，辅助输入按会话和资源编号归组。历史路网输入迁移脚本已备份并补齐本机 11 份元数据，复查待处理 0 份。使用已有 5173/8000 实例只读查看。未授权提交。
 
 2026-12-16 日志调整已完成。终端 LOG_LEVEL 默认 INFO，文件 LOG_FILE_LEVEL 默认 DEBUG，短 req/job 可检索 backend/log/app.log 的完整上下文。任务成功发布、质量待复核及背景异常分开记录。路径探测只增加日志，抽样算法和判定标准未变，等待用户讨论。隔离 MySQL 全量 401 项通过。最后过滤 HTTP 客户端常规请求后专项 38 项通过。复用已有 5174 和 8000，实测记录见 tests/results/flow_refactor/logging_report.md。未安装依赖或提交 Git。
 
 用户已确认统一 Flow 重构。业务入口为 backend/flow_config/user_flows.yml，通用交互、确认和任务恢复分别在 backend/task/flow/interaction.py、confirmation.py、lifecycle.py。backend/service/resource_service.py 统一处理上传和侧栏绑定，backend/simulation/network_import.py 校验并登记本地路网。ChatPanel.vue 仅渲染当前交互控件，Workspace.vue 使用已完成任务通知恢复依赖。前端与后端需一起更新。尚未新增自动仿真和信号控制技能。本次重构未获提交或推送指令。
 
-2026-12-16 已按最新要求统一所有产物任务。默认保存到 outputs/用户标识/session_编号_会话创建时间/output_任务时间/，指定时直接使用经校验的目录。路网修改与输入来源无关，原件不覆盖，上传快照和编辑清单分别保存在 workspace/uploads 和 workspace/manifests。确认时统一展示目录和改目录提示。输入路径由 backend/service/path_inputs.py 校验，普通文件默认限共享目录 workspace/inputs，可配置 LOCAL_INPUT_ROOTS。已登记文件校验用户和会话。每用户最多 100 个会话，展示编号可以复用，内部 UUID 重新分配，删除会话保留文件。旧输出不迁移。
+2026-12-16 已按最新要求统一所有产物任务。默认保存到 outputs/用户标识/session_编号_会话创建时间/output_任务时间/，指定时直接使用经校验的目录。路网修改与输入来源无关，原件不覆盖，上传快照和编辑清单分别保存在 workspace/uploads 和 workspace/manifests。确认时统一展示目录和改目录提示。输入路径由 backend/service/path_inputs.py 校验，普通文件默认限共享目录 workspace/inputs，可配置 LOCAL_INPUT_ROOTS。已登记文件校验用户和会话。每用户最多同时保留 100 个会话，展示编号递增，内部 UUID 隔离，删除会话保留文件。旧输出不迁移。
 
 车道调整显式保留既有连接并检查转向与优先状态，限速和通行权限直接更新属性。已采用方案 C。backend/api/router/netedit.py、backend/infrastructure/sumo/netedit_view.py 和 NativeMap.vue 在本机 Windows 交互桌面上按窗口抓取 NetEdit 画面，网页同步缩放和平移。属性、叠加与图片导出使用原有网页视图。依赖 Pillow 13.0.0 已在 .venv 中安装并登记。预览按需启动和回收进程，不能关闭用户自己的 NetEdit 窗口。
 

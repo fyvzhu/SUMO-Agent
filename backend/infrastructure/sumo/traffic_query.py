@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 import math
 
-from .traffic_catalog import match_road
+from .traffic_catalog import CLASS_NAMES, match_road
 
 
 _MAP_EDGES = 180
@@ -73,13 +73,6 @@ def _type_list(counts, limit=10):
     return [_item(label, n) for label, n in top]
 
 
-_CLASS_NAMES = {
-    "passenger": "乘用车", "bus": "公交车", "truck": "货车", "bicycle": "自行车",
-    "motorcycle": "摩托车", "taxi": "出租车", "delivery": "配送车", "coach": "长途客车",
-    "trailer": "挂车", "emergency": "应急车辆", "evehicle": "电动车", "moped": "轻便摩托车",
-}
-
-
 def _seconds(value):
     return format(Decimal(str(value)).normalize(), "f")
 
@@ -125,7 +118,7 @@ def _types(vehicles):
         f"- 车辆类别数量：{len(classes)} 种",
         f"- 车型编号数量：{len(type_ids)} 种",
     ]
-    for title, rows, names in [("车辆类别（vClass）", items, _CLASS_NAMES),
+    for title, rows, names in [("车辆类别（vClass）", items, CLASS_NAMES),
                                ("车型编号（vType）", _type_list(type_ids), {})]:
         if not rows:
             continue

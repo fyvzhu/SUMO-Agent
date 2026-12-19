@@ -200,15 +200,15 @@ slots:
   begin:
     type: number
     label: begin
-    description: 车流开始仿真秒，默认0；用户未提及不猜值。
+    description: 开始发车时间（仿真秒），未提及时不填。
   end:
     type: number
     label: end
-    description: 车流结束仿真秒，默认3600；30分钟对应1800。
+    description: 结束发车时间（仿真秒），30分钟对应1800，未提及时不填。
   vehicle_count:
     type: number
     label: vehicle_count
-    description: 随机车流为时段内预计车辆数，指定起终点为总车辆数，追加时为新增车辆数，整数；和rate_vph二选一。
+    description: 随机车流为时段内预计车辆数，指定起终点为总车辆数，增减时为调整的车辆数，整数；和rate_vph二选一。
   rate_vph:
     type: number
     label: rate_vph
@@ -220,7 +220,7 @@ slots:
   vehicle_class:
     type: text
     label: vehicle_class
-    description: vehicle_class
+    description: 乘用车passenger、公交车bus、货车truck、自行车bicycle，未指定不填。
   seed:
     type: number
     label: seed
@@ -279,7 +279,12 @@ slots:
   traffic_edit_operation:
     type: text
     label: 车流修改方式
-    choices: [add_vehicles, append_od, scale_global, scale_local, redistribute_vehicle_mix, reroute]
+    choices: [adjust_vehicles, adjust_od, scale_global, scale_local, redistribute_vehicle_mix, reroute]
+  direction:
+    type: text
+    label: 车辆增减方向
+    choices: [increase, decrease]
+    description: 按辆增加或追加为increase，减少或移除为decrease，数量均填正整数。
   interval: {type: number, label: 发车统计间隔, description: 以秒计，15分钟为900。}
   vehicle_id: {type: text, label: 车辆ID}
   approach: {type: text, label: 路口进口, description: 进口方向或进口Edge ID。}
@@ -609,13 +614,18 @@ flows:
     - {id: end, type: end, next: []}
   traffic_edit:
     name: 车流修改
-    description: 对已有车流追加车辆、按OD追加、整体或局部缩放、重新分配车型比例、绕行。新建车流走traffic_generation。
+    description: 对已有车流增减车辆、按指定OD增减、整体或局部缩放、重新分配车型比例、绕行。新建车流走traffic_generation。
     policy: demand
     supports_output_dir: true
     produces: demand
     resources: {source_network: network, source_demand: demand}
-    input_slots: [network_id, network_reference, demand_id, demand_reference, upload_role, selection_index, traffic_edit_operation, vehicle_count, vehicle_class, origin, destination, begin, end, road_name, factor, percentage, vehicle_mix, output_dir]
-    instructions: traffic_edit_operation 追加车辆add_vehicles、追加指定OD用append_od、整体缩放scale_global、经过指定道路的需求缩放scale_local、车型组成redistribute_vehicle_mix、绕行reroute。道路名或Edge ID写road_name。用factor表示缩放倍数，percentage仅用于绕行，车型比例填vehicle_mix。追加用vehicle_count。只填写明确需求，菜单编号用selection_index，确认由服务器处理。
+    input_slots: [network_id, network_reference, demand_id, demand_reference, upload_role, selection_index, traffic_edit_operation, direction, vehicle_count, vehicle_class, origin, destination, begin, end, road_name, factor, percentage, vehicle_mix, output_dir]
+    instructions: >-
+      按辆增减用adjust_vehicles，指定起终点增减用adjust_od（origin、destination为有向Edge ID或道路名）。
+      direction为increase或decrease，vehicle_count为正整数。指定OD须明确begin、end和vehicle_class，减少时明确不限车型填all。
+      只提取用户已给的值，缺项留给对话收集。按比例整体缩放scale_global、经过指定道路的缩放scale_local，倍数填factor。
+      车型组成redistribute_vehicle_mix填vehicle_mix，绕行reroute填percentage。局部缩放和绕行的道路填road_name。
+      菜单编号用selection_index，确认由服务器处理。
     steps:
     - {id: start, type: start, next: prepare}
     - {id: prepare, type: action, action: action_prepare_demand, next: collect}

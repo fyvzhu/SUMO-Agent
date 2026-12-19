@@ -1,7 +1,7 @@
 """Contracts shared by the two demand flows and their registered, trusted skills."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, StrictInt, StrictFloat
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, StrictInt, StrictFloat, model_validator
 
 
 class VehicleShare(BaseModel):
@@ -37,9 +37,17 @@ class DemandQuery(DemandParameters):
     interval: float | None = Field(default=None, gt=0)
 
 
+ADJUST_FIELDS = {
+    'adjust_vehicles': ('direction', 'vehicle_count'),
+    'adjust_od': ('direction', 'origin', 'destination', 'vehicle_count', 'begin', 'end', 'vehicle_class'),
+}
+
+
 class DemandEdit(DemandParameters):
-    operation: Literal['add_vehicles','append_od','scale_global','scale_local',
+    route_plan_sha256: str | None = Field(default=None, pattern='^[0-9a-f]{64}$')
+    operation: Literal['adjust_vehicles','adjust_od','scale_global','scale_local',
                        'redistribute_vehicle_mix','reroute']
+    direction: Literal['increase', 'decrease'] | None = None
     count: int | None = Field(default=None, gt=0)
     vehicle_class: str | None = None
     origin: str | None = None
@@ -50,3 +58,20 @@ class DemandEdit(DemandParameters):
     percentage: float | None = Field(default=None, gt=0, le=100)
     vehicle_mix: list[VehicleShare] | None = None
     seed: int = 42
+
+    @model_validator(mode='after')
+    def validate_adjustment(self):
+        fields = ADJUST_FIELDS.get(self.operation)
+        if fields:
+            for field in fields:
+                if getattr(self, 'count' if field == 'vehicle_count' else field) in (None, ''):
+                    raise ValueError(f'缺少增减车辆参数 {field}')
+            if self.operation == 'adjust_vehicles' and any(
+                v is not None for v in (self.origin, self.destination, self.begin, self.end)
+            ):
+                raise ValueError('指定起终点或时段时请使用指定 OD 增减。')
+            if self.direction == 'increase' and self.vehicle_class == 'all':
+                raise ValueError('请指定新增车型。')
+            if self.operation == 'adjust_od' and self.begin >= self.end:
+                raise ValueError('结束发车时间须晚于开始发车时间。')
+        return self

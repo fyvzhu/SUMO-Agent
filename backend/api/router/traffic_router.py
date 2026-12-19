@@ -28,13 +28,20 @@ async def list_traffic(user_id:str=Depends(validated_owner),session_id:str=Query
 @router.get('/traffic-inputs')
 async def list_inputs(user_id:str=Depends(validated_owner),session_id:str=Query(min_length=1,max_length=80),manager=Depends(get_job_manager)):
     store=getattr(manager,'upload_store',None)
-    return {'inputs':await asyncio.to_thread(store.list_inputs,user_id,session_id) if store else []}
+    if not store:
+        return {'inputs': [], 'regions': []}
+    inputs = await asyncio.to_thread(store.list_inputs, user_id, session_id)
+    regions = await asyncio.to_thread(store.list_regions, user_id, session_id)
+    return {'inputs': inputs, 'regions': regions}
 
 @router.get('/traffic-inputs/{input_id}/file')
-async def get_input_file(input_id:str,user_id:str=Depends(validated_owner),session_id:str=Query(min_length=1,max_length=80),manager=Depends(get_job_manager)):
+async def get_input_file(input_id:str,region:bool=False,user_id:str=Depends(validated_owner),session_id:str=Query(min_length=1,max_length=80),manager=Depends(get_job_manager)):
     try:
-        descriptor=await asyncio.to_thread(manager.upload_store.get_input,user_id,input_id,session_id)
-        path=await asyncio.to_thread(manager.upload_store.input_path,user_id,input_id,session_id)
+        store = manager.upload_store
+        descriptor = await asyncio.to_thread(store.get_region if region else store.get_input,
+                                             user_id, input_id, session_id)
+        path = await asyncio.to_thread(store.region_path if region else store.input_path,
+                                       user_id, input_id, session_id)
     except (ValueError,AttributeError) as exc:raise HTTPException(404,'找不到此会话中的输入文件') from exc
-    logger.bind(session_id=session_id).info('[文件下载] 已核验当前会话的车流输入文件，开始发送。')
+    logger.bind(session_id=session_id).info('[文件下载] 已核验当前会话的输入文件，开始发送。')
     return FileResponse(path,filename=descriptor['name'],media_type='application/octet-stream')

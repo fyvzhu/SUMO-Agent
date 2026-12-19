@@ -59,6 +59,7 @@ async def edit_skill(parameters, output_dir, runtime, version, progress, **kwarg
             'status':'SUCCESS', 'validated':True, 'source_sha256':catalog.network_sha256,
             'source_demand_id':parameters.demand_id, 'source_demand_sha256':catalog.demand_sha256,
             'demand_sha256':digest, 'operation':parameters.operation, 'edit_result':report,
+            'begin': report.get('begin'), 'end': report.get('end'),
             'vehicle_count':report['vehicle_count'], 'artifacts':{'routes':target.name},
             'validation':{'sumo_load':'pass','simulation_executed':False},
         }

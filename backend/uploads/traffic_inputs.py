@@ -1,6 +1,7 @@
 """Immutable role-tagged input assets, isolated by owner and conversation."""
 
 import hashlib, json, os, re, shutil, uuid
+from datetime import datetime, timezone
 from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.sumo.traffic_io import _xml_root, inspect_input
 from backend.infrastructure.logging import logger
@@ -38,6 +39,7 @@ class TrafficInputs:
             'name': name,
             'filename': name,
             'type': 'demand_input',
+            'created_at': datetime.utcnow().isoformat() + 'Z',
             'role': role,
             'session_id': session_id,
             **summary,
@@ -110,6 +112,9 @@ class TrafficInputs:
                 _, data = checked_input(origin)
                 if hashlib.sha256(data).hexdigest() != metadata['sha256']:
                     raise ValueError('原车流已变更，请重新提供车流文件。')
+            if not descriptor.get('created_at'):
+                stamp = (directory / 'original').stat().st_mtime
+                descriptor['created_at'] = datetime.fromtimestamp(stamp, timezone.utc).isoformat()
             return descriptor
         except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
             raise ValueError('输入资源不可用') from exc
@@ -119,15 +124,18 @@ class TrafficInputs:
         return self.root / self._owner(owner_id) / id_ / 'original'
 
     def list_inputs(self, owner_id, session_id):
+        return self._list_owned(owner_id, session_id, self.get_input)
+
+    def _list_owned(self, owner_id, session_id, read):
         directory = self.root / self._owner(owner_id)
-        if not directory.exists():
+        if not session_id or not directory.is_dir() or directory.resolve() != directory:
             return []
         result = []
         for child in directory.iterdir():
             if not re.fullmatch(r'[a-f0-9]{32}', child.name):
                 continue
             try:
-                result.append(self.get_input(owner_id, child.name, session_id))
+                result.append(read(owner_id, child.name, session_id))
             except ValueError:
                 continue
         return result

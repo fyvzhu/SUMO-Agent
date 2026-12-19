@@ -4,7 +4,7 @@ import ChatPanel from './ChatPanel.vue'
 import ResourcePanel from './ResourcePanel.vue'
 import SessionPanel from './SessionPanel.vue'
 import NetworkViewer from './NetworkViewer.vue'
-import { RESOURCE_TYPES, resourceTitle } from '../resources.js'
+import { RESOURCE_TYPES, resourceTitle, trafficRoutePreview } from '../resources.js'
 import { resumeJob, downloadArtifact,downloadTrafficInput,getTraffic,getTrafficInputs, getHistory, getJobs, getNetworks, jobId, networkId, postChat, uploadFile, getSessions, createSession, deleteSession,visualizeNetwork,downloadViewBundle } from '../api.js'
 const userId = ref('local-user')
 const messages = ref([]), networks = ref([]), jobs = ref([]), draft = ref('')
@@ -28,8 +28,11 @@ async function viewBundle(resource,style){
   try{await downloadViewBundle(sender,resource.id,style,signal,session)}
   catch(error){if(current(version) && error.name!=='AbortError')resourceError.value=error.message}
 }
-const resources = computed(() => [...networks.value.map((network) => ({ ...network, id: networkId(network), type: 'network' })),
-  ...traffic.value.map(item=>({...item,type:'demand',source_filename:networks.value.find(n=>networkId(n)===item.parameters?.network_id)?.filename})),...trafficInputs.value])
+const resources = computed(() => [
+  ...networks.value.map(network => ({ ...network, id: networkId(network), type: 'network' })),
+  ...traffic.value.map(item => ({ ...item, type: 'demand' })),
+  ...trafficInputs.value,
+])
 const activeInteractionId = ref('')
 const activePrompt = computed(() => messages.value.findLast(m =>
   activeInteractionId.value && m.interaction?.id === activeInteractionId.value))
@@ -53,7 +56,9 @@ function syncJobNotifications() {
         !['SUCCESS', 'FAILED', 'CANCELED'].includes(job.status)) continue
     existing.add(notificationId)
     const params=job.parameters??{}
-    const visualization=job.status==='SUCCESS' && params.network_type==='edited' ? {network_id:job.network_id,other_network_id:params.parent_network_id,operation:'diff',stage:'actual',title:'查看实际修改前后对比'}:null
+    const visualization=job.status!=='SUCCESS' ? null : params.network_type==='edited'
+      ? {network_id:job.network_id,other_network_id:params.parent_network_id,operation:'diff',stage:'actual',title:'查看实际修改前后对比'}
+      : trafficRoutePreview(job.network_id,params)
     messages.value.splice(index + 1, 0, { id: notificationId, role: 'assistant', text: job.notification, visualization, chart: job.chart })
   }
 }
@@ -73,7 +78,7 @@ async function refresh() {
   else if (results[1].reason.name !== 'AbortError') errors.push(`任务：${results[1].reason.message}`)
   if(results[2].status==='fulfilled')traffic.value=results[2].value.traffic??[]
   else if(results[2].reason.name!=='AbortError')errors.push(`车流：${results[2].reason.message}`)
-  if(results[3].status==='fulfilled')trafficInputs.value=results[3].value.inputs??[]
+  if(results[3].status==='fulfilled')trafficInputs.value=[...(results[3].value.inputs ?? []), ...(results[3].value.regions ?? [])]
   else if(results[3].reason.name!=='AbortError')errors.push(`输入：${results[3].reason.message}`)
   resourceError.value = errors.join('；')
   syncJobNotifications()
@@ -148,15 +153,21 @@ async function upload({ file, upload: prompt }) {
 }
 function retry() { if (failed.value) void send(failed.value.payload, true) }
 async function download(resource, kind) {
-  if (!['network','demand','demand_input'].includes(resource.type) || downloading.value) return
+  if (!['network','demand','demand_input','region_input'].includes(resource.type) || downloading.value) return
   const { version, sender, signal,session } = context(), id = resource.id
   downloading.value = `${id}:${kind}`; resourceError.value = ''
-  try { if(resource.type==='demand_input')await downloadTrafficInput(sender,id,signal,session);else await downloadArtifact(sender, id, kind, signal,session) }
+  try {
+    if (['demand_input', 'region_input'].includes(resource.type)) {
+      await downloadTrafficInput(sender, id, signal, session, resource.type === 'region_input')
+    } else {
+      await downloadArtifact(sender, id, kind, signal, session)
+    }
+  }
   catch (error) { if (current(version) && error.name !== 'AbortError') resourceError.value = error.message }
   finally { if (current(version)) downloading.value = '' }
 }
 function sendResource(resource) {
-  if (resource.type!=='demand_input' && !RESOURCE_TYPES.find((item) => item.type === resource.type)?.sendable) return
+  if (!['demand_input','region_input'].includes(resource.type) && !RESOURCE_TYPES.find((item) => item.type === resource.type)?.sendable) return
   void send({ interaction_id:activeInteractionId.value || undefined, object: { type: resource.type, id: resource.id, title: resourceTitle(resource), attributes: {} } })
 }
 async function updateSessions() {

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import sumoIcon from '../assets/SUMO_icon2.png'
 import userIcon from '../../../frontend_materials/用户.png'
 import { resourceLabel } from '../resources.js'
@@ -12,6 +12,8 @@ function changeUser() { emit('user-change', userDraft.value.trim()) }
 const container = ref(null)
 const copied = ref('')
 const copyError = ref('')
+let copyTimer
+onUnmounted(() => clearTimeout(copyTimer))
 const uploadInputs = new Map()
 function isActive(message) {
   return !!props.activeInteractionId && props.activeInteractionId===message.interaction?.id
@@ -43,8 +45,14 @@ async function copy(message) {
   copyError.value = ''
   try {
     await navigator.clipboard.writeText([message.text, message.object ? JSON.stringify(message.object, null, 2) : ''].filter(Boolean).join('\n'))
+    clearTimeout(copyTimer)
     copied.value = message.id
-  } catch { copyError.value = '复制失败，请检查浏览器剪贴板权限，或手动选择消息文字。' }
+    copyTimer = setTimeout(() => { copied.value = '' }, 1500)
+  } catch {
+    clearTimeout(copyTimer)
+    copied.value = ''
+    copyError.value = '复制失败，请检查浏览器剪贴板权限，或手动选择消息文字。'
+  }
 }
 function submit(event) {
   if (event?.isComposing || event?.shiftKey) return

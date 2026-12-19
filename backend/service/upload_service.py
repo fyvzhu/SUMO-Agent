@@ -201,4 +201,4 @@ async def register_files(manager, state, control, parts, *, origin=None, rejecte
             logger.warning('[文件校验] 已保留可识别的 {} 份车流输入，{}', len(accepted), reason)
         return [await asyncio.to_thread(store.create_input, owner, sid, task.task_id, role, body, title)
                 for role, (body, title) in accepted.items()]
-    return [await asyncio.to_thread(store.create, owner, data, name, task.task_id)]
+    return [await asyncio.to_thread(store.create, owner, data, name, task.task_id, session_id=sid)]

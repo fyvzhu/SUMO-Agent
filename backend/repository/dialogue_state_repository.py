@@ -1,4 +1,8 @@
+import asyncio
 import json
+from backend.config.config import settings
+from backend.infrastructure.logging import logger
+from backend.simulation.output_paths import OutputStore
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.dialects.mysql import insert
@@ -31,7 +35,14 @@ class DialogueStateRepository:
             state_dict = json.loads(sate.state_json)
             if state_dict.get('user_id') != user_id:
                 raise ValueError('对话记录归属不匹配，拒绝读取。')
-            return DialogueState.from_dict(state_dict)
+            state = DialogueState.from_dict(state_dict)
+            if 'last_session_number' not in state_dict:
+                # Persist with the next normal save. Read-only requests never rewrite history.
+                high = await asyncio.to_thread(OutputStore(settings.output_root).highest_session_number, user_id)
+                state.last_session_number = max(state.last_session_number, high)
+                logger.info('[会话编号] 已核对历史会话和输出目录，用户={} 最大编号={}',
+                            owner_key(user_id)[:12], state.last_session_number)
+            return state
 
         return DialogueState(user_id=user_id)
 
