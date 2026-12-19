@@ -87,7 +87,7 @@ class IdleDecision(DecisionPayload):
         return self
 
 
-def build_decision_schema(flows: FlowsList, target=None, *, idle=False) -> type[DecisionPayload]:
+def slot_schema(flows: FlowsList, target=None, *, exclude=()):
     from backend.skill_runtime.demand_models import VehicleShare
     number = StrictInt | StrictFloat
     types = {
@@ -103,7 +103,7 @@ def build_decision_schema(flows: FlowsList, target=None, *, idle=False) -> type[
         for flow in flows.flows
         if flow.routable and not flow.id.startswith('system_') and (target is None or flow.id == target)
         for slot in flow.slots
-        if not slot.read_only
+        if not slot.read_only and slot.name not in exclude
     }
     fields = {
         name: (
@@ -121,7 +121,11 @@ def build_decision_schema(flows: FlowsList, target=None, *, idle=False) -> type[
         )
         for name, slot in sorted(declarations.items())
     }
-    slots = create_model('SlotUpdates', __base__=StrictPayload, **fields)
+    return create_model('SlotUpdates', __base__=StrictPayload, **fields)
+
+
+def build_decision_schema(flows: FlowsList, target=None, *, idle=False) -> type[DecisionPayload]:
+    slots = slot_schema(flows, target)
     updates = create_model(
         'SetSlots',
         __base__=SlotsPayload,

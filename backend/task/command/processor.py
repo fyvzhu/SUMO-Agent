@@ -42,9 +42,9 @@ class CommandProcessor:
             if text and (task is not previous or any(isinstance(c, SetSlotsCommand) for c in commands)):
                 # Keep the original request and recent corrections across uploads and suspension.
                 parts = task.objective.splitlines()
-                if text not in parts:
+                if not parts or text != parts[-1]:
                     parts.append(text)
-                task.objective = '\n'.join(parts[:1] + parts[1:][-3:])
+                task.objective = '\n'.join(parts[:1] + parts[1:][-10:])
 
 
     def _apply(self, state: DialogueState, *, command: Command, flow_list: FlowsList):

@@ -9,6 +9,7 @@ FIELDS = {
     'network_reference',
     'network_name',
     'query_action',
+    'view',
     'edit_operation',
     'road_name',
     'edge_ids',
@@ -40,6 +41,8 @@ FIELDS = {
 
 class OperationsPolicy(PreparedPolicy):
     def validate_updates(self, state, updates):
+        if updates.get('view', 'map') != 'map':
+            raise ValueError('Unknown network view')
         if set(updates) - FIELDS:
             raise ValueError('Unknown network operation parameter')
         from backend.skill_runtime.query_models import QueryRequest

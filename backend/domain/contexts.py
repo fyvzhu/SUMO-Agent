@@ -23,6 +23,7 @@ class TaskContext:
     task_id: str = field(default_factory=lambda: uuid4().hex)
     resume_on_request: bool = False
     objective: str = ''
+    last_question: str = ''
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -32,6 +33,7 @@ class TaskContext:
         return cls(
             flow_id=data["flow_id"],
             objective=data.get('objective', ''),
+            last_question=data.get('last_question', ''),
             step_id=data.get("step_id"),
             slots=dict(data.get("slots", {})),
             interaction=dict(data.get('interaction', {})), resources=dict(data.get('resources', {})),

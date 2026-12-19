@@ -27,11 +27,12 @@ def build_dialogue_engine(job_manager=None, *, planner=None, llm=None,
                                       action_names=action_runner.registry.names)
     for flow in flow_list.flows:
         policies.get(flow)  # Fail at startup for an unregistered domain policy.
-    planner = planner or TurnPlanner(llm=llm)
+    validator = TurnPlanValidator(policies)
+    planner = planner or TurnPlanner(llm=llm, validator=validator)
     agent = TaskAgent(planner, job_manager) if callable(getattr(planner, 'decide', None)) else None
     return DialogueEngine(
         turn_planner=planner,
-        turn_validator=TurnPlanValidator(policies),
+        turn_validator=validator,
         clarify_responder=ClarifyResponder(),
         task_handler=TaskHandler(flows=flow_list,
                                  processor=CommandProcessor(policies),

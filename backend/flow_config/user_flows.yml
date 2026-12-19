@@ -83,6 +83,7 @@ slots:
     type: text
     label: 路网文件名或名称
     description: 用户明确提供的完整路网输出文件名或自定义名称；由服务端匹配所属资源，不能猜资源编号
+  view: {type: text, choices: [map], label: 地图, description: 同时需要图和文字查询时填 map，保留 query_action 对应查询内容}
   query_action:
     type: text
     choices: [summary, search_roads, road_details, search_junctions, lane_details, connections, compare, validate, visualize]
@@ -323,7 +324,7 @@ flows:
     - output_dir
     - upload_id
     - zone_ids
-    instructions: 先提取network_type=real或simplified；未明确类型先启动Flow交collect询问，不默认真实。简化路网只收nx、ny、road_length_m、lanes，固定双向，n×m表示路口节点数。真实范围六选一：bbox需要bbox；place_area需要location，不问半径；coordinate_radius需要center_lon/center_lat/radius_km；polygon/od_extent/taz_extent由上传按钮收文件，模型不填写upload_id、不猜bbox。用户给全参数可同轮收集，缺参由collect追问。按当前菜单理解数字，不能把菜单编号当坐标或半径。仅用户明确指定才提取output_dir。可选车辆等参数不猜值，服务端给默认值。确认由服务端核验。
+    instructions: 先提取network_type=real或simplified；未明确类型先启动Flow交collect询问，不默认真实。简化路网只收nx、ny、road_length_m、lanes，固定双向，n×m表示路口节点数。真实范围六选一：bbox需要bbox；place_area需要location，不问半径；coordinate_radius需要center_lon/center_lat/radius_km；polygon/od_extent/taz_extent按对应角色接收文件，模型不填写upload_id、不猜bbox。用户给全参数可同轮收集，缺参由collect追问。按当前菜单理解数字，不能把菜单编号当坐标或半径。仅用户明确指定才提取output_dir。可选车辆等参数不猜值，服务端给默认值。确认由服务端核验。
     steps:
     - id: start
       type: start
@@ -492,9 +493,9 @@ flows:
     description: 只读查询已有路网概况、中文道路名、道路详情、路口、车道、连接、两个版本差异或校验。
     policy: network_operations
     resources: {source_network: network, comparison_network: network}
-    input_slots: [upload_role, network_id, network_reference, network_name, road_name, edge_ids, lane_ids, junction_id, radius_m, selection_index, reference_location, center_lon, center_lat, query_action, road_names, other_network_id, limit, offset]
+    input_slots: [upload_role, network_id, network_reference, network_name, road_name, edge_ids, lane_ids, junction_id, radius_m, selection_index, reference_location, center_lon, center_lat, query_action, view, road_names, other_network_id, limit, offset]
     instructions: 提取 query_action；查找某条道路用 search_roads，查看限速/长度/车道数用 road_details；整体概况用
-      summary；查看/显示路网图或高亮道路用visualize。用户提供文件名或路网名称时写 network_reference，资源编号写 network_id；不能把路网文件名填入 road_name。按原文提取完整 Edge/Lane ID，不能猜编号。结合当前收集问题继续补参，完整参数直接查询，不需要确认。菜单编号写 selection_index。
+      summary；仅看图用visualize，查询同时配图保留查询类型并设view=map。用户提供文件名或路网名称时写 network_reference，资源编号写 network_id；不能把路网文件名填入 road_name。按原文提取完整 Edge/Lane ID，不能猜编号。结合当前收集问题继续补参，完整参数直接查询，不需要确认。菜单编号写 selection_index。
     steps:
     - id: start
       type: start

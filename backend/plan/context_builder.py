@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import asdict
+from backend.plan.contracts import SELECTOR, operations
 
 
 def user_goal(state):
@@ -18,6 +19,18 @@ def user_goal(state):
     return ' '.join(redact(residual).split())[:400]
 
 
+def facts(task):
+    """Only current-task evidence. Never infer a new user's intent from an old file."""
+    return {
+        'statements': [
+            dict(text=line, quantities=re.findall(r'[+-]?\d+(?:\.\d+)?(?:公里|千米|米|分钟|秒|辆|%|％)?', line))
+            for line in task.objective.splitlines()
+        ],
+        'resources': {role: ref['filename'] for role, ref in task.resources.items()},
+        'pending': task.interaction.get('slot'),
+    }
+
+
 def context(state, flows, target=None):
     task = state.active_task
     current = target or (task.flow_id if task else None)
@@ -30,7 +43,7 @@ def context(state, flows, target=None):
             step=t.step_id,
             slots={k: v for k, v in t.slots.items() if k in names and not k.startswith('_')},
             question=t.interaction.get('text', '')[:300],
-            resources={role: ref['filename'] for role, ref in t.resources.items()},
+            **facts(t),
         )
 
     active = describe(task) if task else None
@@ -43,6 +56,7 @@ def context(state, flows, target=None):
         info = dict(id=flow.id, name=flow.name, description=flow.description)
         if not current or flow.id == current:
             info.update(
+                selector=SELECTOR.get(flow.id), operations=operations(flow.id),
                 instructions=flow.instructions, slots=[asdict(s) for s in flow.slots if not s.read_only]
             )
         catalog.append(info)

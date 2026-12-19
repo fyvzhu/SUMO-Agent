@@ -11,6 +11,8 @@ from backend.plan.schema import build_decision_schema, decision_to_plan
 from langchain_core.exceptions import OutputParserException
 from backend.infrastructure.logging import logger
 from backend.plan.decisions import ROLES
+from backend.plan.specialist import review_plan
+from backend.plan.turn_validator import TurnPlanValidator
 
 
 class PlanSchemaError(ValueError):
@@ -23,8 +25,9 @@ class TurnPlanner:
     作用：根据任务自然语言 调用LLM 分析轨道类型
     """
 
-    def __init__(self, llm=None):
+    def __init__(self, llm=None, validator=None):
         self.llm = llm
+        self.validator = validator or TurnPlanValidator()
 
     async def predict(self, state: DialogueState, *, flows: FlowsList) -> TurnPlan:
         """
@@ -53,7 +56,7 @@ class TurnPlanner:
                     raise PlanSchemaError('切换任务时两次规划不一致')
                 turn_plan = result
 
-        return turn_plan
+        return await review_plan(self, state, flows, turn_plan)
 
     def _build_inputs_prompt(
         self, state: DialogueState, flows_list: FlowsList, target=None
@@ -94,10 +97,11 @@ class TurnPlanner:
     async def decide(self, role, context):
         schema, prompt = ROLES[role]
         return await self._structured(
-            {'user_message': json.dumps(context, ensure_ascii=False)}, schema, load_prompt(prompt)
+            {'user_message': json.dumps(context, ensure_ascii=False)}, schema, load_prompt(prompt),
+            attempts=1 if role == 'clarifier' else 2,
         )
 
-    async def _structured(self, inputs_prompt, schema, prompt_template_text):
+    async def _structured(self, inputs_prompt, schema, prompt_template_text, *, attempts=2):
         prompt_template = ChatPromptTemplate.from_messages(
             [
                 ('system', prompt_template_text),
@@ -120,7 +124,7 @@ class TurnPlanner:
             raise ModelConfigurationError('Configured model must support structured tool calling') from exc
         chain = prompt_template | structured
 
-        for attempt in range(2):
+        for attempt in range(attempts):
             try:
                 response = await chain.ainvoke(inputs_prompt)
                 raw = response.get('raw')
@@ -153,8 +157,8 @@ class TurnPlanner:
                     type(exc).__name__,
                     detail,
                 )
-                if attempt:
-                    raise PlanSchemaError('Model returned an invalid structured decision after one retry') from exc
+                if attempt + 1 == attempts:
+                    raise PlanSchemaError('Model returned an invalid structured decision') from exc
                 prompt_template = ChatPromptTemplate.from_messages(
                     [
                         ('system', prompt_template_text),

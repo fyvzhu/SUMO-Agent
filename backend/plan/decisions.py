@@ -36,6 +36,11 @@ class AgentDecision(StrictPayload):
         return self
 
 
+class Clarification(StrictPayload):
+    slot: str
+    question: str
+
+
 class Review(StrictPayload):
     verdict: Literal['supported', 'replan', 'insufficient']
     evidence: list[Tool]
@@ -48,6 +53,7 @@ class Analysis(StrictPayload):
 
 
 ROLES = {
+    'clarifier': (Clarification, 'agent_clarifier'),
     'planner': (AgentDecision, 'agent_decision'),
     'verifier': (Review, 'agent_review'),
     'analyst': (Analysis, 'agent_analysis'),

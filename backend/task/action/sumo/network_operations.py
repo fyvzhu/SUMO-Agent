@@ -251,15 +251,32 @@ class ExecuteNetworkQuery(Action):
     def __init__(self, manager=None): self.manager = manager
     async def run(self, state, action_kwargs):
         slots = state.active_task.slots
-        if state.active_task.payload['operation']=='visualize':
-            catalog=await self.manager.source_catalog(state.user_id,slots['network_id'])
-            selected = state.active_task.payload
-            return ActionResult(messages=[BotMessage(text='可以查看路网图，并缩放、点击道路查看属性。',
-                visualization={'network_id':slots['network_id'],'operation':'edges' if selected.get('edge_ids') else 'network',
-                    'edge_ids':selected.get('edge_ids',[]),'lane_ids':selected.get('lane_ids',[]),
-                    'expected_source_sha256':catalog.source_sha256,'title':'查看路网','stage':'actual'})])
-        result = await self.manager.query_network(state.user_id, slots['network_id'], state.active_task.payload, session_id=state.current_session_id)
-        return ActionResult(messages=[BotMessage(text=render_result(result))])
+        payload = state.active_task.payload
+        op = payload['operation']
+        if op == 'visualize':
+            result = {}
+            message = BotMessage(text='可以查看路网图，并缩放、点击道路查看属性。')
+        else:
+            result = await self.manager.query_network(state.user_id, slots['network_id'], payload,
+                                                      session_id=state.current_session_id)
+            message = BotMessage(text=render_result(result))
+        if op == 'visualize' or slots.get('view') == 'map':
+            catalog = await self.manager.source_catalog(state.user_id, slots['network_id'])
+            selected = {key: result.get(key) or payload.get(key, [])
+                        for key in ('edge_ids', 'lane_ids', 'junction_ids')}
+            if payload.get('junction_id'):
+                selected['junction_ids'] = [payload['junction_id']]
+            view = 'junctions' if selected['junction_ids'] else (
+                'edges' if selected['edge_ids'] or selected['lane_ids'] else 'network')
+            if op == 'compare':
+                view = 'diff'
+                selected['other_network_id'] = payload['other_network_id']
+            elif op == 'connections':
+                view = 'connections'
+            message.visualization = dict(network_id=slots['network_id'], operation=view,
+                                         expected_source_sha256=catalog.source_sha256,
+                                         title='查看路网', stage='actual', **selected)
+        return ActionResult(messages=[message])
 
 
 class SubmitNetworkEdit(Action):
