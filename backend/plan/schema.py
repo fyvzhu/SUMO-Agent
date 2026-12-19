@@ -1,6 +1,6 @@
 """Typed, flat model decisions; the server constructs the internal track containers.
 
-Pattern: LangGraph's typed router + LangChain with_structured_output/Pydantic.
+LangChain with_structured_output/Pydantic constrains the model API.
 Slots are derived from registered Flow declarations, not a second SUMO parameter list.
 """
 

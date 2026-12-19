@@ -34,6 +34,17 @@ PROMPTS = {
 ALIASES = {'road_name':'road','vehicle_count':'count'}
 
 
+def demand_options(slots, operation):
+    return {ALIASES.get(k, k): slots[k] for k in FIELDS[operation] if k in slots}
+
+
+async def query_demand(runtime, sources, operation, slots):
+    result = await runtime.invoke('traffic-query-skill', {
+        **sources, 'operation': operation, **demand_options(slots, operation),
+    })
+    return BotMessage(**result.metadata)
+
+
 class PrepareDemand(Action):
     name = 'action_prepare_demand'
 
@@ -56,8 +67,9 @@ class PrepareDemand(Action):
         op = slots.get(key)
         fields = FIELDS[op] if op else ()
         required = ADJUST_FIELDS.get(op, fields)
-        missing = next((k for k in required if k in PROMPTS and k not in slots), None)
-        options = {ALIASES.get(k,k):slots[k] for k in fields if k in slots}
+        missing_fields = [k for k in required if k in PROMPTS and k not in slots]
+        missing = missing_fields[0] if missing_fields else None
+        options = {}
         ids = {k:slots[k] for k in ('network_id','demand_id')}
         runtime = self.manager.skill_runtime
         try:
@@ -67,14 +79,13 @@ class PrepareDemand(Action):
                 raise SourceMismatch('所选路网或车流已变化或不可用，请核对文件。') from exc
             sources = {**ids, **files}
             if op and not edit and not missing:
-                result = await runtime.invoke('traffic-query-skill', {**sources, 'operation': op, **options})
+                answer = await query_demand(runtime, sources, op, slots)
                 remember_sources(state)
                 # A read-only answer should not reopen a previous generation form.
                 parent = state.paused_tasks[-1] if state.paused_tasks else None
                 if parent and parent.flow_id == 'traffic_generation' and not parent.waiting_job:
                     parent.resume_on_request = True
                     logger.info('[任务挂起] 车流查询已完成，保留未完成的车流生成参数，等待用户主动恢复。')
-                answer = BotMessage(**result.metadata)
                 if slots.get('_paired_network'):
                     answer.text += '\n\n' + source_text
                 return ActionResult(messages=[answer])
@@ -82,6 +93,15 @@ class PrepareDemand(Action):
                 catalog = await checked_catalog(DemandSources(**sources), runtime)
                 remember_sources(state)
                 if not op:
+                    if edit and slots.get('road_name') and 0 < slots.get('factor', 1) < 1:
+                        target = round(100 * (1 - slots['factor']), 10)
+                        return ask(task, source_text + f'\n希望该路段车流减少 {target:g}%，需要保留全网车辆总数吗？',
+                                   slot=key, reroute_target=target, items=[
+                                       dict(label='减少出行记录，全网车辆总数也减少', aliases=['减少车辆', '减少出行记录'],
+                                            updates={key: 'scale_local'}),
+                                       dict(label='保持车辆总数，尝试绕行', aliases=['绕行', '总数不变', '保持总数'],
+                                            updates={key: 'reroute', 'percentage': target}),
+                                   ])
                     items = choice_items(key,labels)
                     for item in items:
                         item['aliases'] = [item['label'].split('（')[0]]
@@ -105,7 +125,10 @@ class PrepareDemand(Action):
                     counts = Counter(v.vclass for v in catalog.vehicles)
                     parts = [f'{CLASS_NAMES.get(k,k)} {v}辆（{v/len(catalog.vehicles):.1%}）' for k,v in counts.items()]
                     prompt = f'当前共{len(catalog.vehicles)}辆车，'+'、'.join(parts)+'。\n'+prompt
-                return ask(task, prompt, slot=missing)
+                questions = {k: PROMPTS[k].format(verb=verb) for k in missing_fields}
+                questions[missing] = prompt
+                return ask(task, prompt, slot=missing, questions=questions)
+            options = demand_options(slots, op)
             model = DemandEdit(**sources, operation=op, **options)
             catalog = await checked_catalog(model, runtime)
             remember_sources(state)
@@ -127,6 +150,15 @@ class PrepareDemand(Action):
         except ValueError as exc:
             logger.info('[车流参数] {}暂时不能执行，原因 {}', labels.get(op), exc)
             return ask(task, f'{exc} 请调整查询条件或修改要求，也可替换输入文件。', slot=key)
+        if op == 'reroute' and preview['failed_count']:
+            limit = 100 * preview['feasible_count'] / preview['matched_count']
+            logger.info('[绕行澄清] 目标 {} 辆，最多可绕行 {} 辆，等待选择新的目标。',
+                        preview['attempted_count'], preview['feasible_count'])
+            return ask(task, preview['text'] + '\n可选择以下方案，或直接输入更低的绕行比例。',
+                       slot='percentage', items=[dict(
+                           label=f"按可行上限绕行 {preview['feasible_count']} 辆（约 {limit:.2f}%）",
+                           aliases=['按可行上限', '使用可行上限'], updates={'percentage': limit},
+                       )])
         normalize_directory(slots)
         task.payload = model.model_dump(exclude={'source_file','demand_file'},exclude_none=True)
         if 'route_plan_sha256' in preview:

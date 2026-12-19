@@ -31,8 +31,21 @@ class CommandProcessor:
             raise ValueError('Flow-control command must be unique and precede slot updates')
         if controls and isinstance(commands[controls[0]], (ResumeFlowCommand, CancelFlowCommand)) and len(commands) > 1:
             raise ValueError('Resume/cancel cannot be combined with other commands')
+        previous = state.active_task
         for command in commands:
             self._apply(state, command=command, flow_list=flow_list)
+        task = state.active_task
+        if task and commands and state.pending_turn and isinstance(commands[0], (StartFlowCommand, SetSlotsCommand)):
+            from backend.plan.context_builder import user_goal
+
+            text = user_goal(state)
+            if text and (task is not previous or any(isinstance(c, SetSlotsCommand) for c in commands)):
+                # Keep the original request and recent corrections across uploads and suspension.
+                parts = task.objective.splitlines()
+                if text not in parts:
+                    parts.append(text)
+                task.objective = '\n'.join(parts[:1] + parts[1:][-3:])
+
 
     def _apply(self, state: DialogueState, *, command: Command, flow_list: FlowsList):
 
@@ -101,7 +114,7 @@ class CommandProcessor:
         name = self._readable_flow_name(flow.id,flow_list)
         if not resumed:
             state.start_active_task(TaskContext(
-                flow_id=flow.id, step_id=flow.start_step().id, slots=initial_sources(state, flow)
+                flow_id=flow.id, step_id=flow.start_step().id, slots=initial_sources(state, flow),
             ))
         if previous and not resumed:
             self._activate_interrupted_system_task(state,flow_list,

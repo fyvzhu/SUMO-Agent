@@ -1,6 +1,7 @@
 from pathlib import Path
 from backend.engine.dialogue_engine import DialogueEngine
 from backend.plan.planner import TurnPlanner
+from backend.plan.agent import TaskAgent
 from backend.chitchat.handler import ChitChatHandler
 from backend.task.handler import TaskHandler
 from backend.task.flow.loader import FlowLoader
@@ -26,14 +27,16 @@ def build_dialogue_engine(job_manager=None, *, planner=None, llm=None,
                                       action_names=action_runner.registry.names)
     for flow in flow_list.flows:
         policies.get(flow)  # Fail at startup for an unregistered domain policy.
+    planner = planner or TurnPlanner(llm=llm)
+    agent = TaskAgent(planner, job_manager) if callable(getattr(planner, 'decide', None)) else None
     return DialogueEngine(
-        turn_planner=planner or TurnPlanner(llm=llm),
+        turn_planner=planner,
         turn_validator=TurnPlanValidator(policies),
         clarify_responder=ClarifyResponder(),
         task_handler=TaskHandler(flows=flow_list,
                                  processor=CommandProcessor(policies),
                                  action_runner=action_runner,
-                                 flow_executor=FlowExecutor(policies)
+                                 flow_executor=FlowExecutor(policies, agent=agent)
                                  ),
         chit_chat_handler=ChitChatHandler(responder=ChitChatResponder(llm=llm)),
         job_manager=job_manager

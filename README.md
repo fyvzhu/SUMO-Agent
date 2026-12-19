@@ -27,7 +27,11 @@
 
 可选参数：`vehicle_classes` 默认 `["passenger"]`，支持 `passenger/bus/truck/bicycle/pedestrian`；`tls_type` 为 `static`（默认）或 `actuated`；`include_pedestrians` 默认 `False`；`network_name` 可省略，指定时只允许字母、数字、下划线和连字符，并排除 Windows 保留设备名。
 
-LangChain 使用 `with_structured_output` 和 Pydantic schema，通过结构化工具调用生成扁平的 `routes/commands`；服务端构造 `TurnPlan`，只保留 `task/chitchat` 两轨。知识解释由 chitchat 回答，不再注册独立 knowledge 轨道。缺参或歧义先澄清，历史、暂停任务和多轮补参继续保留。任务使用 YAML 工作流的 `start/collect/action/end` 四类节点，用户确认后才提交生成。
+LangChain 通过结构化工具调用和 Pydantic 校验识别本轮意图，服务端根据 `routes/commands` 构造 `TurnPlan`。保留 `task` 和 `chitchat` 两条处理路径。任务沿用现有会话、挂起与恢复、文件选择及后台作业管理，无需单独配置 LangGraph。
+
+- 六类常规任务由主 Agent 处理。Flow 提供参数约束和当前缺项，Agent 可选择追问顺序、检查路网、查询车流或预估绕行效果。菜单、文件收集和最终确认均由服务端控制。用户确认前不能提交生成或修改任务。
+- 联合查询按需启用多角色协作。例如“综合分析这份车流的车辆总数、车型和 OD 分布”。规划角色用已绑定的资源选择补充查询，服务端检查依赖关系并调用只读 Skill，分析角色起草结论，核验角色对照目标和工具结果审查。证据有缺口时可以补查，无法核实时保留原始结果并提示。各角色使用同一模型配置，分别调用。
+- [任务决策](backend/plan/agent.py) 每次最多规划 3 轮、额外调用 4 次工具，附加处理限时 45 秒。[工具范围](backend/plan/tools.py) 由当前会话绑定资源和参数决定。此阶段支持已有路网与车流能力的组合查询，尚未提供施工影响、排放或信号算法对比仿真。
 
 执行链：`Action → MySQL 持久 Job → 本进程 async worker → 受控 SkillRuntime → netconvert 或 netgenerate → 共用验证`。两个独立技能是 `real-network-generation-skill` 和 `simplified-network-generation-skill`。加载器读取 `SKILL.md` 的 YAML frontmatter，独立 `skill.yaml` 已移除；执行函数仍由受控注册表映射，元数据不能导入任意代码。`scripts/` 提供 CLI 入口，`references/` 和 `assets/` 按需存放说明与输入示例。
 

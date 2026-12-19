@@ -19,7 +19,7 @@ class Command:
 @dataclass
 class StartFlowCommand(Command):
     flow: str
-    new_task: bool = False  # 开启的新的业务流程的流程ID(LLM提供你的，你给了一份可用的流程清单：available_flows_json)
+    new_task: bool = False
 
 
 @dataclass

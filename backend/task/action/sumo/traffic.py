@@ -271,7 +271,9 @@ class PrepareTraffic(Action):
                 for item, aliases in zip(items, (['轻度'], ['中等', '中度'], ['重度'])):
                     item['aliases'] = aliases
                 return ask(task, PROMPTS[key], items=items, slot=key)
-            return ask(task, PROMPTS.get(key, '请补充参数：' + key), slot=key)
+            questions = {k: PROMPTS.get(k, '请补充参数：' + k) for k in missing
+                         if not k.startswith('inputs.') and k != 'traffic_level'}
+            return ask(task, questions[key], slot=key, questions=questions)
         try:
             catalog = await self.manager.source_catalog(state.user_id, record['id'])
             files = await self.manager.traffic_input_files(

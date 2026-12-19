@@ -10,6 +10,7 @@ from backend.prompts.history_builder import HistoryBuilder
 from backend.plan.schema import build_decision_schema, decision_to_plan
 from langchain_core.exceptions import OutputParserException
 from backend.infrastructure.logging import logger
+from backend.plan.decisions import ROLES
 
 
 class PlanSchemaError(ValueError):
@@ -85,16 +86,18 @@ class TurnPlanner:
         }
 
     async def _predict_from_inputs_prompt(self, inputs_prompt: Dict[str, Any], *, schema) -> TurnPlan:
-        """
-        1. 加载提示词模板
-        2. 格式化模版
-        3. 调用模型
-        :param inputs_prompt:
-        :return:
-        """
+        decision = await self._structured(inputs_prompt, schema, load_prompt('turn_plan'))
+        plan = decision_to_plan(decision)
+        logger.debug("Planner routes={} commands={}", decision.routes, [c.command for c in decision.commands])
+        return plan
 
-        prompt_template_text = load_prompt("turn_plan")
+    async def decide(self, role, context):
+        schema, prompt = ROLES[role]
+        return await self._structured(
+            {'user_message': json.dumps(context, ensure_ascii=False)}, schema, load_prompt(prompt)
+        )
 
+    async def _structured(self, inputs_prompt, schema, prompt_template_text):
         prompt_template = ChatPromptTemplate.from_messages(
             [
                 ('system', prompt_template_text),
@@ -131,14 +134,7 @@ class TurnPlanner:
                     or raw.invalid_tool_calls
                 ):
                     raise ValueError('Expected one schema-valid planning tool response')
-                decision = schema.model_validate(response['parsed'])
-                plan = decision_to_plan(decision)
-                logger.debug(
-                    'Planner routes={} commands={}',
-                    decision.routes,
-                    [command.command for command in plan.task.commands] if plan.task else [],
-                )
-                return plan
+                return schema.model_validate(response['parsed'])
             except (OutputParserException, ValueError, TypeError, KeyError) as exc:
                 # Re-ask once using the original request; never execute/repair unknown commands locally.
                 from pydantic import ValidationError
@@ -158,7 +154,7 @@ class TurnPlanner:
                     detail,
                 )
                 if attempt:
-                    raise PlanSchemaError('Model returned an invalid TurnPlan after one retry') from exc
+                    raise PlanSchemaError('Model returned an invalid structured decision after one retry') from exc
                 prompt_template = ChatPromptTemplate.from_messages(
                     [
                         ('system', prompt_template_text),

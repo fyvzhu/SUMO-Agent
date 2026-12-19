@@ -1,8 +1,10 @@
 # SUMO Agent 开发交接
 
-更新时间：2026-12-18（Asia/Shanghai）。工作目录 `D:\SUMO Agent`，原生Windows / PowerShell5.1。
+更新时间：2026-12-19（Asia/Shanghai）。工作目录 `D:\SUMO Agent`，原生Windows / PowerShell5.1。
 
 ## 当前目标、授权与完成状态
+
+2026-12-19 LangChain 主 Agent 在原任务管理器中选择只读工具与澄清项，联合查询通过规划、执行、分析草稿、独立核验和按需补查完成。入口见 backend/plan/agent.py、tools.py、decisions.py 和 backend/task/flow/executor.py。保持服务端写入确认和会话资源隔离。未接入 LangGraph，未开发施工、排放、信控仿真业务。隔离 MySQL 全量 563 项通过，无跳过。最终核验顺序调整和新增案例另跑 12 项专项回归通过。tests/agent_live_smoke.py 使用真实模型 API 和合成数据，六类场景通过，写操作仅测至确认前。前端 31 项及构建通过。无新增依赖。
 
 2026-12-18 14:15 资源栏按当前会话的直接输入编号跨标签归组。上传路网和源车流归入关联成果，无关联时折叠展示。仅调整前端，不迁移文件。前端 29 项、隔离 MySQL 相关回归 131 项、Vite 构建通过。Edge 验证 session_008 的同名源路网分别下载及简洁查看包内容。
 

@@ -1,7 +1,21 @@
 """Small, explicit view of state. Never serialize a TaskContext into a prompt."""
 
 import json
+import re
 from dataclasses import asdict
+
+
+def user_goal(state):
+    from backend.infrastructure.logging import redact
+    from backend.service.path_inputs import split_paths
+
+    if not state.pending_turn:
+        return ''
+    text = state.pending_turn.user_message.text or ''
+    _, _, residual = split_paths(text)
+    residual = re.sub(r'(?i)(?<![a-f0-9])[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?![a-f0-9])',
+                      '[已提供资源编号]', residual)
+    return ' '.join(redact(residual).split())[:400]
 
 
 def context(state, flows, target=None):

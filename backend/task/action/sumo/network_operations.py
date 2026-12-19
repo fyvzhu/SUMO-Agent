@@ -204,7 +204,8 @@ class PrepareNetworkOperation(Action):
                 'bbox_or_crop_edge_ids':'请提供需要保留的 crop_edge_ids，或本地 XY 坐标 crop_bbox=[西,南,东,北]。',
                 'connections':'请说明要增加还是删除连接，并提供起点和终点的道路及车道编号。例如，增加从 A0A1 的 0 号车道到 A1A2 的 0 号车道的连接。',
                 'new_edge':'请提供新道路的编号、名称、起点与终点路口编号、车道数和限速，并说明单向还是双向、是否采用直线。'}
-            return request_input(task, prompts[missing[0]], slot=missing[0])
+            return request_input(task, prompts[missing[0]], slot=missing[0],
+                                 questions={k: prompts[k] for k in missing})
         # Validate actual targets before presenting confirmation.
         rows = catalog.road_details(model.edge_ids)['matches'] if model.edge_ids else []
         if model.operation=='set_lane_count' and model.new_lane_turn:

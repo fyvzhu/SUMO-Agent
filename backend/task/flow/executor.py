@@ -20,7 +20,8 @@ from backend.task.action.base import ActionResult
 class FlowExecutor:
     MAX_STEPS = 128
 
-    def __init__(self, policies=None):
+    def __init__(self, policies=None, *, agent=None):
+        self.agent = agent
         from backend.task.flow.policies import default_policies
 
         self.policies = policies if policies is not None else default_policies()
@@ -34,6 +35,8 @@ class FlowExecutor:
             step = flow.get_step_by_id(current.step_id) if flow and current else None
             if call.action_name == 'await_input':
                 state.active_task.interaction['step_id'] = state.active_task.step_id
+                if self.agent:
+                    messages.extend(await self.agent.respond(state))
                 messages.append(render(state))
                 break
             if call.action_name == 'action_listen':
@@ -76,10 +79,17 @@ class FlowExecutor:
                 state.set_slots(result.slot_updates)
             if isinstance(current, CollectedSystemContext) and result.messages and state.active_task:
                 message = result.messages[-1]
-                ask(state.active_task, message.text, slot=current.slot_name)
+                ask(state.active_task, message.text, slot=current.slot_name,
+                    questions={current.slot_name: message.text})
+                if self.agent:
+                    messages.extend(await self.agent.respond(state))
+                    message.text = state.active_task.interaction['text']
                 message.interaction = dict(id=state.active_task.interaction['id'], kind='value')
             if not state.active_system_task and state.active_task:
                 link_dependency(state, flow, result.messages, flows)
+            if (self.agent and current is state.active_task and current and result.messages
+                    and current.flow_id in ('network_query', 'traffic_query') and not current.interaction):
+                result.messages.extend(await self.agent.respond(state, answer=result.messages[-1]))
             messages.extend(result.messages)
             if state.current_active_task() is current and isinstance(step, ActionFlowStep):
                 self._advance_next_step(state, step)

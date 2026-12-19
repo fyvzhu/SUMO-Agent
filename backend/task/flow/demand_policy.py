@@ -69,6 +69,8 @@ class DemandPolicy(PreparedPolicy):
         if action in updates and slots.get(action) and updates[action] != slots[action]:
             for key in FIELDS[slots[action]]:
                 slots.pop(key, None)
+        if action == 'traffic_edit_operation' and updates.get(action) not in (None, 'scale_local', 'scale_global'):
+            slots.pop('factor', None)
         for kind in ('network','demand'):
             key, ref, role = kind+'_id', kind+'_reference', 'source_'+kind
             if key in updates or ref in updates:

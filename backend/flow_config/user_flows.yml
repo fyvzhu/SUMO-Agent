@@ -606,7 +606,7 @@ flows:
     policy: demand
     resources: {source_network: network, source_demand: demand}
     input_slots: [network_id, network_reference, demand_id, demand_reference, upload_role, selection_index, traffic_query_action, interval, vehicle_id, road_name, junction_id, approach]
-    instructions: traffic_query_action 按需求选择。车辆总数、发车起止时间或途经车辆最多的路段用 vehicle_total，车型种类及占比用 vehicle_types，分时段发车量或高峰用 time_distribution，起终点数量或 OD 分布用 od_distribution，指定道路车流用 edge_usage，单车路线用 vehicle_route，路口转向比例用 turn_ratio。道路名或Edge ID填road_name。未指定查询内容时留空。只提取本轮明确提供的路网和车流，明确沿用由服务端处理，菜单编号用selection_index。
+    instructions: traffic_query_action 按需求选择。车辆总数、发车起止时间或途经车辆最多的路段用 vehicle_total，车型种类及占比用 vehicle_types，分时段发车量或高峰用 time_distribution，起终点数量或 OD 分布用 od_distribution，指定道路车流用 edge_usage，单车路线用 vehicle_route，路口转向比例用 turn_ratio。道路名或Edge ID填road_name。多个查询目标先填首项操作并提取其它明确参数，后续由分析工具补充。未指定查询内容时留空。只提取本轮明确提供的路网和车流，明确沿用由服务端处理，菜单编号用selection_index。
     steps:
     - {id: start, type: start, next: prepare}
     - {id: prepare, type: action, action: action_prepare_demand, next: collect}
@@ -623,7 +623,9 @@ flows:
     instructions: >-
       按辆增减用adjust_vehicles，指定起终点增减用adjust_od（origin、destination为有向Edge ID或道路名）。
       direction为increase或decrease，vehicle_count为正整数。指定OD须明确begin、end和vehicle_class，减少时明确不限车型填all。
-      只提取用户已给的值，缺项留给对话收集。按比例整体缩放scale_global、经过指定道路的缩放scale_local，倍数填factor。
+      只提取用户已给的值，缺项留给对话收集。按比例整体缩放scale_global，明确缩放指定道路或减少出行记录用scale_local，倍数填factor。
+      若只要求某道路车流减少且未说明是否保留车辆总数，先只填road_name和剩余倍数factor（减半为0.5），操作留空。
+      保持总数并减少道路车流时选择reroute。
       车型组成redistribute_vehicle_mix填vehicle_mix，绕行reroute填percentage。局部缩放和绕行的道路填road_name。
       菜单编号用selection_index，确认由服务器处理。
     steps:
