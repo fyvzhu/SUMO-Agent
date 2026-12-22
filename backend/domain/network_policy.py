@@ -1,0 +1,62 @@
+"""Real-network-specific normalization and confirmation; not part of the engine."""
+from backend.domain.resources import record_binding
+from .network_parameters import check_radius, normalize_updates, parameter_model, PARAMETER_FIELDS
+from .confirmation import invalidate_confirmation
+
+
+class NetworkPolicy:
+    def apply_updates(self, state, spec, updates):
+        updates = normalize_updates(updates)
+        if not updates:
+            return
+        task = state.active_task
+        if 'network_type' in updates and updates['network_type'] not in {'real', 'simplified'}:
+            raise ValueError('请选择真实或简化路网')
+        if 'area_mode' not in updates:
+            if 'bbox' in updates:
+                updates['area_mode'] = 'bbox'
+            elif 'center_lon' in updates or 'center_lat' in updates:
+                updates['area_mode'] = 'coordinate_radius'
+            elif 'location' in updates:
+                updates['area_mode'] = 'place_area'
+        if 'network_type' not in updates:
+            if set(updates) & {'nx', 'ny', 'road_length_m', 'lanes'}:
+                updates['network_type'] = 'simplified'
+            elif set(updates) & {'area_mode', 'bbox', 'location', 'center_lon', 'center_lat'}:
+                updates['network_type'] = 'real'
+        proposed = {key: value for key, value in task.slots.items() if key in PARAMETER_FIELDS}
+        if 'network_type' in updates and updates['network_type'] != proposed.get('network_type', 'real'):
+            proposed = {key: value for key, value in proposed.items() if key == 'output_dir'}
+        if 'area_mode' in updates and updates['area_mode'] != proposed.get('area_mode'):
+            for key in ('location', 'bbox', 'center_lon', 'center_lat', 'upload_id'):
+                proposed.pop(key, None)
+            if updates['area_mode'] != 'coordinate_radius':
+                proposed.pop('radius_km', None)
+        proposed.update(updates)
+        if proposed.get('area_mode') == 'coordinate_radius' and state.pending_turn:
+            try:
+                check_radius(None, state.pending_turn.user_message.text or '')
+            except ValueError:
+                proposed.pop('radius_km', None)
+        if 'location' in updates and proposed.get('area_mode') == 'place_area':
+            proposed.pop('bbox', None)
+        descriptor = task.slots.get('_upload_descriptor')
+        if descriptor and proposed.get('area_mode') in descriptor.get('available_modes', []):
+            proposed.update(upload_id=descriptor['id'], bbox=descriptor['bbox'])
+        parameter_model(proposed)
+        retained = {key: value for key, value in task.slots.items() if key.startswith('_')}
+        if (('network_type' in updates and updates['network_type'] != task.slots.get('network_type'))
+                or ('area_mode' in updates and updates['area_mode'] != task.slots.get('area_mode'))):
+            if not proposed.get('upload_id'):
+                retained.pop('_upload_descriptor',None)
+                task.resources.clear()
+        if 'location' in updates or ('area_mode' in updates and updates['area_mode'] != task.slots.get('area_mode')):
+            retained.pop('_resolved_place', None)
+            retained.pop('_retry_location', None)
+        if descriptor and proposed.get('upload_id') == descriptor['id']:
+            role = proposed['area_mode']
+            task.resources.clear()
+            record_binding(task, role, descriptor, role, state.current_session_id)
+        task.slots = {**retained, **proposed}
+        invalidate_confirmation(task)
+        task.status = 'active'

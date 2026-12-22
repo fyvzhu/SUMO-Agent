@@ -9,9 +9,9 @@ from pydantic import ValidationError
 
 from backend.api.identity import UserIdentityRequest, validated_owner
 from backend.api.schema import ChatRequest
-from backend.domain.messages import MessageType, ProcessResult, UserMessage
+from backend.domain.messages import MessageType, UserMessage
 from backend.domain.state import DialogueState
-from backend.model.dialogue_state_record import DialogueStateRecord
+from backend.persistence.models.dialogue_state_record import DialogueStateRecord
 from backend.simulation.resources import owner_key
 
 
@@ -42,14 +42,14 @@ class CanonicalIdentityTests(unittest.IsolatedAsyncioTestCase):
         from backend.api.router.upload_router import router
 
         class Service:
-            async def handle_upload(self, user_id, task_id, message_id, data, filename, session_id):
-                return ProcessResult(user_id=user_id, message_id=message_id, messages=[], session_id=session_id)
+            async def stage_attachment(self, user_id, session_id, data, name):
+                return dict(user_id=user_id, name=name)
 
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides[get_dialogue_service] = Service
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
-            data = {'task_id': 't1', 'message_id': 'm1', 'session_id': 's1'}
+            data = {'session_id': 's1'}
             rejected = await client.post('/api/uploads', data={**data, 'sender_id': 'alice'}, files={'file': ('x.csv', b'a,b\n1,2\n')})
             self.assertEqual(422, rejected.status_code)
             accepted = await client.post('/api/uploads', data={**data, 'user_id': ' alice '}, files={'file': ('x.csv', b'a,b\n1,2\n')})

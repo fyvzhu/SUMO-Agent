@@ -8,7 +8,7 @@ import subprocess
 import sys
 from uuid import uuid4
 from xml.etree import ElementTree as ET
-from admin_taz_trial import BASE, OUT, PLACES, analyze, SkillRuntime, TRAFFIC_SKILLS, HERE, find_binary
+from admin_taz_trial import BASE, OUT, PLACES, analyze, SkillRuntime, TRAFFIC_SKILL, HERE, find_binary
 
 
 def connected_zone_file(folder, net, mapping):
@@ -65,7 +65,7 @@ async def simulate(name, connected=False):
     trial=dict(requested=sum(pairs.values()),od_pairs=len(pairs))
     try:
         run=folder/uuid4().hex
-        result=await runtime.invoke(TRAFFIC_SKILLS['taz_od'],params,run)
+        result=await runtime.invoke(TRAFFIC_SKILL,params,run)
         routes=result.artifacts['routes']
         paths=[v.find('route').get('edges').split() for v in ET.parse(routes).findall('vehicle')]
         actual=Counter((mapping[p[0]],mapping[p[-1]]) for p in paths)

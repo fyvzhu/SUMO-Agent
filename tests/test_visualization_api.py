@@ -47,13 +47,13 @@ class VisualizationApiTests(JobCase):
 
     async def test_preview_binds_current_task_and_changed_plan_is_rejected(self):
         from backend.domain.state import DialogueState
-        from backend.domain.contexts import TaskContext
-        from backend.model.dialogue_state_record import DialogueStateRecord
+        from backend.domain.task_context import TaskContext
+        from backend.persistence.models.dialogue_state_record import DialogueStateRecord
         from backend.simulation.resources import owner_key
         source=await self.source();catalog=await self.manager.source_catalog('alice',source)
         state=DialogueState('alice');state.new_session();state.current_session().session_id='session-a';state.current_session_id='session-a'
         edge_ids = list(catalog.edges)
-        state.active_task=TaskContext('network_edit','confirm',slots={'network_id':source},payload={'operation':'set_speed','source_sha256':catalog.source_sha256,'edge_ids':[edge_ids[0]],'speed_kmh':27})
+        state.active_task=TaskContext('network_edit','waiting_approval',slots={'network_id':source},payload={'operation':'set_speed','source_sha256':catalog.source_sha256,'edge_ids':[edge_ids[0]],'speed_kmh':27})
         state.active_task.summary_fingerprint='a'*64;state._snapshot_session()
         async with self.sessions() as session:
             session.add(DialogueStateRecord(user_id=owner_key('alice'),state_json=json.dumps(state.to_dict())))

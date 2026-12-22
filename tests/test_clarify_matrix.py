@@ -8,10 +8,12 @@ from typing import get_args
 class MatrixTest(unittest.TestCase):
     def test_skill_and_operation_coverage(self):
         cases=list(matrix().values())
-        self.assertEqual(set(REG._specs),{c['skill'] for c in cases})
+        from backend.skill_runtime.registry import SkillSpec, GuideSpec, GUIDES
+        self.assertEqual({k for k, v in REG._specs.items() if isinstance(v, GuideSpec)}, set(GUIDES))
+        self.assertEqual({k for k, v in REG._specs.items() if isinstance(v, SkillSpec)}, {c['skill'] for c in cases})
         self.assertEqual({(x,tuple(sorted(p.items()))) for x,p,_ in tools.values()},
                          {(c['skill'],tuple(sorted((k,v) for k,v in c['params'].items()
-                              if k in ('area_mode','operation')))) for c in cases})
+                              if k in ('area_mode','operation','method')))) for c in cases})
         for skill in (R,NQ,NE,V,TQ,TE):
             field='area_mode' if skill==R else 'operation'
             modes=set(get_args(REG.get(skill).parameter_model.model_fields[field].annotation))

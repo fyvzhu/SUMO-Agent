@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import inspect
-import json
 import os
 import shutil
 import tempfile
@@ -20,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.config.config import settings
+from backend.infrastructure.artifacts import atomic_replace, write_manifest
 from backend.infrastructure.logging import logger
 from .environment import find_netconvert
 from .process_runner import run_process
@@ -125,12 +125,6 @@ async def _progress(callback, stage):
             await result
 
 
-def _save_history(path, report):
-    temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-    os.replace(temporary, path)
-
-
 async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: str = '',
                             netconvert_binary: str = 'netconvert', backup_root: Path | None = None,
                             progress=None, connection_patch: list[dict] | None = None,
@@ -175,7 +169,7 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                   'requested_patch': connection_patch or [],
                   'counts': {'added': 0, 'deleted': 0, 'invalid_removed': 0}, 'logs': []},
               'connected_core': {'status': 'not_started'}, 'validation': {'status': 'not_started'}}
-    _save_history(history, report)
+    write_manifest(history.parent, report, history.name)
     logger.debug('Network conditioning started source_sha256={}', original_sha)
     try:
         _, _, root = inspect_network(backup, vehicle_classes)
@@ -291,7 +285,7 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
                 staged = Path(staged_name)
                 try:
                     shutil.copyfile(current, staged)
-                    os.replace(staged, path)
+                    atomic_replace(staged, path)
                 finally:
                     staged.unlink(missing_ok=True)
             report['status'] = report['validation']['status']
@@ -309,4 +303,4 @@ async def condition_network(path: Path, vehicle_classes: list[str], sumo_home: s
         raise
     finally:
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        _save_history(history, report)
+        write_manifest(history.parent, report, history.name)

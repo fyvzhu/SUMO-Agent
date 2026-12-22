@@ -2,7 +2,7 @@
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from backend.config.config import settings
-from backend.model.base import Base
+from backend.persistence.models.base import Base
 
 engine: AsyncEngine | None = None
 async_session: async_sessionmaker[AsyncSession]
@@ -22,8 +22,8 @@ def init_db_engine():
 
 
 async def create_tables():
-    from backend.model import dialogue_state_record, job_record, network_record
-    from backend.model.user_record import UserRecord
+    from backend.persistence.models import dialogue_state_record, job_record, network_record
+    from backend.persistence.models.user_record import UserRecord
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
 

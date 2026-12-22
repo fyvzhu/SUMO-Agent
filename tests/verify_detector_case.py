@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 os.environ['LOG_DIR']=str(ROOT/'tests/results/detector-check')
 from backend.skill_runtime.runtime import SkillRuntime
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
+from backend.skill_runtime.traffic_models import TRAFFIC_SKILL
 from backend.infrastructure.sumo.traffic_common import load_sumo_lib,demand_boundaries
 
 folder=ROOT/r"outputs\U0001__acdaa52ab049\session_008_20261217_112730_385287\output_20261217_113319_293298"
@@ -34,7 +34,7 @@ async def verify(mode,output):
     if mode=='manual':files['route_pool']=str(pool)
     digest=hashlib.sha256(network.read_bytes()).hexdigest()
     args=dict(method=method,source_file=str(network),source_sha256=digest,input_files=files,seed=42,begin=0,end=3600)
-    result=await runtime.invoke(TRAFFIC_SKILLS[method],args,output)
+    result=await runtime.invoke(TRAFFIC_SKILL,args,output)
     vehicles=ET.parse(result.artifacts['routes']).findall('vehicle')
     print(mode,'vehicles',len(vehicles),flush=True)
     from backend.infrastructure.sumo.environment import find_binary

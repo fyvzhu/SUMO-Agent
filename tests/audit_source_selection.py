@@ -10,7 +10,7 @@ class Audit(base.DemandBindingApi):
         obj=state.focused_object
         focus=(obj.type,ids.get(obj.id,'other'),ids.get(obj.attributes.get('network_id'))) if obj else None
         ui=msg.get('interaction') or {}
-        print('PROBE',name,'role=',(msg.get('upload') or {}).get('role'), 'kind=',ui.get('kind'),'choices=',len(ui.get('choices',[])), 'net=',ids.get(slots.get('network_id')), 'traffic=',ids.get(slots.get('demand_id')), 'focus=',focus, 'reply=',msg['text'].replace('\n',' ')[:51],flush=True)
+        print('PROBE',name,'role=',(msg.get('upload') or {}).get('role'), 'kind=',ui.get('kind'),'numbered_lines=',sum(line.strip()[:1].isdigit() for line in (msg.get('text') or '').splitlines()), 'net=',ids.get(slots.get('network_id')), 'traffic=',ids.get(slots.get('demand_id')), 'focus=',focus, 'reply=',msg['text'].replace('\n',' ')[:51],flush=True)
 
     async def test_pair(self):
         a,_=await self.grid(3)

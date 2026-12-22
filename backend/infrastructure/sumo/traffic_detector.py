@@ -96,7 +96,7 @@ async def build_detector_demand(p,net,run,runtime,rng):
         if not mappings:raise ValueError('dfrouter 必须提供检测器映射')
         detectors=ET.Element('detectors')
         for name,row in mappings.items():ET.SubElement(detectors,'detectorDefinition',id=name,lane=row['lane_id'],pos=str(row['pos_m']))
-        raw=file_for(p,'counts');rows=table(raw);measure=run.directory/'measures.csv'
+        raw=file_for(p,'counts');rows=table(raw);measure=run.work/'measures.csv'
         require(rows[0],['Detector','Time','qPKW','qLKW','vPKW','vLKW'])
         for row in rows:
             require(row,['Detector','Time','qPKW','qLKW','vPKW','vLKW'])
@@ -113,9 +113,9 @@ async def build_detector_demand(p,net,run,runtime,rng):
         import csv
         with measure.open('w',encoding='utf-8',newline='') as f:
             writer=csv.DictWriter(f,fieldnames=['Detector','Time','qPKW','qLKW','vPKW','vLKW'],delimiter=';');writer.writeheader();writer.writerows(rows)
-        routes=run.directory/'detector.routes.xml';emitters=run.directory/'detector.emitters.xml'
-        await native([find_binary('dfrouter',runtime.sumo_home),'-n',p.source_file,'-d',write(run.directory/'detectors.xml',detectors),
-            '-f',measure,'--routes-output',routes,'--emitters-output',emitters,'--detector-output',run.directory/'classified.xml',
+        routes=run.work/'detector.routes.xml';emitters=run.work/'detector.emitters.xml'
+        await native([find_binary('dfrouter',runtime.sumo_home),'-n',p.source_file,'-d',write(run.work/'detectors.xml',detectors),
+            '-f',measure,'--routes-output',routes,'--emitters-output',emitters,'--detector-output',run.work/'classified.xml',
             '--begin',p.begin,'--end',p.end,'--vtype'],run)
         root=demand_root(p)
         for file in (routes,emitters):
@@ -125,7 +125,7 @@ async def build_detector_demand(p,net,run,runtime,rng):
                     child.set('vClass',{'PKW':'passenger','LKW':'truck'}[child.get('id')])
                 if child.tag in {'route','routeDistribution','vehicle','flow','vType'}:root.append(child)
         if not root.findall('vehicle') and not root.findall('flow'):raise ValueError('dfrouter 没有生成车辆')
-        return write(run.directory/'dfrouter.merged.xml',root),{'engine':'dfrouter','time_unit':'minutes','mapping_count':len(mappings),'fit_scope':'route_level_only'}
+        return write(run.work/'dfrouter.merged.xml',root),{'engine':'dfrouter','time_unit':'minutes','mapping_count':len(mappings),'fit_scope':'route_level_only'}
     source=file_for(p,'counts');counts=ET.Element('data');raw_rows=[]
     if is_xml(source):
         for window in xml(source).findall('interval'):
@@ -161,7 +161,7 @@ async def build_detector_demand(p,net,run,runtime,rng):
     for (begin,end),values in sorted(windows.items()):
         window=ET.SubElement(counts,'interval',begin=str(begin),end=str(end))
         for edge,count in values:ET.SubElement(window,'edge',id=edge,count=str(count))
-    write(run.directory/'counts.xml',counts)
+    write(run.work/'counts.xml',counts)
     if 'route_pool' in p.input_files:
         raw=xml(file_for(p,'route_pool'));pool=demand_root(p)
         for route in raw.iter('route'):
@@ -195,15 +195,15 @@ async def build_detector_demand(p,net,run,runtime,rng):
     if required - supported:
         absent = sorted(required - supported)
         raise ValueError(f'候选路线池未覆盖 {len(absent)} 条正流量道路（{"、".join(absent[:5])}），请补充候选路线。')
-    generated=run.directory/'sampled.rou.xml';root=demand_root(p);reports=[]
-    pool_file=write(run.directory/'pool.rou.xml',pool)
+    generated=run.work/'sampled.rou.xml';root=demand_root(p);reports=[]
+    pool_file=write(run.work/'pool.rou.xml',pool)
     # A global begin can split/shift real observation bins. Sample each exact
     # window independently and merge explicit vehicles chronologically.
     for index,(begin,end) in enumerate(periods):
         counts=ET.Element('data');window=ET.SubElement(counts,'interval',begin=str(begin),end=str(end))
         for edge,count in windows[(begin,end)]:ET.SubElement(window,'edge',id=edge,count=str(count))
-        input_counts=write(run.directory/f'counts_{index}.xml',counts)
-        mismatch=run.directory/f'mismatch_{index}.xml';sampled=run.directory/f'sampled_{index}.rou.xml'
+        input_counts=write(run.work/f'counts_{index}.xml',counts)
+        mismatch=run.work/f'mismatch_{index}.xml';sampled=run.work/f'sampled_{index}.rou.xml'
         await native(tool(runtime,'routeSampler.py')+['-r',str(pool_file),'-d',str(input_counts),
             '--edgedata-attribute','count','--seed',str(p.seed),'--interval',str(end-begin),
             '--begin',str(begin),'--end',str(end),'--prefix',f'bin{index}_','--mismatch-output',str(mismatch),'-o',str(sampled)],run)

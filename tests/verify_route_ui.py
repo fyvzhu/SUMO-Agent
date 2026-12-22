@@ -33,15 +33,18 @@ async def main():
         '/api/chat/history':dict(messages=[
             dict(role='assistant',text='确认',visualization=dict(operation='traffic_routes',stage='planned',
                 title='查看绕行计划',network_id='net',task_id='test',plan_fingerprint='f'*64)),
-            dict(role='assistant',text='提交',object=dict(type='job',id='job'))]),
-        '/api/jobs':dict(jobs=[dict(id='job',job_id='job',status='SUCCESS',parameters=params,network_id='out',notification='修改完成')]),
+            dict(role='assistant',text='提交',object=dict(type='job',id='job')),
+            dict(role='assistant',text='修改完成',interaction=dict(kind='job_result',job_id='job'))]),
+        '/api/jobs':dict(jobs=[dict(id='job',job_id='job',status='SUCCESS',parameters=params,network_id='out')]),
         '/api/traffic':dict(traffic=[dict(id='out',filename='after.rou.xml',parameters=params,status='SUCCESS',metadata={})]),
         '/api/networks/net/visualization':data,
     }
     for i,direction in enumerate(variants):
         replies['/api/chat/history']['messages'].append(dict(role='assistant',text='提交',object=dict(type='job',id=direction)))
+        replies['/api/chat/history']['messages'].append(dict(role='assistant',text='修改完成',
+            interaction=dict(kind='job_result',job_id=direction)))
         replies['/api/jobs']['jobs'].append(dict(id=direction,job_id=direction,status='SUCCESS',
-            parameters={**params,'operation':'adjust_od'},network_id=direction,notification='修改完成'))
+            parameters={**params,'operation':'adjust_od'},network_id=direction))
     dist = ROOT/'frontend/dist'
     opened, errors = {}, []
 

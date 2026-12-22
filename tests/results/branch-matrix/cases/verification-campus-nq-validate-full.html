@@ -1,0 +1,386 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUMO Agent 对话实测</title><style>
+body{font:16px/1.65 system-ui,'Microsoft YaHei',sans-serif;background:#f4f7fa;color:#132d44;max-width:1200px;margin:auto;padding:24px}
+h1{margin-bottom:4px;font-size:29px}h2{font-size:22px}small,code{color:#536679;display:block}a{color:#036480;text-decoration:none}a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;background:white}td,th{border:1px solid #dbe4e9;padding:9px;text-align:left}
+th{background:#16354b;color:white;position:sticky;top:0}td:first-child{width:24%}td{width:19%;vertical-align:top}
+.good,.bad,.partial{display:block;font-weight:600}.good{color:#007153}.bad{color:#ab303d}.partial{color:#9d5000}
+pre{font:14px/1.65 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f9;padding:13px}
+section,article{padding:15px 23px;border:1px solid #d8e3eb;background:white;border-radius:10px;margin:15px 0}summary{cursor:pointer;color:#006a7f}
+img{width:100%;height:auto}strong{color:#055f57}nav a{margin-right:12px}details{margin:10px 0}
+@media(max-width:760px){body{padding:7px;font-size:13px}td,th{padding:4px;overflow-wrap:anywhere}table{table-layout:fixed}section,article{padding:8px}}
+</style><body><a href="../verification.html#campus-nq-validate-full">← 返回矩阵</a><h1>路网查询 · 校验 · 完整参数</h1><code>nq-validate-full</code><nav><a href="#campAudit">campAudit</a></nav><h2 id="campAudit">campAudit · 通过</h2><span class="good"></span><a href="../campAudit/nq-validate-full.json">完整 JSON 记录</a> · 6 次模型返回 · 1 轮输入<article><strong>用户 · 第 1 轮</strong><pre>我要检查路网合法性。检查附件里的整份路网，告诉我校验结论和风险</pre><small>ng-place_area-full.net.xml</small><h3>聊天正文</h3><pre>根据对附件路网文件 `ng-place_area-full.net.xml` 的完整性校验，结论如下：
+
+## 校验结论
+
+**整体状态：通过（Advisory）**  
+路网结构完整、可被 SUMO 加载，所有道路均允许小客车通行。但连通性存在局部风险，需留意。
+
+---
+
+## 详细指标
+
+| 检查项 | 状态 | 说明 |
+|--------|------|------|
+| **结构检查** | ✅ 通过 | 节点与边定义完整，无语法错误 |
+| **通行权限** | ✅ 通过 | 1970 条边全部允许 passenger 车辆行驶 |
+| **SUMO 加载** | ✅ 通过 | 可正常载入仿真环境 |
+| **连通性** | ⚠️ 提示 | 存在弱连通分量与孤立端点 |
+
+---
+
+## 风险提示
+
+### 1. 连通性风险
+- **强连通分量**：393 个（最大占比 76.8%）  
+  表示约 23% 的道路无法从其他道路双向到达，可能存在单向隔离或断头路。
+- **弱连通分量**：仅 1 个（100% 覆盖）  
+  所有道路在无向意义下是连通的，但部分路段可能只能单向进出。
+
+### 2. 异常端点（8 个）
+以下道路端点未连接到主路网的预期位置，可能导致车辆&quot;消失&quot;或路径规划失败：
+- `-468753288#0`
+- `1386424951#0`
+- `1459193571#0`
+- `211248021#1`
+- `211248022`
+- `211248023`
+- `461700085`
+- `749503837#2`
+
+### 3. 受影响道路（10 条）
+上述端点关联的道路包括：
+- `-468753288#0`, `118337849`, `118337850`
+- `1386424951#0`, `1386424951#1`
+- `1459193571#0`
+- `211248021#0`, `211248021#1`, `211248022`, `211248023`
+
+这些路段可能在仿真中导致：
+- 路径搜索失败（无法找到完整路线）
+- 车辆生成后无法驶出或到达目的地
+- 交通分配结果偏差
+
+---
+
+## 建议
+
+1. **若用于宏观仿真**（如区域流量分析）：当前路网可用，但需注意边界路段的路径规划。
+2. **若用于微观仿真**（如具体路口优化）：建议检查 8 个异常端点的几何连接，确认是否为数据缺失或真实断头路。
+3. **如需修复**：可使用路网编辑技能补充连接或调整端点位置。
+
+是否需要进一步查询这些异常端点的具体位置或周边连接情况？</pre><details><summary>展开浏览器中的可见文字</summary><pre>根据对附件路网文件 ng-place_area-full.net.xml 的完整性校验，结论如下：
+
+校验结论
+
+整体状态：通过（Advisory）
+路网结构完整、可被 SUMO 加载，所有道路均允许小客车通行。但连通性存在局部风险，需留意。
+
+详细指标
+检查项	状态	说明
+结构检查	✅ 通过	节点与边定义完整，无语法错误
+通行权限	✅ 通过	1970 条边全部允许 passenger 车辆行驶
+SUMO 加载	✅ 通过	可正常载入仿真环境
+连通性	⚠️ 提示	存在弱连通分量与孤立端点
+风险提示
+1. 连通性风险
+强连通分量：393 个（最大占比 76.8%）
+表示约 23% 的道路无法从其他道路双向到达，可能存在单向隔离或断头路。
+弱连通分量：仅 1 个（100% 覆盖）
+所有道路在无向意义下是连通的，但部分路段可能只能单向进出。
+2. 异常端点（8 个）
+
+以下道路端点未连接到主路网的预期位置，可能导致车辆&quot;消失&quot;或路径规划失败：
+
+-468753288#0
+1386424951#0
+1459193571#0
+211248021#1
+211248022
+211248023
+461700085
+749503837#2
+3. 受影响道路（10 条）
+
+上述端点关联的道路包括：
+
+-468753288#0, 118337849, 118337850
+1386424951#0, 1386424951#1
+1459193571#0
+211248021#0, 211248021#1, 211248022, 211248023
+
+这些路段可能在仿真中导致：
+
+路径搜索失败（无法找到完整路线）
+车辆生成后无法驶出或到达目的地
+交通分配结果偏差
+建议
+若用于宏观仿真（如区域流量分析）：当前路网可用，但需注意边界路段的路径规划。
+若用于微观仿真（如具体路口优化）：建议检查 8 个异常端点的几何连接，确认是否为数据缺失或真实断头路。
+如需修复：可使用路网编辑技能补充连接或调整端点位置。
+
+是否需要进一步查询这些异常端点的具体位置或周边连接情况？</pre></details><details><summary>展开前端处理记录和媒体类型</summary><pre>[
+  {
+    &quot;elapsed_ms&quot;: 36187,
+    &quot;current&quot;: null,
+    &quot;steps&quot;: [
+      {
+        &quot;title&quot;: &quot;阅读路网查询指南&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;选择任务&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;路网查询&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;参数已就绪&quot;
+      },
+      {
+        &quot;title&quot;: &quot;查询资源&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      }
+    ]
+  },
+  []
+]</pre></details><details><summary>发送中截图</summary><a href="../campAudit/nq-validate-full-1pending.jpg"><img loading="lazy" src="../campAudit/nq-validate-full-1pending.jpg" alt="发送中"></a></details><details><summary>回复截图</summary><a href="../campAudit/nq-validate-full-1reply.jpg"><img loading="lazy" src="../campAudit/nq-validate-full-1reply.jpg" alt="回复"></a></details><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.59,
+    &quot;id&quot;: &quot;lc_run--01a29d30-8e35-72f2-8def-fc5c4cbc2357-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;read_file&quot;,
+        &quot;args&quot;: {
+          &quot;file_path&quot;: &quot;/skills/network-query-skill/SKILL.md&quot;
+        },
+        &quot;id&quot;: &quot;call_1f649659648a43c6b4146b61&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 6443,
+      &quot;output_tokens&quot;: 34,
+      &quot;total_tokens&quot;: 6477,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.22,
+    &quot;id&quot;: &quot;lc_run--01a29d30-9867-723b-8ade-649b40164199-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;select_task&quot;,
+        &quot;args&quot;: {
+          &quot;name&quot;: &quot;network-query-skill&quot;,
+          &quot;operation&quot;: &quot;validate&quot;,
+          &quot;intent&quot;: &quot;new&quot;
+        },
+        &quot;id&quot;: &quot;call_2666ce930e284b24850ea02b&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 8424,
+      &quot;output_tokens&quot;: 52,
+      &quot;total_tokens&quot;: 8476,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.72,
+    &quot;id&quot;: &quot;lc_run--01a29d30-a508-7009-9883-6bad3284db92-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_c8edd541b29740bfa64187c4&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9502,
+      &quot;output_tokens&quot;: 14,
+      &quot;total_tokens&quot;: 9516,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.0,
+    &quot;id&quot;: &quot;lc_run--01a29d30-bd64-771f-948a-7a7ce501cb43-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;run_query&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_23aaef7b8bd64749876116a8&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9647,
+      &quot;output_tokens&quot;: 7,
+      &quot;total_tokens&quot;: 9654,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 16.53,
+    &quot;id&quot;: &quot;lc_run--01a29d30-ce1b-7253-b8fe-2ab1ecd016e4-0&quot;,
+    &quot;text&quot;: &quot;根据对附件路网文件 `ng-place_area-full.net.xml` 的完整性校验，结论如下：\n\n## 校验结论\n\n**整体状态：通过（Advisory）**  \n路网结构完整、可被 SUMO 加载，所有道路均允许小客车通行。但连通性存在局部风险，需留意。\n\n---\n\n## 详细指标\n\n| 检查项 | 状态 | 说明 |\n|--------|------|------|\n| **结构检查** | ✅ 通过 | 节点与边定义完整，无语法错误 |\n| **通行权限** | ✅ 通过 | 1970 条边全部允许 passenger 车辆行驶 |\n| **SUMO 加载** | ✅ 通过 | 可正常载入仿真环境 |\n| **连通性** | ⚠️ 提示 | 存在弱连通分量与孤立端点 |\n\n---\n\n## 风险提示\n\n### 1. 连通性风险\n- **强连通分量**：393 个（最大占比 76.8%）  \n  表示约 23% 的道路无法从其他道路双向到达，可能存在单向隔离或断头路。\n- **弱连通分量**：仅 1 个（100% 覆盖）  \n  所有道路在无向意义下是连通的，但部分路段可能只能单向进出。\n\n### 2. 异常端点（8 个）\n以下道路端点未连接到主路网的预期位置，可能导致车辆\&quot;消失\&quot;或路径规划失败：\n- `-468753288#0`\n- `1386424951#0`\n- `1459193571#0`\n- `211248021#1`\n- `211248022`\n- `211248023`\n- `461700085`\n- `749503837#2`\n\n### 3. 受影响道路（10 条）\n上述端点关联的道路包括：\n- `-468753288#0`, `118337849`, `118337850`\n- `1386424951#0`, `1386424951#1`\n- `1459193571#0`\n- `211248021#0`, `211248021#1`, `211248022`, `211248023`\n\n这些路段可能在仿真中导致：\n- 路径搜索失败（无法找到完整路线）\n- 车辆生成后无法驶出或到达目的地\n- 交通分配结果偏差\n\n---\n\n## 建议\n\n1. **若用于宏观仿真**（如区域流量分析）：当前路网可用，但需注意边界路段的路径规划。\n2. **若用于微观仿真**（如具体路口优化）：建议检查 8 个异常端点的几何连接，确认是否为数据缺失或真实断头路。\n3. **如需修复**：可使用路网编辑技能补充连接或调整端点位置。\n\n是否需要进一步查询这些异常端点的具体位置或周边连接情况？&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10671,
+      &quot;output_tokens&quot;: 746,
+      &quot;total_tokens&quot;: 11417,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.23,
+    &quot;id&quot;: &quot;lc_run--01a29d31-0ead-70f2-b58c-22a9245839f2-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_6382e02f080646f0b278ea23&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 3412,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 3470,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  }
+]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  {},
+  [],
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;select_task&quot;,
+    &quot;before&quot;: {},
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;6ed329bbb6844e8cb479462ef82a66ed&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;6ed329bbb6844e8cb479462ef82a66ed&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;6ed329bbb6844e8cb479462ef82a66ed&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;d24d4dab-48b9-53ab-a2f5-77a47bd576be&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;d24d4dab-48b9-53ab-a2f5-77a47bd576be&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: true,
+      &quot;operation&quot;: &quot;validate&quot;,
+      &quot;next_action&quot;: &quot;run_query&quot;
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;run_query&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;6ed329bbb6844e8cb479462ef82a66ed&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;d24d4dab-48b9-53ab-a2f5-77a47bd576be&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;d24d4dab-48b9-53ab-a2f5-77a47bd576be&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;6ed329bbb6844e8cb479462ef82a66ed&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;d24d4dab-48b9-53ab-a2f5-77a47bd576be&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;d24d4dab-48b9-53ab-a2f5-77a47bd576be&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;tool&quot;: &quot;validate&quot;,
+      &quot;result&quot;: &quot;{\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;scope\&quot;: \&quot;structural and executable network checks; no real-world fidelity claim\&quot;, \&quot;statistics\&quot;: {\&quot;nodes\&quot;: 1362, \&quot;edges\&quot;: 1970, \&quot;tls_count\&quot;: 324}, \&quot;structure\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;}, \&quot;permissions\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;, \&quot;usable_edges\&quot;: {\&quot;passenger\&quot;: 1970}}, \&quot;connectivity\&quot;: {\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;classes\&quot;: {\&quot;passenger\&quot;: {\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;weak_components\&quot;: 1, \&quot;strong_components\&quot;: 393, \&quot;largest_weak_fraction\&quot;: 1.0, \&quot;largest_strong_fraction\&quot;: 0.76751269035533, \&quot;core_components\&quot;: 287, \&quot;entries\&quot;: 48, \&quot;exits\&quot;: 50, \&quot;interior\&quot;: 1864, \&quot;unexpected_count\&quot;: 8, \&quot;unexpected_endpoints\&quot;: [\&quot;-468753288#0\&quot;, \&quot;1386424951#0\&quot;, \&quot;1459193571#0\&quot;, \&quot;211248021#1\&quot;, \&quot;211248022\&quot;, \&quot;211248023\&quot;, \&quot;461700085\&quot;, \&quot;749503837#2\&quot;], \&quot;off_corridor\&quot;: 15, \&quot;affected_edges\&quot;: [\&quot;-468753288#0\&quot;, \&quot;118337849\&quot;, \&quot;118337850\&quot;, \&quot;1386424951#0\&quot;, \&quot;1386424951#1\&quot;, \&quot;1459193571#0\&quot;, \&quot;211248021#0\&quot;, \&quot;211248021#1\&quot;, \&quot;211248022\&quot;, \&quot;211248023\&quot;]}}}, \&quot;sumo_load\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;, \&quot;command\&quot;: [\&quot;D:\\\\SUMO\\\\bin\\\\sumo.exe\&quot;, \&quot;--net-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmpb1wrog82\\\\uploads\\\\9471aaed47b3d60d0f276a16dd105c5460eb630c77bdd2d85826b451b27d584f\\\\d24d4dab-48b9-53ab-a2f5-77a47bd576be\\\\ng-place_area-full.net.xml\&quot;, \&quot;--begin\&quot;, \&quot;0\&quot;, \&quot;--end\&quot;, \&quot;0\&quot;, \&quot;--no-step-log\&quot;, \&quot;true\&quot;, \&quot;--xml-validation\&quot;, \&quot;never\&quot;], \&quot;log\&quot;: \&quot;\&quot;}, \&quot;routeability\&quot;: {\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;timeout\&quot;: false, \&quot;command\&quot;: [\&quot;D:\\\\SUMO\\\\bin\\\\duarouter.exe\&quot;, \&quot;--net-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmpb1wrog82\\\\uploads\\\\9471aaed47b3d60d0f276a16dd105c5460eb630c77bdd2d85826b451b27d584f\\\\d24d4dab-48b9-53ab-a2f5-77a47bd576be\\\\ng-place_area-full.net.xml\&quot;, \&quot;--route-files\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-e7h0jvsj\\\\duarouter.trips.xml\&quot;, \&quot;--output-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-e7h0jvsj\\\\duarouter.rou.xml\&quot;, \&quot;--seed\&quot;, \&quot;42\&quot;, \&quot;--ignore-errors\&quot;, \&quot;false\&quot;, \&quot;--repair\&quot;, \&quot;false\&quot;, \&quot;--no-step-log\&quot;, \&quot;true\&quot;, \&quot;--xml-validation\&quot;, \&quot;never\&quot;], \&quot;log\&quot;: \&quot;Error: No connection between edge &#x27;1351446486&#x27; and edge &#x27;-1427233073#0&#x27; found.\\nError: Mandatory edge &#x27;-1427233073#0&#x27; not reachable by vehicle &#x27;probe_4&#x27;.\\nError: The vehicle &#x27;probe_4&#x27; has no valid route.\\nError: No connection between edge &#x27;-539801720#2&#x27; and edge &#x27;1387049714#7&#x27; found.\\nError: Mandatory edge &#x27;1387049714#7&#x27; not reachable by vehicle &#x27;probe_9&#x27;.\\nError: The vehicle &#x27;probe_9&#x27; has no valid route.\\nError: No connection between edge &#x27;976615107&#x27; and edge &#x27;1487601255&#x27; found.\\nError: Mandatory edge &#x27;1487601255&#x27; not reachable by vehicle &#x27;probe_15&#x27;.\\nError: The vehicle &#x27;probe_15&#x27; has no valid route.\\nError: No connection between edge &#x27;259542393&#x27; and edge &#x27;1382048690&#x27; found.\\nError: Mandatory edge &#x27;1382048690&#x27; not reachable by vehicle &#x27;probe_24&#x27;.\\nError: The vehicle &#x27;probe_24&#x27; has no valid route.\\nQuitting (on error).\\n\&quot;, \&quot;error\&quot;: \&quot;duarouter.exe 退出码 1：Error: No connection between edge &#x27;1351446486&#x27; and edge &#x27;-1427233073#0&#x27; found.\\r\\nError: Mandatory edge &#x27;-1427233073#0&#x27; not reachable by vehicle &#x27;probe_4&#x27;.\\r\\nError: The vehicle &#x27;probe_4&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;-539801720#2&#x27; and edge &#x27;1387049714#7&#x27; found.\\r\\nError: Mandatory edge &#x27;1387049714#7&#x27; not reachable by vehicle &#x27;probe_9&#x27;.\\r\\nError: The vehicle &#x27;probe_9&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;976615107&#x27; and edge &#x27;1487601255&#x27; found.\\r\\nError: Mandatory edge &#x27;1487601255&#x27; not reachable by vehicle &#x27;probe_15&#x27;.\\r\\nError: The vehicle &#x27;probe_15&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;259542393&#x27; and edge &#x27;1382048690&#x27; found.\\r\\nError: Mandatory edge &#x27;1382048690&#x27; not reachable by vehicle &#x27;probe_24&#x27;.\\r\\nError: The vehicle &#x27;probe_24&#x27; has no valid route.\\r\\nQuitting (on error).\\r\\n\&quot;, \&quot;submitted\&quot;: 24, \&quot;tested\&quot;: 24, \&quot;routed\&quot;: 20, \&quot;failed\&quot;: 4, \&quot;invalid_endpoint\&quot;: 0, \&quot;unreachable\&quot;: 4, \&quot;timeout_count\&quot;: 0, \&quot;tool_error\&quot;: 0, \&quot;unresolved\&quot;: 0, \&quot;batch_completed\&quot;: false, \&quot;count_semantics\&quot;: \&quot;submitted counts unique trips; tested = routed + unreachable + invalid_endpoint; failed = unreachable + invalid_endpoint; unresolved includes tool_error, timeout and unattempted trips. Retries do not add trips.\&quot;, \&quot;strict\&quot;: true, \&quot;seed\&quot;: 42, \&quot;probes\&quot;: [{\&quot;id\&quot;: \&quot;probe_1\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1512920859#1\&quot;, \&quot;destination\&quot;: \&quot;-1512204252#0\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_2\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1376462027\&quot;, \&quot;destination\&quot;: \&quot;-1426863772\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_3\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1381978080#0\&quot;, \&quot;destination\&quot;: \&quot;1426863745#7\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_4\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1351446486\&quot;, \&quot;destination\&quot;: \&quot;-1427233073#0\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_5\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1326432586#0\&quot;, \&quot;destination\&quot;: \&quot;-679497062\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_6\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1526902609\&quot;, \&quot;destination\&quot;: \&quot;1377358178#3\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_7\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1489070849#1\&quot;, \&quot;destination\&quot;: \&quot;1376462027\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_8\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;679467918#0\&quot;, \&quot;destination\&quot;: \&quot;1512920868\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_9\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-539801720#2\&quot;, \&quot;destination\&quot;: \&quot;1387049714#7\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_10\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1512920859#1\&quot;, \&quot;destination\&quot;: \&quot;1506416166#0\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_11\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;259544571\&quot;, \&quot;destination\&quot;: \&quot;1559129509#1\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_12\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;247113627#0\&quot;, \&quot;destination\&quot;: \&quot;1459260169#4\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_13\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1331527862\&quot;, \&quot;destination\&quot;: \&quot;49396766#2\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_14\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1526902607#4\&quot;, \&quot;destination\&quot;: \&quot;-1489070856\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_15\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;976615107\&quot;, \&quot;destination\&quot;: \&quot;1487601255\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_16\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;462340094\&quot;, \&quot;destination\&quot;: \&quot;1376462027\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_17\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1512920859#0\&quot;, \&quot;destination\&quot;: \&quot;1377400800#6\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_18\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1365948597#0\&quot;, \&quot;destination\&quot;: \&quot;-976615110#1\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_19\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1426863780\&quot;, \&quot;destination\&quot;: \&quot;1365784711#0\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_20\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1489070842\&quot;, \&quot;destination\&quot;: \&quot;468753291#2\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_21\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1506416168#7\&quot;, \&quot;destination\&quot;: \&quot;118425141#1\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_22\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1377400829#6\&quot;, \&quot;destination\&quot;: \&quot;-1386034410#2\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_23\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1364992075#1\&quot;, \&quot;destination\&quot;: \&quot;-1457213189#1\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_24\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;259542393\&quot;, \&quot;destination\&quot;: \&quot;1382048690\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}], \&quot;retries\&quot;: []}}&quot;,
+      &quot;chart&quot;: false,
+      &quot;map&quot;: false
+    }
+  }
+]</pre></details></article></body></html>

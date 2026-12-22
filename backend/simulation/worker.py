@@ -6,12 +6,13 @@ from pathlib import Path
 
 from sqlalchemy import select, update
 
-from backend.model.job_record import JobRecord
-from backend.model.network_record import NetworkRecord
+from backend.persistence.models.job_record import JobRecord
+from backend.persistence.models.network_record import NetworkRecord
 from backend.simulation.resources import public_metadata, safe_text
 from backend.infrastructure.artifacts import file_sha256, write_manifest
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.operation_labels import job_label
+from backend.skill_runtime.registry import default_registry
 
 
 def _publish_layer(source,destination):
@@ -223,12 +224,7 @@ class Worker:
                         network_type = parameters.pop('network_type', 'real')
                         session_id=parameters.pop('session_id',None)
                         parameters.pop('output_dir', None)
-                        if network_type=='traffic':
-                            from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
-                            skill_name=('traffic-edit-skill' if parameters['method']=='edit' else TRAFFIC_SKILLS[parameters['method']])
-                        else:
-                            skill_name = {'real': 'real-network-generation-skill', 'simplified': 'simplified-network-generation-skill',
-                                          'edited': 'network-edit-skill'}[network_type]
+                        skill_name = default_registry().for_job(network_type, parameters.get('method')).name
                         parent_id = parameters.pop('parent_network_id', None)
                         job.status, job.progress = "RUNNING", "preparing"
                         job.started_at = job.updated_at = datetime.utcnow()
@@ -311,8 +307,15 @@ class Worker:
                 if network_type=='traffic' and result.metadata.get('vehicle_count')==0:progress='completed_empty_demand'
                 elif network_type=='traffic' and result.metadata.get('validation',{}).get('target_met') is False:
                     progress='completed_target_unmet'
+                audited = {**result.metadata, 'network_type': network_type}
+                logger.info('[结果核验] skill={} 产物={} 业务结果={} 背景={} 质量={}',
+                            skill_name, sorted(artifacts), progress, background.get('status', '-'),
+                            audited.get('quality_status', '-'))
+                if self._events[job_id].is_set():
+                    raise asyncio.CancelledError()
                 stage = '资源登记'
-                await self._finish(job_id, "SUCCESS", progress, started=started, result=(artifacts, {**result.metadata, 'network_type': network_type}))
+                await self._finish(job_id, "SUCCESS", progress, started=started,
+                                   result=(artifacts, audited))
                 if result.metadata.get('background',{}).get('status')=='pending' and 'poly' not in artifacts:
                     self._schedule_background(job.network_id)
         except asyncio.CancelledError:

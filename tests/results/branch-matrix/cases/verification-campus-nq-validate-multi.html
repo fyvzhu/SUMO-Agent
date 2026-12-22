@@ -1,0 +1,639 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUMO Agent 对话实测</title><style>
+body{font:16px/1.65 system-ui,'Microsoft YaHei',sans-serif;background:#f4f7fa;color:#132d44;max-width:1200px;margin:auto;padding:24px}
+h1{margin-bottom:4px;font-size:29px}h2{font-size:22px}small,code{color:#536679;display:block}a{color:#036480;text-decoration:none}a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;background:white}td,th{border:1px solid #dbe4e9;padding:9px;text-align:left}
+th{background:#16354b;color:white;position:sticky;top:0}td:first-child{width:24%}td{width:19%;vertical-align:top}
+.good,.bad,.partial{display:block;font-weight:600}.good{color:#007153}.bad{color:#ab303d}.partial{color:#9d5000}
+pre{font:14px/1.65 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f9;padding:13px}
+section,article{padding:15px 23px;border:1px solid #d8e3eb;background:white;border-radius:10px;margin:15px 0}summary{cursor:pointer;color:#006a7f}
+img{width:100%;height:auto}strong{color:#055f57}nav a{margin-right:12px}details{margin:10px 0}
+@media(max-width:760px){body{padding:7px;font-size:13px}td,th{padding:4px;overflow-wrap:anywhere}table{table-layout:fixed}section,article{padding:8px}}
+</style><body><a href="../verification.html#campus-nq-validate-multi">← 返回矩阵</a><h1>路网查询 · 校验 · 多轮澄清</h1><code>nq-validate-multi</code><nav><a href="#campAudit">campAudit</a></nav><h2 id="campAudit">campAudit · 通过</h2><span class="good"></span><a href="../campAudit/nq-validate-multi.json">完整 JSON 记录</a> · 12 次模型返回 · 2 轮输入<article><strong>用户 · 第 1 轮</strong><pre>我要检查路网合法性</pre><small></small><h3>聊天正文</h3><pre>您想检查路网合法性，但目前还没有绑定源路网文件。
+
+请提供要检查的 `.net.xml` 路网文件（可以是附件或已上传的资源）。</pre><details><summary>展开浏览器中的可见文字</summary><pre>您想检查路网合法性，但目前还没有绑定源路网文件。
+
+请提供要检查的 .net.xml 路网文件（可以是附件或已上传的资源）。</pre></details><details><summary>展开前端处理记录和媒体类型</summary><pre>[
+  {
+    &quot;elapsed_ms&quot;: 19921,
+    &quot;current&quot;: null,
+    &quot;steps&quot;: [
+      {
+        &quot;title&quot;: &quot;阅读路网查询指南&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;选择任务&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;路网查询&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;attention&quot;,
+        &quot;detail&quot;: &quot;待明确任务信息&quot;
+      }
+    ]
+  },
+  []
+]</pre></details><details><summary>发送中截图</summary><a href="../campAudit/nq-validate-multi-1pending.jpg"><img loading="lazy" src="../campAudit/nq-validate-multi-1pending.jpg" alt="发送中"></a></details><details><summary>回复截图</summary><a href="../campAudit/nq-validate-multi-1reply.jpg"><img loading="lazy" src="../campAudit/nq-validate-multi-1reply.jpg" alt="回复"></a></details><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.58,
+    &quot;id&quot;: &quot;lc_run--01a29d36-c659-7063-b373-d93418483fb8-0&quot;,
+    &quot;text&quot;: &quot;您想检查路网文件的合法性（例如验证 XML 结构、拓扑连接等）。\n\n目前会话中没有已上传的路网文件。请先提供您要检查的 `.net.xml` 路网文件，我可以帮您分析其结构和潜在问题。\n\n您可以直接上传文件，或者告诉我文件保存在哪个路径。&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 5755,
+      &quot;output_tokens&quot;: 61,
+      &quot;total_tokens&quot;: 5816,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.84,
+    &quot;id&quot;: &quot;lc_run--01a29d36-d45c-7727-813f-9e935d05e657-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;missing_task&quot;,
+          &quot;affected_fields&quot;: [
+            &quot;active&quot;
+          ],
+          &quot;evidence&quot;: [
+            &quot;用户输入：&#x27;我要检查路网合法性&#x27;&quot;,
+            &quot;draft 内容：&#x27;目前会话中没有已上传的路网文件。请先提供您要检查的 `.net.xml` 路网文件...&#x27;&quot;
+          ],
+          &quot;recommended_action&quot;: &quot;revise_response&quot;
+        },
+        &quot;id&quot;: &quot;call_04e5faa321be457ca53f4f96&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 1250,
+      &quot;output_tokens&quot;: 101,
+      &quot;total_tokens&quot;: 1351,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.64,
+    &quot;id&quot;: &quot;lc_run--01a29d36-df7d-7064-9146-3a4164dbf7d7-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;read_file&quot;,
+        &quot;args&quot;: {
+          &quot;file_path&quot;: &quot;/skills/network-query-skill/SKILL.md&quot;
+        },
+        &quot;id&quot;: &quot;call_557eb4b6f5a64089bfed4923&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 5860,
+      &quot;output_tokens&quot;: 28,
+      &quot;total_tokens&quot;: 5888,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 4.76,
+    &quot;id&quot;: &quot;lc_run--01a29d36-ec67-7045-b8c6-cf8def74910a-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;select_task&quot;,
+        &quot;args&quot;: {
+          &quot;name&quot;: &quot;network-query-skill&quot;,
+          &quot;operation&quot;: &quot;validate&quot;,
+          &quot;intent&quot;: &quot;new&quot;
+        },
+        &quot;id&quot;: &quot;call_7f6d12ce8faf4b15a52e9f74&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 7736,
+      &quot;output_tokens&quot;: 52,
+      &quot;total_tokens&quot;: 7788,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 1.94,
+    &quot;id&quot;: &quot;lc_run--01a29d36-ff87-761c-93a5-4b8acdd036c4-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_1f490cde0de040f99274fbe2&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 8717,
+      &quot;output_tokens&quot;: 14,
+      &quot;total_tokens&quot;: 8731,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.17,
+    &quot;id&quot;: &quot;lc_run--01a29d37-073b-7692-acf8-2f64b5940ebb-0&quot;,
+    &quot;text&quot;: &quot;您想检查路网合法性，但目前还没有绑定源路网文件。\n\n请提供要检查的 `.net.xml` 路网文件（可以是附件或已上传的资源）。&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9013,
+      &quot;output_tokens&quot;: 34,
+      &quot;total_tokens&quot;: 9047,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  }
+]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  {
+    &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+    &quot;skill&quot;: &quot;network-query-skill&quot;,
+    &quot;op&quot;: &quot;validate&quot;,
+    &quot;status&quot;: &quot;waiting_user&quot;,
+    &quot;slots&quot;: {
+      &quot;query_action&quot;: &quot;validate&quot;
+    },
+    &quot;slot&quot;: null,
+    &quot;output&quot;: null
+  },
+  [],
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;select_task&quot;,
+    &quot;before&quot;: {},
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: false,
+      &quot;requirements&quot;: {
+        &quot;kind&quot;: &quot;resource&quot;,
+        &quot;constraint&quot;: &quot;.net.xml&quot;,
+        &quot;role&quot;: &quot;source_network&quot;,
+        &quot;selection&quot;: &quot;missing&quot;,
+        &quot;resource_type&quot;: &quot;network&quot;
+      }
+    }
+  }
+]</pre></details></article><article><strong>用户 · 第 2 轮</strong><pre>检查附件里的整份路网，告诉我校验结论和风险</pre><small>ng-place_area-full.net.xml</small><h3>聊天正文</h3><pre>## 路网校验结论
+
+**文件**: `ng-place_area-full.net.xml`
+
+### ✅ 通过项
+
+| 检查项 | 状态 | 说明 |
+|--------|------|------|
+| **结构检查** | 通过 | 路网 XML 结构完整有效 |
+| **通行权限** | 通过 | 1970 条边均可供乘用车通行 |
+| **SUMO 加载** | 通过 | 可被 SUMO 正常加载执行 |
+
+### 📊 路网统计
+
+- **节点数**: 1362
+- **道路边数**: 1970
+- **信号灯路口数**: 324
+
+### ⚠️ 风险提示（连通性建议）
+
+**连通性状态**: 需关注
+
+| 指标 | 数值 | 含义 |
+|------|------|------|
+| 弱连通分量 | 1 | 全网整体连通（无向意义下） |
+| 强连通分量 | 393 | 有向意义下存在多个独立子网 |
+| 最大强连通比例 | 76.75% | 约 3/4 的边可互相到达 |
+| 核心内部边 | 1864 | 位于主连通区域内部的边 |
+| 入口边 | 48 | 只能进入不能从内部到达的边 |
+| 出口边 | 50 | 只能离开不能被内部到达的边 |
+
+**异常端点**: 发现 8 个意外端点
+- `-468753288#0`, `1386424951#0`, `1459193571#0`
+- `211248021#1`, `211248022`, `211248023`
+- `461700085`, `749503837#2`
+
+**受影响边**: 10 条边 (`-468753288#0`, `118337849`, `118337850`, `1386424951#0`, `1386424951#1`, `1459193571#0`, `211248021#0`, `211248021#1`, `211248022`, `211248023`)
+
+### 🔍 风险解读
+
+1. **强连通性不足**: 虽然路网在无向意义下是连通的，但在有向意义下分为 393 个独立子网。这意味着部分道路可能只能单向通行或存在断头路。
+
+2. **意外端点**: 8 个端点可能是死胡同、未闭合的道路或数据截断处。如果这些不是实际地理特征（如真正的死路），可能需要检查原始数据完整性。
+
+3. **出入口边**: 48 个入口和 50 个出口表明有部分边缘道路与核心路网的连接不完整。
+
+### ✅ 总体评价
+
+该路网**结构合法**，可以加载到 SUMO 中进行仿真。但连通性方面存在一些需要注意的特征，建议：
+- 如果这是真实城市路网，部分不连通可能是真实的地理隔离（如单行道系统、断头路）
+- 如果是生成路网，可能需要检查边界处理或道路连接逻辑
+- 仿真前确认车辆路径规划是否会受到强连通分量的影响</pre><details><summary>展开浏览器中的可见文字</summary><pre>路网校验结论
+
+文件: ng-place_area-full.net.xml
+
+✅ 通过项
+检查项	状态	说明
+结构检查	通过	路网 XML 结构完整有效
+通行权限	通过	1970 条边均可供乘用车通行
+SUMO 加载	通过	可被 SUMO 正常加载执行
+📊 路网统计
+节点数: 1362
+道路边数: 1970
+信号灯路口数: 324
+⚠️ 风险提示（连通性建议）
+
+连通性状态: 需关注
+
+指标	数值	含义
+弱连通分量	1	全网整体连通（无向意义下）
+强连通分量	393	有向意义下存在多个独立子网
+最大强连通比例	76.75%	约 3/4 的边可互相到达
+核心内部边	1864	位于主连通区域内部的边
+入口边	48	只能进入不能从内部到达的边
+出口边	50	只能离开不能被内部到达的边
+
+异常端点: 发现 8 个意外端点
+
+-468753288#0, 1386424951#0, 1459193571#0
+211248021#1, 211248022, 211248023
+461700085, 749503837#2
+
+受影响边: 10 条边 (-468753288#0, 118337849, 118337850, 1386424951#0, 1386424951#1, 1459193571#0, 211248021#0, 211248021#1, 211248022, 211248023)
+
+🔍 风险解读
+
+强连通性不足: 虽然路网在无向意义下是连通的，但在有向意义下分为 393 个独立子网。这意味着部分道路可能只能单向通行或存在断头路。
+
+意外端点: 8 个端点可能是死胡同、未闭合的道路或数据截断处。如果这些不是实际地理特征（如真正的死路），可能需要检查原始数据完整性。
+
+出入口边: 48 个入口和 50 个出口表明有部分边缘道路与核心路网的连接不完整。
+
+✅ 总体评价
+
+该路网结构合法，可以加载到 SUMO 中进行仿真。但连通性方面存在一些需要注意的特征，建议：
+
+如果这是真实城市路网，部分不连通可能是真实的地理隔离（如单行道系统、断头路）
+如果是生成路网，可能需要检查边界处理或道路连接逻辑
+仿真前确认车辆路径规划是否会受到强连通分量的影响</pre></details><details><summary>展开前端处理记录和媒体类型</summary><pre>[
+  {
+    &quot;elapsed_ms&quot;: 41297,
+    &quot;current&quot;: null,
+    &quot;steps&quot;: [
+      {
+        &quot;title&quot;: &quot;检查文件结构&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核对文件用途并绑定&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;参数已就绪&quot;
+      },
+      {
+        &quot;title&quot;: &quot;查询资源&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      }
+    ]
+  },
+  []
+]</pre></details><details><summary>回复截图</summary><a href="../campAudit/nq-validate-multi-2reply.jpg"><img loading="lazy" src="../campAudit/nq-validate-multi-2reply.jpg" alt="回复"></a></details><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[
+  {
+    &quot;turn&quot;: 2,
+    &quot;time&quot;: 3.94,
+    &quot;id&quot;: &quot;lc_run--01a29d37-1ab9-75db-9bf1-a9c0da4e8263-0&quot;,
+    &quot;text&quot;: &quot;我来检查这份路网文件的合法性。首先让我查看文件结构，然后执行校验。\n\n&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;inspect_file&quot;,
+        &quot;args&quot;: {
+          &quot;resource_id&quot;: &quot;e59218b862df48f3bca76c23524378e2&quot;
+        },
+        &quot;id&quot;: &quot;call_bb943f42cc484d0a89cf1cd1&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9402,
+      &quot;output_tokens&quot;: 74,
+      &quot;total_tokens&quot;: 9476,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;time&quot;: 3.94,
+    &quot;id&quot;: &quot;lc_run--01a29d37-2a87-75b1-9c58-74079b71dd9e-0&quot;,
+    &quot;text&quot;: &quot;文件已确认为 `.net.xml` 格式的路网文件。现在我需要绑定这份文件作为源路网，然后执行校验操作。\n\n&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;bind_resource&quot;,
+        &quot;args&quot;: {
+          &quot;resource_id&quot;: &quot;e59218b862df48f3bca76c23524378e2&quot;,
+          &quot;role&quot;: &quot;source_network&quot;
+        },
+        &quot;id&quot;: &quot;call_ced1f7c3435c40d49b94400d&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9634,
+      &quot;output_tokens&quot;: 98,
+      &quot;total_tokens&quot;: 9732,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;time&quot;: 2.12,
+    &quot;id&quot;: &quot;lc_run--01a29d37-45bb-70be-b4c1-2187746c56a6-0&quot;,
+    &quot;text&quot;: &quot;文件已绑定。现在让我核验任务条件，确认校验所需的参数是否齐备。\n\n&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_9512edf54aa54fe09e2faac0&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9686,
+      &quot;output_tokens&quot;: 33,
+      &quot;total_tokens&quot;: 9719,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;time&quot;: 4.56,
+    &quot;id&quot;: &quot;lc_run--01a29d37-4fa0-704c-80e1-29be19966beb-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;run_query&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_b0dbd945e85441fa86a060f9&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9763,
+      &quot;output_tokens&quot;: 7,
+      &quot;total_tokens&quot;: 9770,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;time&quot;: 17.92,
+    &quot;id&quot;: &quot;lc_run--01a29d37-6b3f-77c5-a459-7c3d095b68ad-0&quot;,
+    &quot;text&quot;: &quot;## 路网校验结论\n\n**文件**: `ng-place_area-full.net.xml`\n\n### ✅ 通过项\n\n| 检查项 | 状态 | 说明 |\n|--------|------|------|\n| **结构检查** | 通过 | 路网 XML 结构完整有效 |\n| **通行权限** | 通过 | 1970 条边均可供乘用车通行 |\n| **SUMO 加载** | 通过 | 可被 SUMO 正常加载执行 |\n\n### 📊 路网统计\n\n- **节点数**: 1362\n- **道路边数**: 1970\n- **信号灯路口数**: 324\n\n### ⚠️ 风险提示（连通性建议）\n\n**连通性状态**: 需关注\n\n| 指标 | 数值 | 含义 |\n|------|------|------|\n| 弱连通分量 | 1 | 全网整体连通（无向意义下） |\n| 强连通分量 | 393 | 有向意义下存在多个独立子网 |\n| 最大强连通比例 | 76.75% | 约 3/4 的边可互相到达 |\n| 核心内部边 | 1864 | 位于主连通区域内部的边 |\n| 入口边 | 48 | 只能进入不能从内部到达的边 |\n| 出口边 | 50 | 只能离开不能被内部到达的边 |\n\n**异常端点**: 发现 8 个意外端点\n- `-468753288#0`, `1386424951#0`, `1459193571#0`\n- `211248021#1`, `211248022`, `211248023`\n- `461700085`, `749503837#2`\n\n**受影响边**: 10 条边 (`-468753288#0`, `118337849`, `118337850`, `1386424951#0`, `1386424951#1`, `1459193571#0`, `211248021#0`, `211248021#1`, `211248022`, `211248023`)\n\n### 🔍 风险解读\n\n1. **强连通性不足**: 虽然路网在无向意义下是连通的，但在有向意义下分为 393 个独立子网。这意味着部分道路可能只能单向通行或存在断头路。\n\n2. **意外端点**: 8 个端点可能是死胡同、未闭合的道路或数据截断处。如果这些不是实际地理特征（如真正的死路），可能需要检查原始数据完整性。\n\n3. **出入口边**: 48 个入口和 50 个出口表明有部分边缘道路与核心路网的连接不完整。\n\n### ✅ 总体评价\n\n该路网**结构合法**，可以加载到 SUMO 中进行仿真。但连通性方面存在一些需要注意的特征，建议：\n- 如果这是真实城市路网，部分不连通可能是真实的地理隔离（如单行道系统、断头路）\n- 如果是生成路网，可能需要检查边界处理或道路连接逻辑\n- 仿真前确认车辆路径规划是否会受到强连通分量的影响&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10787,
+      &quot;output_tokens&quot;: 802,
+      &quot;total_tokens&quot;: 11589,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;time&quot;: 2.69,
+    &quot;id&quot;: &quot;lc_run--01a29d37-b146-73c9-a74a-37c9f643e4e8-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_7064f0837a214d21a925a69b&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 3581,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 3639,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  }
+]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  {},
+  [],
+  {
+    &quot;turn&quot;: 2,
+    &quot;name&quot;: &quot;inspect_file&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;waiting_user&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;waiting_user&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;name&quot;: &quot;bind_resource&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;waiting_user&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: true,
+      &quot;operation&quot;: &quot;validate&quot;,
+      &quot;next_action&quot;: &quot;run_query&quot;
+    }
+  },
+  {
+    &quot;turn&quot;: 2,
+    &quot;name&quot;: &quot;run_query&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;9d05c4cf7329428292d2564d2b41544d&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;3e4a2c88-32eb-5929-852f-2fd45493179b&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;tool&quot;: &quot;validate&quot;,
+      &quot;result&quot;: &quot;{\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;scope\&quot;: \&quot;structural and executable network checks; no real-world fidelity claim\&quot;, \&quot;statistics\&quot;: {\&quot;nodes\&quot;: 1362, \&quot;edges\&quot;: 1970, \&quot;tls_count\&quot;: 324}, \&quot;structure\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;}, \&quot;permissions\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;, \&quot;usable_edges\&quot;: {\&quot;passenger\&quot;: 1970}}, \&quot;connectivity\&quot;: {\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;classes\&quot;: {\&quot;passenger\&quot;: {\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;weak_components\&quot;: 1, \&quot;strong_components\&quot;: 393, \&quot;largest_weak_fraction\&quot;: 1.0, \&quot;largest_strong_fraction\&quot;: 0.76751269035533, \&quot;core_components\&quot;: 287, \&quot;entries\&quot;: 48, \&quot;exits\&quot;: 50, \&quot;interior\&quot;: 1864, \&quot;unexpected_count\&quot;: 8, \&quot;unexpected_endpoints\&quot;: [\&quot;-468753288#0\&quot;, \&quot;1386424951#0\&quot;, \&quot;1459193571#0\&quot;, \&quot;211248021#1\&quot;, \&quot;211248022\&quot;, \&quot;211248023\&quot;, \&quot;461700085\&quot;, \&quot;749503837#2\&quot;], \&quot;off_corridor\&quot;: 15, \&quot;affected_edges\&quot;: [\&quot;-468753288#0\&quot;, \&quot;118337849\&quot;, \&quot;118337850\&quot;, \&quot;1386424951#0\&quot;, \&quot;1386424951#1\&quot;, \&quot;1459193571#0\&quot;, \&quot;211248021#0\&quot;, \&quot;211248021#1\&quot;, \&quot;211248022\&quot;, \&quot;211248023\&quot;]}}}, \&quot;sumo_load\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;, \&quot;command\&quot;: [\&quot;D:\\\\SUMO\\\\bin\\\\sumo.exe\&quot;, \&quot;--net-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmpb1wrog82\\\\uploads\\\\6d7fd30dd9a2747f1255a1e3ffb85d210c4d9c2ed985e2911c4671670e1a6ccc\\\\3e4a2c88-32eb-5929-852f-2fd45493179b\\\\ng-place_area-full.net.xml\&quot;, \&quot;--begin\&quot;, \&quot;0\&quot;, \&quot;--end\&quot;, \&quot;0\&quot;, \&quot;--no-step-log\&quot;, \&quot;true\&quot;, \&quot;--xml-validation\&quot;, \&quot;never\&quot;], \&quot;log\&quot;: \&quot;\&quot;}, \&quot;routeability\&quot;: {\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;timeout\&quot;: false, \&quot;command\&quot;: [\&quot;D:\\\\SUMO\\\\bin\\\\duarouter.exe\&quot;, \&quot;--net-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmpb1wrog82\\\\uploads\\\\6d7fd30dd9a2747f1255a1e3ffb85d210c4d9c2ed985e2911c4671670e1a6ccc\\\\3e4a2c88-32eb-5929-852f-2fd45493179b\\\\ng-place_area-full.net.xml\&quot;, \&quot;--route-files\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-t7zwc5zg\\\\duarouter.trips.xml\&quot;, \&quot;--output-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-t7zwc5zg\\\\duarouter.rou.xml\&quot;, \&quot;--seed\&quot;, \&quot;42\&quot;, \&quot;--ignore-errors\&quot;, \&quot;false\&quot;, \&quot;--repair\&quot;, \&quot;false\&quot;, \&quot;--no-step-log\&quot;, \&quot;true\&quot;, \&quot;--xml-validation\&quot;, \&quot;never\&quot;], \&quot;log\&quot;: \&quot;Error: No connection between edge &#x27;1351446486&#x27; and edge &#x27;-1427233073#0&#x27; found.\\nError: Mandatory edge &#x27;-1427233073#0&#x27; not reachable by vehicle &#x27;probe_4&#x27;.\\nError: The vehicle &#x27;probe_4&#x27; has no valid route.\\nError: No connection between edge &#x27;-539801720#2&#x27; and edge &#x27;1387049714#7&#x27; found.\\nError: Mandatory edge &#x27;1387049714#7&#x27; not reachable by vehicle &#x27;probe_9&#x27;.\\nError: The vehicle &#x27;probe_9&#x27; has no valid route.\\nError: No connection between edge &#x27;976615107&#x27; and edge &#x27;1487601255&#x27; found.\\nError: Mandatory edge &#x27;1487601255&#x27; not reachable by vehicle &#x27;probe_15&#x27;.\\nError: The vehicle &#x27;probe_15&#x27; has no valid route.\\nError: No connection between edge &#x27;259542393&#x27; and edge &#x27;1382048690&#x27; found.\\nError: Mandatory edge &#x27;1382048690&#x27; not reachable by vehicle &#x27;probe_24&#x27;.\\nError: The vehicle &#x27;probe_24&#x27; has no valid route.\\nQuitting (on error).\\n\&quot;, \&quot;error\&quot;: \&quot;duarouter.exe 退出码 1：Error: No connection between edge &#x27;1351446486&#x27; and edge &#x27;-1427233073#0&#x27; found.\\r\\nError: Mandatory edge &#x27;-1427233073#0&#x27; not reachable by vehicle &#x27;probe_4&#x27;.\\r\\nError: The vehicle &#x27;probe_4&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;-539801720#2&#x27; and edge &#x27;1387049714#7&#x27; found.\\r\\nError: Mandatory edge &#x27;1387049714#7&#x27; not reachable by vehicle &#x27;probe_9&#x27;.\\r\\nError: The vehicle &#x27;probe_9&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;976615107&#x27; and edge &#x27;1487601255&#x27; found.\\r\\nError: Mandatory edge &#x27;1487601255&#x27; not reachable by vehicle &#x27;probe_15&#x27;.\\r\\nError: The vehicle &#x27;probe_15&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;259542393&#x27; and edge &#x27;1382048690&#x27; found.\\r\\nError: Mandatory edge &#x27;1382048690&#x27; not reachable by vehicle &#x27;probe_24&#x27;.\\r\\nError: The vehicle &#x27;probe_24&#x27; has no valid route.\\r\\nQuitting (on error).\\r\\n\&quot;, \&quot;submitted\&quot;: 24, \&quot;tested\&quot;: 24, \&quot;routed\&quot;: 20, \&quot;failed\&quot;: 4, \&quot;invalid_endpoint\&quot;: 0, \&quot;unreachable\&quot;: 4, \&quot;timeout_count\&quot;: 0, \&quot;tool_error\&quot;: 0, \&quot;unresolved\&quot;: 0, \&quot;batch_completed\&quot;: false, \&quot;count_semantics\&quot;: \&quot;submitted counts unique trips; tested = routed + unreachable + invalid_endpoint; failed = unreachable + invalid_endpoint; unresolved includes tool_error, timeout and unattempted trips. Retries do not add trips.\&quot;, \&quot;strict\&quot;: true, \&quot;seed\&quot;: 42, \&quot;probes\&quot;: [{\&quot;id\&quot;: \&quot;probe_1\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1512920859#1\&quot;, \&quot;destination\&quot;: \&quot;-1512204252#0\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_2\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1376462027\&quot;, \&quot;destination\&quot;: \&quot;-1426863772\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_3\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1381978080#0\&quot;, \&quot;destination\&quot;: \&quot;1426863745#7\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_4\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1351446486\&quot;, \&quot;destination\&quot;: \&quot;-1427233073#0\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_5\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1326432586#0\&quot;, \&quot;destination\&quot;: \&quot;-679497062\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_6\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1526902609\&quot;, \&quot;destination\&quot;: \&quot;1377358178#3\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_7\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1489070849#1\&quot;, \&quot;destination\&quot;: \&quot;1376462027\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_8\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;679467918#0\&quot;, \&quot;destination\&quot;: \&quot;1512920868\&quot;, \&quot;category\&quot;: \&quot;entry_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_9\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-539801720#2\&quot;, \&quot;destination\&quot;: \&quot;1387049714#7\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_10\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1512920859#1\&quot;, \&quot;destination\&quot;: \&quot;1506416166#0\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_11\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;259544571\&quot;, \&quot;destination\&quot;: \&quot;1559129509#1\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_12\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;247113627#0\&quot;, \&quot;destination\&quot;: \&quot;1459260169#4\&quot;, \&quot;category\&quot;: \&quot;entry_internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_13\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1331527862\&quot;, \&quot;destination\&quot;: \&quot;49396766#2\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_14\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1526902607#4\&quot;, \&quot;destination\&quot;: \&quot;-1489070856\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_15\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;976615107\&quot;, \&quot;destination\&quot;: \&quot;1487601255\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_16\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;462340094\&quot;, \&quot;destination\&quot;: \&quot;1376462027\&quot;, \&quot;category\&quot;: \&quot;internal_exit\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_17\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1512920859#0\&quot;, \&quot;destination\&quot;: \&quot;1377400800#6\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_18\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1365948597#0\&quot;, \&quot;destination\&quot;: \&quot;-976615110#1\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_19\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;-1426863780\&quot;, \&quot;destination\&quot;: \&quot;1365784711#0\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_20\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1489070842\&quot;, \&quot;destination\&quot;: \&quot;468753291#2\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_21\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1506416168#7\&quot;, \&quot;destination\&quot;: \&quot;118425141#1\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_22\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1377400829#6\&quot;, \&quot;destination\&quot;: \&quot;-1386034410#2\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_23\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;1364992075#1\&quot;, \&quot;destination\&quot;: \&quot;-1457213189#1\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_24\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;259542393\&quot;, \&quot;destination\&quot;: \&quot;1382048690\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}], \&quot;retries\&quot;: []}}&quot;,
+      &quot;chart&quot;: false,
+      &quot;map&quot;: false
+    }
+  }
+]</pre></details></article></body></html>

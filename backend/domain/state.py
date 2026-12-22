@@ -2,7 +2,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Dict, Any
-from backend.domain.contexts import TaskContext, SystemContext
+from backend.domain.task_context import TaskContext
 from backend.domain.messages import FocusedObject, UserMessage, BotMessage
 
 
@@ -14,11 +14,13 @@ class Turn:
     turn_id: str
     user_message: UserMessage
     bot_messages: list[BotMessage]
+    submitted: dict | None = None
     notifications: list[BotMessage] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "turn_id": self.turn_id,
+            "submitted": self.submitted,
             "notifications": [m.to_dict() for m in self.notifications],
             "user_message": self.user_message.to_dict(),
             "bot_messages": [bot_message.to_dict() for bot_message in self.bot_messages]
@@ -27,7 +29,7 @@ class Turn:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Turn":
         return cls(
-            turn_id=data['turn_id'],
+            turn_id=data['turn_id'], submitted=data.get('submitted'),
             notifications=[BotMessage.from_dict(m) for m in data.get('notifications',[])],
             user_message=UserMessage.from_dict(data['user_message']),
             bot_messages=[BotMessage.from_dict(bot_msg_dict) for bot_msg_dict in data['bot_messages']]
@@ -46,6 +48,8 @@ class Session:
     turns: list[Turn] = field(default_factory=list)  # 当前会话的多轮
     title: str = '新会话'
     context: dict = field(default_factory=dict)
+    checkpoint: dict = field(default_factory=dict)
+    attachments: dict = field(default_factory=dict)
     number: int = 0
 
     @property
@@ -66,7 +70,7 @@ class Session:
             "last_activity_at": self.last_activity_at,
             "closed_at": self.closed_at,
             "turns": [turn.to_dict() for turn in self.turns],
-            "title":self.title, "context":self.context
+            "title":self.title, "context":self.context, "checkpoint":self.checkpoint, "attachments":self.attachments
         }
 
     @classmethod
@@ -77,7 +81,8 @@ class Session:
             last_activity_at=data['last_activity_at'],
             closed_at=data.get('closed_at'),
             turns=[Turn.from_dict(turn_dict) for turn_dict in data.get('turns',[])],
-            title=data.get('title','新会话'),context=data.get('context',{})
+            title=data.get('title','新会话'),context=data.get('context',{}),
+            checkpoint=data.get('checkpoint',{}), attachments=data.get('attachments',{})
         )
 
 
@@ -86,7 +91,6 @@ class DialogueState:
     user_id: str  # 必须传入
     active_task: TaskContext | None = None  # 当前执行的业务任务
     paused_tasks: list[TaskContext] = field(default_factory=list)  # 当期暂停的业务任务（多个）
-    active_system_task: SystemContext | None = None  # 当前执行的系统流程
     focused_object: FocusedObject | None = None
     sessions: list[Session] = field(default_factory=list)  # 当前用户的所有回话都存储起来
     current_session_id: str | None = None  # 当前用户的session的sessionID
@@ -99,7 +103,6 @@ class DialogueState:
             "user_id": self.user_id,
             "active_task": self.active_task.to_dict() if self.active_task else None,
             "paused_tasks": [paused_task.to_dict() for paused_task in self.paused_tasks],
-            "active_system_task": self.active_system_task.to_dict() if self.active_system_task else None,
             "focused_object": self.focused_object.to_dict() if self.focused_object else None,
             "last_session_start": self.last_session_start,
             "last_session_number": self.last_session_number,
@@ -113,8 +116,6 @@ class DialogueState:
             user_id=data['user_id'],
             active_task=TaskContext.from_dict(data['active_task']) if data.get('active_task') else None,
             paused_tasks=[TaskContext.from_dict(paused_task_dict) for paused_task_dict in data['paused_tasks']],
-            active_system_task=SystemContext.from_dict(data['active_system_task']) if data.get(
-                'active_system_task') else None,
             focused_object=FocusedObject.from_dict(data['focused_object']) if data.get('focused_object') else None,
             last_session_start=data.get('last_session_start',0.0),
             last_session_number=data.get('last_session_number', 0),
@@ -142,21 +143,6 @@ class DialogueState:
 
     # --------------任务相关--------------------------
 
-    def start_active_system_task(self, active_system_task: SystemContext):
-        """
-        开启系统流程
-        :param active_system_task:
-        :return:
-        """
-        self.active_system_task = active_system_task
-
-    def end_active_system_task(self):
-        """
-        结束系统流程
-        :return:
-        """
-        self.active_system_task = None
-
     def start_active_task(self, active_task: TaskContext):
         """
         开启业务任务
@@ -181,55 +167,15 @@ class DialogueState:
         self.paused_tasks.append(self.active_task)
         self.active_task = None
 
-    def resumed_active_task(self, flow_id: str | None = None, task_id: str | None = None) -> bool:
-        """
-        恢复业务任务:流程ID
-        :return: 要不恢复成功 要不就是回复失败
-        """
-
-        # 1. 判断栈中是否存在中断的业务任务
-        if not self.paused_tasks:
+    def resumed_active_task(self, *, task_id: str) -> bool:
+        if self.active_task:
             return False
-
-        # 2. 判断业务流程ID 是否存在
-        for i in range(len(self.paused_tasks)-1,-1,-1):
-            task = self.paused_tasks[i]
-            if (not flow_id or task.flow_id==flow_id) and (not task_id or task.task_id==task_id):
-                # Explicit resume commands resolve the target task ID before restoring it.
-                if task.resume_on_request and not task_id:
-                    return False
-                task.resume_on_request = False
+        for i, task in enumerate(self.paused_tasks):
+            if task.task_id == task_id:
                 self.active_task = self.paused_tasks.pop(i)
+                self.active_task.status = 'active'
                 return True
         return False
-
-    # --------------槽位相关--------------------------
-    def set_slots(self, slots: Dict[str, Any]):
-        """
-        设置槽位
-        :param slots:
-        :return:
-        """
-        if self.active_task is not None:
-            self.active_task.slots.update(slots)
-
-    def remove_slot(self, slot_name: str):
-        """
-        移除槽位
-        :param slot_name: 移除的槽位名
-        :return:
-        """
-        self.active_task.slots.pop(slot_name)
-
-    # --------------当前信息（当前任务、当前session）--------------------------
-    def current_active_task(self):
-        """
-        当前正在执行的任务（系统流程、业务任务）
-        先获取系统流程 如果获取不到 获取业务任务
-        :return:
-        """
-
-        return self.active_system_task or self.active_task
 
     def current_session(self) -> Session | None:
         """
@@ -265,7 +211,6 @@ class DialogueState:
             current.context={
                 'active_task':self.active_task.to_dict() if self.active_task else None,
                 'paused_tasks':[task.to_dict() for task in self.paused_tasks],
-                'active_system_task':self.active_system_task.to_dict() if self.active_system_task else None,
                 'focused_object':self.focused_object.to_dict() if self.focused_object else None}
 
     def new_session(self):
@@ -285,7 +230,6 @@ class DialogueState:
             snapshot=target.context
             self.active_task=TaskContext.from_dict(snapshot['active_task']) if snapshot.get('active_task') else None
             self.paused_tasks=[TaskContext.from_dict(value) for value in snapshot.get('paused_tasks',[])]
-            self.active_system_task=SystemContext.from_dict(snapshot['active_system_task']) if snapshot.get('active_system_task') else None
             self.focused_object=FocusedObject.from_dict(snapshot['focused_object']) if snapshot.get('focused_object') else None
             self.current_session_id=session_id
         return target
@@ -296,6 +240,8 @@ class DialogueState:
         if current is not None:
             current.closed_at=now
             current.context={}
+            current.checkpoint={}
+            current.attachments={}
         self.reset_running_state_for_new_session()
         self.current_session_id=None
         self.start_session()
@@ -314,20 +260,12 @@ class DialogueState:
         if not self.sessions:
             self.start_session()
 
-    def close_session(self):
-        if self.current_session() is not None:
-            # 1. 修改session的时间closed_at
-            self.current_session().closed_at = time.time()
-            # 2. 清空当前的session_id
-            self.current_session_id = None
-
     def reset_running_state_for_new_session(self):
         """
         开始新会话前清空本次运行状态
         :return:
         """
         self.active_task = None
-        self.active_system_task = None
         self.paused_tasks = []
         self.focused_object = None
         self.pending_turn = None

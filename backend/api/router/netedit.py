@@ -154,7 +154,7 @@ async def open_view(
             raise HTTPException(429, '预览窗口已满，请关闭不再使用的预览。')
         _views[token] = preview
     try:
-        from backend.repository.dialogue_state_repository import DialogueStateRepository
+        from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
 
         async with manager.session_factory() as session:
             state = await DialogueStateRepository(session).load(user_id)

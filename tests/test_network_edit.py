@@ -263,11 +263,11 @@ class NetworkEditTests(unittest.IsolatedAsyncioTestCase):
         plan = dict(edge_ids=['east'])
         diff = dict(added_edges=[], deleted_edges=[], changed_edges={})
         source = ET.fromstring(self.original)
-        params = SimpleNamespace(operation='set_speed', speed_kmh=30, edge_ids=['east'])
+        params = SimpleNamespace(operation='set_speed', speed_kmh=30, edge_ids=['east'], lane_ids=[])
         with self.assertRaisesRegex(ValueError, '限速'):
-            _check_edit_scope(params, plan, diff, source)
+            _check_edit_scope(params, plan, diff, source, source)
         with self.assertRaisesRegex(ValueError, '修改范围'):
-            _check_edit_scope(params, plan, dict(diff, deleted_edges=['north']), source)
+            _check_edit_scope(params, plan, dict(diff, deleted_edges=['north']), source, source)
 
     async def test_stale_hash_and_invalid_ids_do_not_publish_network(self):
         for sha, edge in [('0'*64, 'east'), (self.sha, 'missing')]:

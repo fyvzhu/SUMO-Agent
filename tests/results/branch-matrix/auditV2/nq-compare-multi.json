@@ -1,0 +1,686 @@
+{
+ "key": "nq-compare-multi",
+ "user": "matrix55",
+ "turns": [
+  {
+   "input": "帮我对比两份路网的差异",
+   "files": [],
+   "http": 200,
+   "pending": "nq-compare-multi-1pending.jpg",
+   "replyBody": "对比路网版本需要两份不同的路网文件。目前您还没有上传任何路网文件。\n\n请问：\n1. 您是否已经准备好了两份要对比的路网文件（.net.xml 格式）？\n2. 如果有，请上传这两份文件，我将帮您进行对比分析。\n\n对比操作将显示两份路网在道路、车道、路口、连接等方面的差异。",
+   "replyUI": "对比路网版本需要两份不同的路网文件。目前您还没有上传任何路网文件。\n\n请问：\n\n您是否已经准备好了两份要对比的路网文件（.net.xml 格式）？\n如果有，请上传这两份文件，我将帮您进行对比分析。\n\n对比操作将显示两份路网在道路、车道、路口、连接等方面的差异。",
+   "replyTrace": {
+    "elapsed_ms": 25969,
+    "current": null,
+    "steps": [
+     {
+      "title": "阅读路网查询指南",
+      "status": "done",
+      "detail": ""
+     },
+     {
+      "title": "选择任务",
+      "status": "done",
+      "detail": "路网查询"
+     },
+     {
+      "title": "核验任务条件",
+      "status": "attention",
+      "detail": "待明确任务信息 · 9 项可选"
+     },
+     {
+      "title": "选择任务",
+      "status": "done",
+      "detail": "路网查询"
+     },
+     {
+      "title": "核验任务条件",
+      "status": "attention",
+      "detail": "待明确任务信息"
+     }
+    ]
+   },
+   "replyMedia": [],
+   "reply": "nq-compare-multi-1reply.jpg",
+   "task": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "waiting_user",
+    "slots": {
+     "query_action": "compare"
+    },
+    "slot": null,
+    "output": null
+   },
+   "paused": []
+  },
+  {
+   "input": "以人民路.net.xml 为原版，和 grid.net.xml 对比",
+   "files": [
+    "人民路.net.xml",
+    "grid.net.xml"
+   ],
+   "http": 200,
+   "replyBody": "对比完成。两份路网**不相同**，主要差异如下：\n\n## 📊 总体概况\n\n| 项目 | 人民路.net.xml (原版) | grid.net.xml (对比版) |\n|------|----------------------|----------------------|\n| 节点数 | 4 | 21 |\n| 道路数 | 8 | 48 |\n\n## 🛣️ 道路 (Edges) 变化\n\n- **新增 48 条道路**：包括网格状的道路命名（如 A0A1、A0B0、B0C0 等）以及边界道路（bottom0、left0、right0、top0 等）\n- **移除 8 条道路**：east、east_reverse、north、north_reverse、south、south_reverse、west、west_reverse\n- **变更 0 条**：没有道路属性发生变化\n\n## 🚗 车道 (Lanes) 变化\n\n- **新增 144 条车道**：对应新增的 48 条道路，每条道路包含多个车道（包括内部连接车道）\n- **移除 32 条车道**：对应被移除的 8 条原有道路的车道\n- **变更 0 条**：没有车道属性发生变化\n\n## 🔀 路口 (Junctions) 变化\n\n- **新增 36 个路口**：包括 A0-A2、B0-B2、C0-C2 共 9 个主路口节点，以及边界节点和内部连接节点\n- **移除 4 个路口**：n0、n1、n2、n3\n- **变更 0 个**：没有路口属性发生变化\n\n## 🔗 连接 (Connections) 变化\n\n- **新增 234 条连接**\n- **移除 32 条连接**\n\n## 📍 其他变化\n\n- **地理位置已变更**：两份路网的地理坐标/投影信息不同\n- **OSM 名称未变更**：没有 OpenStreetMap 名称的变化\n\n---\n\n**总结**：grid.net.xml 是一个更复杂的网格状路网（3×3 的网格结构），而人民路.net.xml 是一个简单的 4 节点路网。两者结构完全不同，grid.net.xml 的道路数量是原版的 6 倍。",
+   "replyUI": "对比完成。两份路网不相同，主要差异如下：\n\n📊 总体概况\n项目\t人民路.net.xml (原版)\tgrid.net.xml (对比版)\n节点数\t4\t21\n道路数\t8\t48\n🛣️ 道路 (Edges) 变化\n新增 48 条道路：包括网格状的道路命名（如 A0A1、A0B0、B0C0 等）以及边界道路（bottom0、left0、right0、top0 等）\n移除 8 条道路：east、east_reverse、north、north_reverse、south、south_reverse、west、west_reverse\n变更 0 条：没有道路属性发生变化\n🚗 车道 (Lanes) 变化\n新增 144 条车道：对应新增的 48 条道路，每条道路包含多个车道（包括内部连接车道）\n移除 32 条车道：对应被移除的 8 条原有道路的车道\n变更 0 条：没有车道属性发生变化\n🔀 路口 (Junctions) 变化\n新增 36 个路口：包括 A0-A2、B0-B2、C0-C2 共 9 个主路口节点，以及边界节点和内部连接节点\n移除 4 个路口：n0、n1、n2、n3\n变更 0 个：没有路口属性发生变化\n🔗 连接 (Connections) 变化\n新增 234 条连接\n移除 32 条连接\n📍 其他变化\n地理位置已变更：两份路网的地理坐标/投影信息不同\nOSM 名称未变更：没有 OpenStreetMap 名称的变化\n\n总结：grid.net.xml 是一个更复杂的网格状路网（3×3 的网格结构），而人民路.net.xml 是一个简单的 4 节点路网。两者结构完全不同，grid.net.xml 的道路数量是原版的 6 倍。",
+   "replyTrace": {
+    "elapsed_ms": 22734,
+    "current": null,
+    "steps": [
+     {
+      "title": "核对文件用途并绑定",
+      "status": "done",
+      "detail": ""
+     },
+     {
+      "title": "核对文件用途并绑定",
+      "status": "done",
+      "detail": ""
+     },
+     {
+      "title": "核验任务条件",
+      "status": "done",
+      "detail": "参数已就绪"
+     },
+     {
+      "title": "查询资源",
+      "status": "done",
+      "detail": ""
+     }
+    ]
+   },
+   "replyMedia": [],
+   "reply": "nq-compare-multi-2reply.jpg",
+   "task": {},
+   "paused": []
+  }
+ ],
+ "calls": [
+  {
+   "turn": 1,
+   "time": 2.31,
+   "id": "lc_run--01a29d37-fc07-77c2-ae10-8cb3392d476d-0",
+   "text": "您想对比两份路网的差异，这需要用到路网查询技能中的版本对比功能。\n\n让我先阅读相关指南了解具体操作方式：\n\n",
+   "tools": [
+    {
+     "name": "read_file",
+     "args": {
+      "file_path": "/skills/network-query-skill/SKILL.md"
+     },
+     "id": "call_7f3ee6eb9fd14509b7765894",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 5759,
+    "output_tokens": 64,
+    "total_tokens": 5823,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 4.59,
+   "id": "lc_run--01a29d38-0524-755c-8491-12809550b369-0",
+   "text": "根据指南，对比路网差异需要使用 `compare` 操作。这个操作需要两份不同的路网文件作为对比对象。\n\n目前您还没有上传任何路网文件。我需要了解：\n\n1. **您有两份路网文件要对比吗？** 请上传这两份路网文件（.net.xml 格式）\n2. **还是您想对比某个已生成路网的不同版本？** 如果是这样，请说明是哪两个版本\n\n请提供您要对比的两份路网文件，我就可以帮您分析它们之间的差异，包括道路、车道、路口、连接等方面的变化。",
+   "tools": [],
+   "usage": {
+    "input_tokens": 7794,
+    "output_tokens": 116,
+    "total_tokens": 7910,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 3.86,
+   "id": "lc_run--01a29d38-1720-74b3-82ec-01fae9c6ae58-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "Review",
+     "args": {
+      "verdict": "missing_task",
+      "affected_fields": [
+       "active"
+      ],
+      "evidence": [
+       "用户输入：'帮我对比两份路网的差异'",
+       "active: null",
+       "draft: '目前您还没有上传任何路网文件。我需要了解...请提供您要对比的两份路网文件'"
+      ],
+      "recommended_action": "repair_parameters"
+     },
+     "id": "call_c26cdac777a1412bb9b04c6c",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 1402,
+    "output_tokens": 103,
+    "total_tokens": 1505,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 6.95,
+   "id": "lc_run--01a29d38-2630-76f6-b0d3-ec41a504df68-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "select_task",
+     "args": {
+      "name": "network-query-skill",
+      "operation": "undetermined",
+      "intent": "new"
+     },
+     "id": "call_07acb71ad3944311a9233f07",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 7902,
+    "output_tokens": 46,
+    "total_tokens": 7948,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 1.2,
+   "id": "lc_run--01a29d38-4178-7077-b841-dd8768f7d16c-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "validate_task",
+     "args": {},
+     "id": "call_202f41ce10bd458f9ea19620",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 8600,
+    "output_tokens": 14,
+    "total_tokens": 8614,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 2.23,
+   "id": "lc_run--01a29d38-4637-70be-8983-9e28f799af1e-0",
+   "text": "根据验证结果，您需要选择具体的查询操作。由于您想对比两份路网的差异，应该选择\"对比路网版本\"这个操作。\n\n",
+   "tools": [
+    {
+     "name": "select_task",
+     "args": {
+      "name": "network-query-skill",
+      "operation": "compare",
+      "intent": "continue"
+     },
+     "id": "call_d7bfc44ec0cb40a387b9caf2",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9040,
+    "output_tokens": 82,
+    "total_tokens": 9122,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 1.91,
+   "id": "lc_run--01a29d38-4f01-7640-9db5-a63dfb7ee7dd-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "validate_task",
+     "args": {},
+     "id": "call_71e6c634048f408ca1a0bda3",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9187,
+    "output_tokens": 14,
+    "total_tokens": 9201,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 2.73,
+   "id": "lc_run--01a29d38-5696-74f5-bfa0-a4d12e62d4a2-0",
+   "text": "对比路网版本需要两份不同的路网文件。目前您还没有上传任何路网文件。\n\n请问：\n1. 您是否已经准备好了两份要对比的路网文件（.net.xml 格式）？\n2. 如果有，请上传这两份文件，我将帮您进行对比分析。\n\n对比操作将显示两份路网在道路、车道、路口、连接等方面的差异。",
+   "tools": [],
+   "usage": {
+    "input_tokens": 9483,
+    "output_tokens": 78,
+    "total_tokens": 9561,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 3.91,
+   "id": "lc_run--01a29d38-674b-700e-a115-708037f30c2e-0",
+   "text": "您已上传了两份路网文件，现在可以开始对比。根据您的描述：\n- **原版**：人民路.net.xml\n- **对比版本**：grid.net.xml\n\n我将为您执行路网对比操作，分析两份路网在道路、车道、路口、连接等方面的差异。\n\n",
+   "tools": [
+    {
+     "name": "bind_resource",
+     "args": {
+      "resource_id": "651739ecbfa0436d92566f5ee4c801a5",
+      "role": "source_network"
+     },
+     "id": "call_a1c872baf24e4f49b56586db",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9761,
+    "output_tokens": 127,
+    "total_tokens": 9888,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 2.23,
+   "id": "lc_run--01a29d38-7849-75f4-a6b4-722318803e5d-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "bind_resource",
+     "args": {
+      "resource_id": "5dc469f7fde047d69bd8729cc7e87413",
+      "role": "comparison_network"
+     },
+     "id": "call_826045e2d9c0466398316816",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9864,
+    "output_tokens": 67,
+    "total_tokens": 9931,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 1.84,
+   "id": "lc_run--01a29d38-82cb-7682-aab0-1c91315dbaf1-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "validate_task",
+     "args": {},
+     "id": "call_cb322977a0864e3fa2277b3f",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 10022,
+    "output_tokens": 14,
+    "total_tokens": 10036,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 1.41,
+   "id": "lc_run--01a29d38-8a3f-769f-911f-42dc703bf788-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "run_query",
+     "args": {},
+     "id": "call_fb897ba1028043d680b1e0c0",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 10080,
+    "output_tokens": 7,
+    "total_tokens": 10087,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 10.23,
+   "id": "lc_run--01a29d38-901d-7243-b014-63ab26ddcb65-0",
+   "text": "对比完成。两份路网**不相同**，主要差异如下：\n\n## 📊 总体概况\n\n| 项目 | 人民路.net.xml (原版) | grid.net.xml (对比版) |\n|------|----------------------|----------------------|\n| 节点数 | 4 | 21 |\n| 道路数 | 8 | 48 |\n\n## 🛣️ 道路 (Edges) 变化\n\n- **新增 48 条道路**：包括网格状的道路命名（如 A0A1、A0B0、B0C0 等）以及边界道路（bottom0、left0、right0、top0 等）\n- **移除 8 条道路**：east、east_reverse、north、north_reverse、south、south_reverse、west、west_reverse\n- **变更 0 条**：没有道路属性发生变化\n\n## 🚗 车道 (Lanes) 变化\n\n- **新增 144 条车道**：对应新增的 48 条道路，每条道路包含多个车道（包括内部连接车道）\n- **移除 32 条车道**：对应被移除的 8 条原有道路的车道\n- **变更 0 条**：没有车道属性发生变化\n\n## 🔀 路口 (Junctions) 变化\n\n- **新增 36 个路口**：包括 A0-A2、B0-B2、C0-C2 共 9 个主路口节点，以及边界节点和内部连接节点\n- **移除 4 个路口**：n0、n1、n2、n3\n- **变更 0 个**：没有路口属性发生变化\n\n## 🔗 连接 (Connections) 变化\n\n- **新增 234 条连接**\n- **移除 32 条连接**\n\n## 📍 其他变化\n\n- **地理位置已变更**：两份路网的地理坐标/投影信息不同\n- **OSM 名称未变更**：没有 OpenStreetMap 名称的变化\n\n---\n\n**总结**：grid.net.xml 是一个更复杂的网格状路网（3×3 的网格结构），而人民路.net.xml 是一个简单的 4 节点路网。两者结构完全不同，grid.net.xml 的道路数量是原版的 6 倍。",
+   "tools": [],
+   "usage": {
+    "input_tokens": 15349,
+    "output_tokens": 503,
+    "total_tokens": 15852,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 1.95,
+   "id": "lc_run--01a29d38-b81d-70d9-8aa4-4430a902533a-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "Review",
+     "args": {
+      "verdict": "accept",
+      "affected_fields": [],
+      "evidence": [],
+      "recommended_action": "accept"
+     },
+     "id": "call_8573d35db84947928866a7dc",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 4360,
+    "output_tokens": 58,
+    "total_tokens": 4418,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  }
+ ],
+ "actions": [
+  {
+   "turn": 1,
+   "name": "select_task",
+   "before": {},
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 1,
+   "name": "validate_task",
+   "before": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": "query_action",
+    "output": null
+   },
+   "result": {
+    "ready": false,
+    "requirements": {
+     "kind": "choice",
+     "constraint": "路网查询操作",
+     "role": null,
+     "slot": "query_action",
+     "group": "operation",
+     "options": [
+      "路网整体概况",
+      "查找道路",
+      "道路详情与限速",
+      "查询路口",
+      "查询车道",
+      "查询连接",
+      "对比路网版本",
+      "检查路网",
+      "查看路网图"
+     ],
+     "visible_choices": {}
+    }
+   }
+  },
+  {
+   "turn": 1,
+   "name": "select_task",
+   "before": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": "query_action",
+    "output": null
+   },
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare"
+    },
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 1,
+   "name": "validate_task",
+   "before": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare"
+    },
+    "slot": null,
+    "output": null
+   },
+   "result": {
+    "ready": false,
+    "requirements": {
+     "kind": "resource",
+     "constraint": ".net.xml",
+     "role": "source_network",
+     "selection": "missing",
+     "resource_type": "network"
+    }
+   }
+  },
+  {
+   "turn": 2,
+   "name": "bind_resource",
+   "before": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "waiting_user",
+    "slots": {
+     "query_action": "compare"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare",
+     "network_id": "2aac1d67-2239-58f7-be52-b966c7f249d6"
+    },
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 2,
+   "name": "bind_resource",
+   "before": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare",
+     "network_id": "2aac1d67-2239-58f7-be52-b966c7f249d6"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare",
+     "network_id": "2aac1d67-2239-58f7-be52-b966c7f249d6",
+     "other_network_id": "4956970b-9846-5ce5-bec4-be75ff33193e"
+    },
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 2,
+   "name": "validate_task",
+   "before": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare",
+     "network_id": "2aac1d67-2239-58f7-be52-b966c7f249d6",
+     "other_network_id": "4956970b-9846-5ce5-bec4-be75ff33193e"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare",
+     "network_id": "2aac1d67-2239-58f7-be52-b966c7f249d6",
+     "other_network_id": "4956970b-9846-5ce5-bec4-be75ff33193e",
+     "_network_aliases": [
+      "2aac1d67-2239-58f7-be52-b966c7f249d6",
+      "人民路.net.xml",
+      "人民路.net.xml"
+     ]
+    },
+    "slot": null,
+    "output": null
+   },
+   "result": {
+    "ready": true,
+    "operation": "compare",
+    "next_action": "run_query"
+   }
+  },
+  {
+   "turn": 2,
+   "name": "run_query",
+   "before": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare",
+     "network_id": "2aac1d67-2239-58f7-be52-b966c7f249d6",
+     "other_network_id": "4956970b-9846-5ce5-bec4-be75ff33193e",
+     "_network_aliases": [
+      "2aac1d67-2239-58f7-be52-b966c7f249d6",
+      "人民路.net.xml",
+      "人民路.net.xml"
+     ]
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b88a4c9d968a4623abc2d67e9f6d1405",
+    "skill": "network-query-skill",
+    "op": "compare",
+    "status": "active",
+    "slots": {
+     "query_action": "compare",
+     "network_id": "2aac1d67-2239-58f7-be52-b966c7f249d6",
+     "other_network_id": "4956970b-9846-5ce5-bec4-be75ff33193e",
+     "_network_aliases": [
+      "2aac1d67-2239-58f7-be52-b966c7f249d6",
+      "人民路.net.xml",
+      "人民路.net.xml"
+     ]
+    },
+    "slot": null,
+    "output": null
+   },
+   "result": {
+    "tool": "compare",
+    "result": "{\"identical\": false, \"source_sha256\": \"295df8880219a8df0f6552be8ac922de347a95bf1bb4d9faf2c5dfb0432862ed\", \"other_source_sha256\": \"158bb7e400b59bf0b42bbaac489a469d8d72d1c47f4665c31a8b766391bfc3eb\", \"edges\": {\"added\": [\"A0A1\", \"A0B0\", \"A0bottom0\", \"A0left0\", \"A1A0\", \"A1A2\", \"A1B1\", \"A1left1\", \"A2A1\", \"A2B2\", \"A2left2\", \"A2top0\", \"B0A0\", \"B0B1\", \"B0C0\", \"B0bottom1\", \"B1A1\", \"B1B0\", \"B1B2\", \"B1C1\", \"B2A2\", \"B2B1\", \"B2C2\", \"B2top1\", \"C0B0\", \"C0C1\", \"C0bottom2\", \"C0right0\", \"C1B1\", \"C1C0\", \"C1C2\", \"C1right1\", \"C2B2\", \"C2C1\", \"C2right2\", \"C2top2\", \"bottom0A0\", \"bottom1B0\", \"bottom2C0\", \"left0A0\", \"left1A1\", \"left2A2\", \"right0C0\", \"right1C1\", \"right2C2\", \"top0A2\", \"top1B2\", \"top2C2\"], \"removed\": [\"east\", \"east_reverse\", \"north\", \"north_reverse\", \"south\", \"south_reverse\", \"west\", \"west_reverse\"], \"changed\": []}, \"lanes\": {\"added\": [\":A0_0_0\", \":A0_10_0\", \":A0_11_0\", \":A0_12_0\", \":A0_13_0\", \":A0_1_0\", \":A0_2_0\", \":A0_3_0\", \":A0_4_0\", \":A0_5_0\", \":A0_6_0\", \":A0_7_0\", \":A0_8_0\", \":A0_9_0\", \":A1_0_0\", \":A1_10_0\", \":A1_11_0\", \":A1_12_0\", \":A1_13_0\", \":A1_1_0\", \":A1_2_0\", \":A1_3_0\", \":A1_4_0\", \":A1_5_0\", \":A1_6_0\", \":A1_7_0\", \":A1_8_0\", \":A1_9_0\", \":A2_0_0\", \":A2_10_0\", \":A2_11_0\", \":A2_12_0\", \":A2_13_0\", \":A2_1_0\", \":A2_2_0\", \":A2_3_0\", \":A2_4_0\", \":A2_5_0\", \":A2_6_0\", \":A2_7_0\", \":A2_8_0\", \":A2_9_0\", \":B0_0_0\", \":B0_10_0\", \":B0_11_0\", \":B0_12_0\", \":B0_13_0\", \":B0_1_0\", \":B0_2_0\", \":B0_3_0\", \":B0_4_0\", \":B0_5_0\", \":B0_6_0\", \":B0_7_0\", \":B0_8_0\", \":B0_9_0\", \":B1_0_0\", \":B1_10_0\", \":B1_11_0\", \":B1_12_0\", \":B1_13_0\", \":B1_1_0\", \":B1_2_0\", \":B1_3_0\", \":B1_4_0\", \":B1_5_0\", \":B1_6_0\", \":B1_7_0\", \":B1_8_0\", \":B1_9_0\", \":B2_0_0\", \":B2_10_0\", \":B2_11_0\", \":B2_12_0\", \":B2_13_0\", \":B2_1_0\", \":B2_2_0\", \":B2_3_0\", \":B2_4_0\", \":B2_5_0\", \":B2_6_0\", \":B2_7_0\", \":B2_8_0\", \":B2_9_0\", \":C0_0_0\", \":C0_10_0\", \":C0_11_0\", \":C0_12_0\", \":C0_13_0\", \":C0_1_0\", \":C0_2_0\", \":C0_3_0\", \":C0_4_0\", \":C0_5_0\", \":C0_6_0\", \":C0_7_0\", \":C0_8_0\", \":C0_9_0\", \":C1_0_0\", \":C1_10_0\", \":C1_11_0\", \":C1_12_0\", \":C1_13_0\", \":C1_1_0\", \":C1_2_0\", \":C1_3_0\", \":C1_4_0\", \":C1_5_0\", \":C1_6_0\", \":C1_7_0\", \":C1_8_0\", \":C1_9_0\", \":C2_0_0\", \":C2_10_0\", \":C2_11_0\", \":C2_12_0\", \":C2_13_0\", \":C2_1_0\", \":C2_2_0\", \":C2_3_0\", \":C2_4_0\", \":C2_5_0\", \":C2_6_0\", \":C2_7_0\", \":C2_8_0\", \":C2_9_0\", \"A0A1_0\", \"A0B0_0\", \"A0bottom0_0\", \"A0left0_0\", \"A1A0_0\", \"A1A2_0\", \"A1B1_0\", \"A1left1_0\", \"A2A1_0\", \"A2B2_0\", \"A2left2_0\", \"A2top0_0\", \"B0A0_0\", \"B0B1_0\", \"B0C0_0\", \"B0bottom1_0\", \"B1A1_0\", \"B1B0_0\", \"B1B2_0\", \"B1C1_0\", \"B2A2_0\", \"B2B1_0\", \"B2C2_0\", \"B2top1_0\", \"C0B0_0\", \"C0C1_0\", \"C0bottom2_0\", \"C0right0_0\", \"C1B1_0\", \"C1C0_0\", \"C1C2_0\", \"C1right1_0\", \"C2B2_0\", \"C2C1_0\", \"C2right2_0\", \"C2top2_0\", \"bottom0A0_0\", \"bottom1B0_0\", \"bottom2C0_0\", \"left0A0_0\", \"left1A1_0\", \"left2A2_0\", \"right0C0_0\", \"right1C1_0\", \"right2C2_0\", \"top0A2_0\", \"top1B2_0\", \"top2C2_0\"], \"removed\": [\":n0_0_0\", \":n0_0_1\", \":n0_2_0\", \":n0_2_1\", \":n1_0_0\", \":n1_0_1\", \":n1_2_0\", \":n1_2_1\", \":n2_0_0\", \":n2_0_1\", \":n2_2_0\", \":n2_2_1\", \":n3_0_0\", \":n3_0_1\", \":n3_2_0\", \":n3_2_1\", \"east_0\", \"east_1\", \"east_reverse_0\", \"east_reverse_1\", \"north_0\", \"north_1\", \"north_reverse_0\", \"north_reverse_1\", \"south_0\", \"south_1\", \"south_reverse_0\", \"south_reverse_1\", \"west_0\", \"west_1\", \"west_reverse_0\", \"west_reverse_1\"], \"changed\": []}, \"junctions\": {\"added\": [\":A0_12_0\", \":A0_13_0\", \":A1_12_0\", \":A1_13_0\", \":A2_12_0\", \":A2_13_0\", \":B0_12_0\", \":B0_13_0\", \":B1_12_0\", \":B1_13_0\", \":B2_12_0\", \":B2_13_0\", \":C0_12_0\", \":C0_13_0\", \":C1_12_0\", \":C1_13_0\", \":C2_12_0\", \":C2_13_0\", \"A0\", \"A1\", \"A2\", \"B0\", \"B1\", \"B2\", \"C0\", \"C1\", \"C2\", \"bottom0\", \"bottom1\", \"bottom2\", \"left0\", \"left1\", \"left2\", \"right0\", \"right1\", \"right2\", \"top0\", \"top1\", \"top2\"], \"removed\": [\"n0\", \"n1\", \"n2\", \"n3\"], \"changed\": []}, \"connections\": {\"added_count\": 234, \"removed_count\": 32}, \"location_changed\": true, \"osm_names_changed\": false}",
+    "totals": {},
+    "chart": false,
+    "map": false
+   }
+  }
+ ],
+ "errors": [],
+ "sid": "9734a0bc-290f-417f-851e-b46c75f1219b",
+ "ended": true
+}

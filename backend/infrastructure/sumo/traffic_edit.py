@@ -11,7 +11,7 @@ from copy import deepcopy
 from fractions import Fraction
 from functools import cache
 from itertools import chain, count
-from math import ceil
+from .traffic_common import conditional_poisson
 from pathlib import Path
 
 from backend.infrastructure.logging import logger
@@ -150,15 +150,6 @@ class InsufficientVehicles(ValueError):
     """Keep the current filters when asking for a smaller number."""
 
 
-def _conditional_poisson(rng, size, begin, end):
-    # Given N arrivals of a homogeneous Poisson process, the times are
-    # sorted independent uniform draws. SUMO stores time in milliseconds.
-    start, stop = (ceil(Fraction(str(t)) * 1000) for t in (begin, end))
-    if start >= stop:
-        raise ValueError('发车时段内没有可用的毫秒时刻，请调整开始或结束时间。')
-    return sorted(rng.randrange(start, stop) / 1000 for _ in range(size))
-
-
 class _Edit:
     """Keep a sparse set of replacements. Never mutate the catalog during preview."""
 
@@ -282,7 +273,7 @@ class _Edit:
         if not path:
             raise ValueError(f'指定起终点对 {kind} 不可达，请核对道路方向与通行权限。')
         edges = ' '.join(edge.getID() for edge in path)
-        for depart in _conditional_poisson(self.rng, size, begin, end):
+        for depart in conditional_poisson(self.rng, size, begin, end):
             item = ET.Element('vehicle', id=self._id('edit'), type=self._type(kind), depart=f'{depart:.3f}',
                               departLane='best')
             ET.SubElement(item, 'route', edges=edges)
@@ -458,6 +449,32 @@ def preview_edit(catalog: DemandCatalog, options: dict) -> dict:
     return _Edit(catalog, options).plan()
 
 
+def _verify_changes(edit, actual):
+    """Re-read the output, including every vehicle outside the selected subset."""
+    before = {v.id: v for v in edit.catalog.vehicles}
+    after = {v.id: v for v in actual.vehicles}
+    added = {item.get('id') for _, item in edit.added}
+    if (len(after) != len(actual.vehicles) or before.keys() - after.keys() != edit.removed
+            or after.keys() - before.keys() != added):
+        raise ValueError('实际新增或删除的车辆 ID 与修改计划不符')
+    avoided = set(edit.meta.get('matched_edges', []))
+    for vid in before.keys() & after.keys():
+        old, new = before[vid], after[vid]
+        changed = vid in edit.replacements
+        if (old.depart, old.origin, old.destination) != (new.depart, new.origin, new.destination):
+            raise ValueError('存量车辆出发时间或起终点意外改变')
+        if changed and edit.op == 'reroute':
+            if not avoided.intersection(old.edges) or not new.edges or avoided.intersection(new.edges):
+                raise ValueError('绕行目标或实际路线与避让道路不符')
+        elif new.edges != old.edges:
+            raise ValueError('非绕行车辆路线意外改变')
+        if changed and edit.op == 'redistribute_vehicle_mix':
+            if new.type_id != edit.replacements[vid].get('type'):
+                raise ValueError('实际车型与分配计划不符')
+        elif (old.vclass, old.type_id) != (new.vclass, new.type_id):
+            raise ValueError('非车型调整对象的车型意外改变')
+
+
 async def edit_demand(catalog: DemandCatalog, options: dict, output_file, runtime) -> dict:
     """Write exclusively to the caller's staging path and validate those exact bytes."""
     await asyncio.to_thread(catalog.check_sources)
@@ -471,6 +488,7 @@ async def edit_demand(catalog: DemandCatalog, options: dict, output_file, runtim
     if (actual.network_sha256 != catalog.network_sha256 or len(actual.vehicles) != result['vehicle_count']
             or ('after_mix' in result and Counter(v.vclass for v in actual.vehicles) != result['after_mix'])):
         raise ValueError('修改后的路网、车辆数或车型分布与预览不一致，已停止发布。')
+    await asyncio.to_thread(_verify_changes, edit, actual)
     if 'route_view' in result:
         result['route_view'] = await asyncio.to_thread(edit.route_view, actual)
         if route_digest(result['route_view']) != result['route_plan_sha256']:

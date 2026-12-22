@@ -240,7 +240,7 @@ def _geojson(data: bytes):
         boxes.append(box)
         zone = _zone_id(feature)
         if zone is not None:
-            zones[zone] = merge_boxes([zones[zone], box]) if zone in zones else box
+            zones[zone] = None
     return merge_boxes(boxes), zones, len(features)
 
 
@@ -336,7 +336,7 @@ def _shapefile(data: bytes):
             boxes.append(box)
             zone = _zone_id({"properties": item.record.as_dict()})
             if zone is not None:
-                zones[zone] = merge_boxes([zones[zone], box]) if zone in zones else box
+                zones[zone] = None
         reader.close()
         return merge_boxes(boxes), zones, len(boxes)
     except ValueError:
@@ -361,7 +361,7 @@ def parse_upload(data: bytes, suffix: str) -> dict:
     if zones:
         modes.append("taz_extent")
     return {"kind": kind, "bbox": box, "available_modes": modes, "zone_ids": list(zones),
-            "feature_count": count, "crs": "EPSG:4326", "zones": zones}
+            "feature_count": count, "crs": "EPSG:4326"}
 
 
 def upload_limit(filename):

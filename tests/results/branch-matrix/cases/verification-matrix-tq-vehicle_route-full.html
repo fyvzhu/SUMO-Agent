@@ -1,0 +1,544 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUMO Agent 对话实测</title><style>
+body{font:16px/1.65 system-ui,'Microsoft YaHei',sans-serif;background:#f4f7fa;color:#132d44;max-width:1200px;margin:auto;padding:24px}
+h1{margin-bottom:4px;font-size:29px}h2{font-size:22px}small,code{color:#536679;display:block}a{color:#036480;text-decoration:none}a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;background:white}td,th{border:1px solid #dbe4e9;padding:9px;text-align:left}
+th{background:#16354b;color:white;position:sticky;top:0}td:first-child{width:24%}td{width:19%;vertical-align:top}
+.good,.bad,.partial{display:block;font-weight:600}.good{color:#007153}.bad{color:#ab303d}.partial{color:#9d5000}
+pre{font:14px/1.65 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f9;padding:13px}
+section,article{padding:15px 23px;border:1px solid #d8e3eb;background:white;border-radius:10px;margin:15px 0}summary{cursor:pointer;color:#006a7f}
+img{width:100%;height:auto}strong{color:#055f57}nav a{margin-right:12px}details{margin:10px 0}
+@media(max-width:760px){body{padding:7px;font-size:13px}td,th{padding:4px;overflow-wrap:anywhere}table{table-layout:fixed}section,article{padding:8px}}
+</style><body><a href="../verification.html#matrix-tq-vehicle_route-full">← 返回矩阵</a><h1>车流查询 · 车辆路线 · 完整参数</h1><code>tq-vehicle_route-full</code><nav><a href="#auditV2">auditV2</a></nav><h2 id="auditV2">auditV2 · 通过</h2><span class="good"></span><a href="../auditV2/tq-vehicle_route-full.json">完整 JSON 记录</a> · 10 次模型返回 · 1 轮输入<article><strong>用户 · 第 1 轮</strong><pre>查询车流中某辆车的行驶路线。使用本次附件路网和车流，车辆ID是 car0</pre><small>grid.net.xml、morning.rou.xml</small><h3>聊天正文</h3><pre>查询完成。车辆 **car0** 的规划行驶路线如下：
+
+- **车辆类型**：DEFAULT_VEHTYPE（passenger，小型客车）
+- **计划发车时间**：0 秒
+- **路线长度**：共 4 段道路
+
+**完整路线**：
+1. A0A1
+2. A1B1
+3. B1B2
+4. B2C2
+
+该结果基于您提供的路网文件 `grid.net.xml`（21 个节点、48 条边）和车流文件 `morning.rou.xml`（12 辆车）的计划路线统计。</pre><details><summary>展开浏览器中的可见文字</summary><pre>查询完成。车辆 car0 的规划行驶路线如下：
+
+车辆类型：DEFAULT_VEHTYPE（passenger，小型客车）
+计划发车时间：0 秒
+路线长度：共 4 段道路
+
+完整路线：
+
+A0A1
+A1B1
+B1B2
+B2C2
+
+该结果基于您提供的路网文件 grid.net.xml（21 个节点、48 条边）和车流文件 morning.rou.xml（12 辆车）的计划路线统计。</pre></details><details><summary>展开前端处理记录和媒体类型</summary><pre>[
+  {
+    &quot;elapsed_ms&quot;: 39500,
+    &quot;current&quot;: null,
+    &quot;steps&quot;: [
+      {
+        &quot;title&quot;: &quot;阅读车流查询指南&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;选择任务&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;车流查询&quot;
+      },
+      {
+        &quot;title&quot;: &quot;记录参数&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;attention&quot;,
+        &quot;detail&quot;: &quot;有待绑定的附件&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核对文件用途并绑定&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核对文件用途并绑定&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;参数已就绪&quot;
+      },
+      {
+        &quot;title&quot;: &quot;查询资源&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      }
+    ]
+  },
+  [
+    &quot;chart&quot;
+  ]
+]</pre></details><details><summary>发送中截图</summary><a href="../auditV2/tq-vehicle_route-full-1pending.jpg"><img loading="lazy" src="../auditV2/tq-vehicle_route-full-1pending.jpg" alt="发送中"></a></details><details><summary>回复截图</summary><a href="../auditV2/tq-vehicle_route-full-1reply.jpg"><img loading="lazy" src="../auditV2/tq-vehicle_route-full-1reply.jpg" alt="回复"></a></details><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 9.7,
+    &quot;id&quot;: &quot;lc_run--01a29d36-0f1b-75be-b953-d1644c8f338d-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;read_file&quot;,
+        &quot;args&quot;: {
+          &quot;file_path&quot;: &quot;/skills/traffic-query-skill/SKILL.md&quot;
+        },
+        &quot;id&quot;: &quot;call_09802a0e376a4760b3d35316&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 6601,
+      &quot;output_tokens&quot;: 35,
+      &quot;total_tokens&quot;: 6636,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 5.34,
+    &quot;id&quot;: &quot;lc_run--01a29d36-3530-779f-b9b4-a7252ee30a7a-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;select_task&quot;,
+        &quot;args&quot;: {
+          &quot;name&quot;: &quot;traffic-query-skill&quot;,
+          &quot;operation&quot;: &quot;vehicle_route&quot;,
+          &quot;intent&quot;: &quot;new&quot;
+        },
+        &quot;id&quot;: &quot;call_58fac57462f64e4f80697dac&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 7512,
+      &quot;output_tokens&quot;: 53,
+      &quot;total_tokens&quot;: 7565,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.16,
+    &quot;id&quot;: &quot;lc_run--01a29d36-4a50-70b7-bcf6-5317c1160fad-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;update_task&quot;,
+        &quot;args&quot;: {
+          &quot;vehicle_id&quot;: &quot;car0&quot;
+        },
+        &quot;id&quot;: &quot;call_b9ce681ff9a6462e9b84e92b&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 8644,
+      &quot;output_tokens&quot;: 28,
+      &quot;total_tokens&quot;: 8672,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.45,
+    &quot;id&quot;: &quot;lc_run--01a29d36-52e1-717a-8121-b566471f1e00-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_12858d30932448fda0697222&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9112,
+      &quot;output_tokens&quot;: 14,
+      &quot;total_tokens&quot;: 9126,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.38,
+    &quot;id&quot;: &quot;lc_run--01a29d36-608d-7050-b8a0-4ab85fcda2f2-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;bind_resource&quot;,
+        &quot;args&quot;: {
+          &quot;resource_id&quot;: &quot;bfff035b420f4e2e8202171affc7eaed&quot;,
+          &quot;role&quot;: &quot;source_network&quot;
+        },
+        &quot;id&quot;: &quot;call_c299ef3c4c044170a6bce05a&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9229,
+      &quot;output_tokens&quot;: 65,
+      &quot;total_tokens&quot;: 9294,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.12,
+    &quot;id&quot;: &quot;lc_run--01a29d36-700d-7626-8324-28e2a8a97b14-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;bind_resource&quot;,
+        &quot;args&quot;: {
+          &quot;resource_id&quot;: &quot;d5d911f67a494407a685d580e8da902f&quot;,
+          &quot;role&quot;: &quot;source_demand&quot;
+        },
+        &quot;id&quot;: &quot;call_e8f9cb6c49d44a00abfcb124&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9496,
+      &quot;output_tokens&quot;: 70,
+      &quot;total_tokens&quot;: 9566,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.48,
+    &quot;id&quot;: &quot;lc_run--01a29d36-7c65-7367-b97a-25fccafc4ad3-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_65f156e86c30437cac464b31&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9676,
+      &quot;output_tokens&quot;: 14,
+      &quot;total_tokens&quot;: 9690,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.86,
+    &quot;id&quot;: &quot;lc_run--01a29d36-8671-7011-b2bf-8aa89750a81f-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;run_query&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_2be4b39e1bb24499b1d12796&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9735,
+      &quot;output_tokens&quot;: 7,
+      &quot;total_tokens&quot;: 9742,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.72,
+    &quot;id&quot;: &quot;lc_run--01a29d36-9210-77dd-914c-da859b589186-0&quot;,
+    &quot;text&quot;: &quot;查询完成。车辆 **car0** 的规划行驶路线如下：\n\n- **车辆类型**：DEFAULT_VEHTYPE（passenger，小型客车）\n- **计划发车时间**：0 秒\n- **路线长度**：共 4 段道路\n\n**完整路线**：\n1. A0A1\n2. A1B1\n3. B1B2\n4. B2C2\n\n该结果基于您提供的路网文件 `grid.net.xml`（21 个节点、48 条边）和车流文件 `morning.rou.xml`（12 辆车）的计划路线统计。&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9892,
+      &quot;output_tokens&quot;: 137,
+      &quot;total_tokens&quot;: 10029,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.11,
+    &quot;id&quot;: &quot;lc_run--01a29d36-a09e-75dc-8783-173b1082bd4e-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_ca11a42d309c4584b5b95e4a&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 1428,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 1486,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  }
+]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  {},
+  [],
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;select_task&quot;,
+    &quot;before&quot;: {},
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;update_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: false,
+      &quot;unbound_input&quot;: true,
+      &quot;candidates&quot;: {
+        &quot;bfff035b420f4e2e8202171affc7eaed&quot;: [
+          &quot;source_network&quot;
+        ],
+        &quot;d5d911f67a494407a685d580e8da902f&quot;: [
+          &quot;source_demand&quot;
+        ]
+      }
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;bind_resource&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;,
+        &quot;network_id&quot;: &quot;1a5af004-3ea4-55e4-9c9a-fe405ebcb0e8&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;bind_resource&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;,
+        &quot;network_id&quot;: &quot;1a5af004-3ea4-55e4-9c9a-fe405ebcb0e8&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;,
+        &quot;network_id&quot;: &quot;1a5af004-3ea4-55e4-9c9a-fe405ebcb0e8&quot;,
+        &quot;demand_id&quot;: &quot;2e7f2c4d77be4820bea085e45a7add9a&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;,
+        &quot;network_id&quot;: &quot;1a5af004-3ea4-55e4-9c9a-fe405ebcb0e8&quot;,
+        &quot;demand_id&quot;: &quot;2e7f2c4d77be4820bea085e45a7add9a&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;,
+        &quot;network_id&quot;: &quot;1a5af004-3ea4-55e4-9c9a-fe405ebcb0e8&quot;,
+        &quot;demand_id&quot;: &quot;2e7f2c4d77be4820bea085e45a7add9a&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: true,
+      &quot;operation&quot;: &quot;vehicle_route&quot;,
+      &quot;next_action&quot;: &quot;run_query&quot;
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;run_query&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;,
+        &quot;network_id&quot;: &quot;1a5af004-3ea4-55e4-9c9a-fe405ebcb0e8&quot;,
+        &quot;demand_id&quot;: &quot;2e7f2c4d77be4820bea085e45a7add9a&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;2e142d1612c449b2a93f23e6a00a32f8&quot;,
+      &quot;skill&quot;: &quot;traffic-query-skill&quot;,
+      &quot;op&quot;: &quot;vehicle_route&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;traffic_query_action&quot;: &quot;vehicle_route&quot;,
+        &quot;vehicle_id&quot;: &quot;car0&quot;,
+        &quot;network_id&quot;: &quot;1a5af004-3ea4-55e4-9c9a-fe405ebcb0e8&quot;,
+        &quot;demand_id&quot;: &quot;2e7f2c4d77be4820bea085e45a7add9a&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;tool&quot;: &quot;vehicle_route&quot;,
+      &quot;result&quot;: &quot;车辆 car0（DEFAULT_VEHTYPE，passenger）计划发车 0 秒。计划路线共 4 段。\nA0A1 → A1B1 → B1B2 → B2C2&quot;,
+      &quot;totals&quot;: {
+        &quot;vehicle_count&quot;: 12
+      },
+      &quot;chart&quot;: true,
+      &quot;map&quot;: false
+    }
+  }
+]</pre></details></article></body></html>

@@ -16,6 +16,15 @@ def normalize_query_targets(parameters,catalog):
     edge_ids=parameters.edge_ids
     lane_ids=parameters.lane_ids
     operation=parameters.operation
+    if not edge_ids and not lane_ids and operation in {'road_details','lane_details','connections'}:
+        if parameters.road_name in catalog.edges:
+            edge_ids = [parameters.road_name]
+            parameters = parameters.model_copy(update={'road_name':None})
+        elif parameters.road_name in catalog.lanes:
+            lane_ids = [parameters.road_name]
+            parameters = parameters.model_copy(update={'road_name':None})
+            if operation == 'road_details':
+                operation = 'lane_details'
     if operation == 'visualize' and (parameters.road_name or any(v is not None for v in
             (parameters.center_lon, parameters.center_lat, parameters.radius_m))):
         selection = catalog.search_roads(parameters.road_name, edge_ids or None,
@@ -51,6 +60,15 @@ async def execute_query(parameters, catalog=None, sumo_home=''):
     label = QUERY_LABELS.get(operation, operation)
     logger.debug('[查询准备] {} 路网版本 {}', label, catalog.source_sha256)
     result = await _dispatch(parameters, catalog, sumo_home)
+    if operation == 'connections' and 'matches' in result and 'groups' not in result:
+        rows = result['matches']
+        if result['total'] != len(rows):
+            raise ValueError('连接结果总数不一致')
+        if parameters.junction_id:
+            inbound = {key for key, edge in catalog.all_edges.items() if edge.get('to') == parameters.junction_id}
+            outbound = {key for key, edge in catalog.all_edges.items() if edge.get('from') == parameters.junction_id}
+            if any(row.get('from') not in inbound and row.get('to') not in outbound for row in rows):
+                raise ValueError('发现指定路口以外的连接')
     if operation == 'summary':
         logger.info('[路网查询] 已读取路网概况，路口 {} 个，道路 {} 条，车道 {} 条。',
                     result['junction_count'], result['edge_count'], result['lane_count'])

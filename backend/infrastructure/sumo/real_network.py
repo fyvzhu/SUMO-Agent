@@ -324,6 +324,8 @@ async def generate_real_network(
             'osm_attribution': ATTRIBUTION, 'osm_license': 'ODbL 1.0', 'osm_copyright_url': LICENSE_URL,
         }
         run.finish(metadata)
+        net_path = run.directory / net_path.name
+        osm_path = run.directory / osm_path.name
         return SkillResult({'osm': osm_path, 'network': net_path, 'metadata': run.manifest_path,
                             'log': run.manifest_path}, metadata)
     except (Exception, asyncio.CancelledError) as exc:

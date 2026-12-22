@@ -99,6 +99,24 @@ def _resolve(parameters, root):
     return edges, lanes, nodes
 
 
+def _permission_change(lane, parameters):
+    """A restriction is incremental unless a full replacement was requested."""
+    if parameters.allow is not None:
+        return 'allow', parameters.allow
+    requested = set(parameters.disallow)
+    if parameters.permission_mode == 'replace':
+        return 'disallow', sorted(requested)
+    restricted = parameters.permission_mode != 'remove'
+    white = lane.get('allow', '').split()
+    if white and 'all' not in white:
+        permitted = set(white) - requested if restricted else set(white) | requested
+        return ('allow', sorted(permitted)) if permitted else ('disallow', ['all'])
+    banned = set(lane.get('disallow', '').split())
+    if 'all' in banned and not restricted:
+        return 'allow', sorted(requested)
+    return 'disallow', sorted(banned | requested if restricted else banned - requested)
+
+
 def _change_attributes(parameters, source, candidate):
     # These edits require no junction or signal reconstruction. In particular,
     # netconvert would re-evaluate right of way from speeds and lane counts.
@@ -113,10 +131,11 @@ def _change_attributes(parameters, source, candidate):
             if parameters.operation == 'set_speed':
                 lane.set('speed', str(parameters.speed_kmh/3.6))
             else:
+                attr, classes = _permission_change(lane, parameters)
                 lane.attrib.pop('allow',None)
                 lane.attrib.pop('disallow',None)
-                attr = 'allow' if parameters.allow is not None else 'disallow'
-                lane.set(attr,' '.join(getattr(parameters,attr)))
+                if classes:
+                    lane.set(attr, ' '.join(classes))
     ET.ElementTree(edited).write(candidate,encoding='utf-8',xml_declaration=True)
     logger.info('[属性修改] 已完成{}，涉及 {} 条道路，保留原路口与信号方案。', EDIT_LABELS[parameters.operation], len(selected))
     return dict(operation=parameters.operation, edge_ids=sorted(selected),
@@ -422,7 +441,7 @@ def _check_lanes(before, after, selected, count):
     logger.info('[连接核对] 已核对 {} 条目标道路和 {} 组通行方向，未改变无关道路连接。',len(selected),len(old))
 
 
-def _check_edit_scope(parameters, plan, diff, final, source=None):
+def _check_edit_scope(parameters, plan, diff, final, source):
     """Check the requested result independently of sampled route quality."""
     if (set(diff['added_edges']) != set(plan.get('added_edge_ids', ()))
             or set(diff['deleted_edges']) != set(plan.get('removed_edge_ids', ()))):
@@ -437,18 +456,26 @@ def _check_edit_scope(parameters, plan, diff, final, source=None):
     if parameters.operation in ('set_speed', 'set_permissions'):
         if diff['changed_edges'].keys() - set(plan['edge_ids']):
             raise ValueError('检测到目标以外的道路属性变化，未发布修改。')
+        original = {l.get('id'): l for e in _edges(source).values() for l in e.findall('lane')}
+        if set(original) != {l.get('id') for e in _edges(final).values() for l in e.findall('lane')}:
+            raise ValueError('属性修改不能增删车道')
         for eid, edge in _edges(final).items():
-            if eid not in plan['edge_ids']:
-                continue
             for lane in edge.findall('lane'):
+                before = original[lane.get('id')]
                 if eid not in parameters.edge_ids and lane.get('id') not in parameters.lane_ids:
+                    if before.attrib != lane.attrib:
+                        raise ValueError('非目标车道被修改，拒绝发布')
                     continue
+                allowed = {'speed'} if parameters.operation == 'set_speed' else {'allow', 'disallow'}
+                if any(before.get(k) != lane.get(k) for k in (before.attrib.keys() | lane.attrib.keys()) - allowed):
+                    raise ValueError('目标车道的无关属性发生变化')
                 if parameters.operation == 'set_speed':
                     if abs(float(lane.get('speed')) - parameters.speed_kmh / 3.6) > 0.005:
                         raise ValueError('目标车道限速与指定值不一致。')
                 else:
-                    attr = 'allow' if parameters.allow is not None else 'disallow'
-                    if set(lane.get(attr, '').split()) != set(getattr(parameters, attr)):
+                    attr, classes = _permission_change(before, parameters)
+                    if (set(lane.get(attr, '').split()) != set(classes)
+                            or lane.get('allow' if attr == 'disallow' else 'disallow')):
                         raise ValueError('目标车道通行权限与指定值不一致。')
     elif parameters.operation == 'set_connections':
         links = {_connection_key(c) for c in final.iterfind('connection')}

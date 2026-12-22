@@ -1,11 +1,14 @@
+import asyncio
+import json
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from backend.infrastructure.logging import logger
 from backend.api.schema import ChatResponse, ChatRequest, ChatBotMessage, ChatObject
 from backend.domain.messages import UserMessage, MessageType, FocusedObject, ProcessResult
 from backend.api.dependencies import get_dialogue_service
 from backend.service.dialogue_service import DialogueService
 from backend.api.schema import ChatMessageResponse
-from backend.task.flow.uploads import upload_for_history
 from backend.api.identity import UserIdentityRequest, validated_owner
 
 router = APIRouter()
@@ -33,27 +36,66 @@ async def delete_session(session_id:str, user_id:str=Depends(validated_owner),
         raise HTTPException(404,str(exc)) from exc
 
 
-# 1. 定义路由接口
+class ChatStream(StreamingResponse):
+    """Keep the request-scoped session alive through commit even if the reader leaves."""
+
+    def __init__(self, run):
+        self.run = run
+        self.frames = asyncio.Queue()
+        super().__init__(self.events(), media_type='text/event-stream',
+                         headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
+
+    async def produce(self):
+        def notify(progress):
+            self.frames.put_nowait(('progress', progress))
+
+        try:
+            result = await self.run(notify)
+            self.frames.put_nowait(('final', result.model_dump(mode='json')))
+        except HTTPException as exc:
+            self.frames.put_nowait(('error', {'status': exc.status_code, 'detail': exc.detail}))
+        except Exception as exc:
+            logger.error('[对话流] 处理失败 type={}', type(exc).__name__)
+            self.frames.put_nowait(('error', {'status': 500, 'detail': '对话未完成，请使用原消息重试。'}))
+
+    async def events(self):
+        yield ': connected\n\n'
+        while True:
+            try:
+                name, data = await asyncio.wait_for(self.frames.get(), timeout=12)
+            except TimeoutError:
+                yield ': keep-alive\n\n'
+                continue
+            yield f'event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n'
+            if name in ('final', 'error'):
+                return
+
+    async def __call__(self, scope, receive, send):
+        worker = asyncio.create_task(self.produce())
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # A disconnected client can retry the same message_id without resubmitting a write.
+            await worker
 
 
-@router.post("/api/chat")
-async def chat_endpoint(
-        chat_request: ChatRequest,
-        service: DialogueService = Depends(get_dialogue_service)
-) -> ChatResponse:
-    # 1. 处理输入接口模型
+@router.post('/api/chat', responses={200: {'content': {'text/event-stream': {}}}})
+async def chat_endpoint(chat_request: ChatRequest, request: Request,
+                        service: DialogueService = Depends(get_dialogue_service)) -> ChatResponse:
     user_message = _build_user_message(chat_request)
 
-    try:
-        process_result: ProcessResult = await service.handle_message(user_message)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except (ConnectionError, TimeoutError) as exc:
-        raise HTTPException(503, '任务提交暂时失败，请使用相同消息 ID 重试。') from exc
+    async def run(notify=None):
+        try:
+            return _build_chat_response(await service.handle_message(user_message, notify=notify))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (ConnectionError, TimeoutError) as exc:
+            raise HTTPException(503, '任务提交暂时失败，请使用相同消息 ID 重试。') from exc
 
-
-    # 3. 处理输出接口模型
-    return _build_chat_response(process_result)
+    # API clients may request just the committed result. Both representations run the same graph.
+    if 'text/event-stream' in request.headers.get('accept', ''):
+        return ChatStream(run)
+    return await run()
 
 
 @router.get("/api/chat/history", response_model=ChatMessageResponse)
@@ -84,6 +126,7 @@ def _build_user_message(chat_request: ChatRequest) -> UserMessage:
         message_id=chat_request.message_id if chat_request.message_id else str(uuid.uuid4()),
         type=MessageType.TEXT if chat_request.text else MessageType.OBJECT,
         text=chat_request.text,
+        attachments=[a.model_dump() for a in chat_request.attachments],
         interaction_id=chat_request.interaction_id,
         session_id=chat_request.session_id,
         object=FocusedObject(
@@ -104,8 +147,7 @@ def _build_chat_response(process_result: ProcessResult) -> ChatResponse:
         message_id=process_result.message_id,
         messages=[
             ChatBotMessage(
-                text=bot_msg.text,
-                upload=upload_for_history(bot_msg.upload),
+                text=bot_msg.text, progress=bot_msg.progress,
                 interaction=bot_msg.interaction, visualization=bot_msg.visualization, chart=bot_msg.chart,
                 object=ChatObject(
                     type=bot_msg.object.type,

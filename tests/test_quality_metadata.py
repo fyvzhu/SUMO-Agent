@@ -34,11 +34,8 @@ class QualityMetadataTests(unittest.TestCase):
         row = SimpleNamespace(id='one', network_id='net', request_id='req', progress='completed',
                               created_at=None, updated_at=None, started_at=None, finished_at=None,
                               status='SUCCESS', error=None, parameters_json='{"network_type":"real"}')
-        for status, hint in [('pass','通过必要校验'), ('advisory','通行受限'), ('review_required','需复核')]:
-            msg = job_view(row, quality=status)['notification']
-            self.assertIn(hint, msg)
-            self.assertNotIn('重试', msg)
-            self.assertNotIn('失败', msg)
+        for status in ('pass','advisory','review_required'):
+            self.assertEqual(status,job_view(row,quality=status)['quality'])
 
     def test_grid_has_no_osm_attribution(self):
         result=public_metadata({'network_type':'simplified','validated':True,'quality_status':'pass'})

@@ -13,8 +13,8 @@ from helpers import JobCase
 import httpx
 import json
 from sqlalchemy import select
-from backend.model.network_record import NetworkRecord
-from backend.model.job_record import JobRecord
+from backend.persistence.models.network_record import NetworkRecord
+from backend.persistence.models.job_record import JobRecord
 
 
 class BackgroundResilienceTests(unittest.IsolatedAsyncioTestCase):

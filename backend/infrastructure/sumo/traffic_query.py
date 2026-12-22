@@ -190,7 +190,7 @@ def _usage(catalog, vehicles, road):
             total += 1
             counts.update(matched)
     text = f"{road} 匹配 {len(ids)} 个路段。有明确路线的车辆中，计划途经该道路的共 {total} 辆，同车只计一次。"
-    return text + _path_note(vehicles), _edges(catalog.net, "edge", "所选路段及计划途经车辆数", counts)
+    return text + _path_note(vehicles), _edges(catalog.net, "edge", "所选路段及计划途经车辆数", counts), total
 
 
 def _route(net, vehicles, identifier):
@@ -276,4 +276,13 @@ def query_demand(catalog, options: dict) -> dict:
             result = _turns(net, vehicles, required("junction_id", "路口 ID"), (options.get("approach") or "").strip())
         case _:
             raise ValueError("不支持该车流查询。")
-    return {"text": result[0], "chart": result[1]}
+    chart = result[1]
+    if options.get("operation") in {"vehicle_types", "time_distribution"}:
+        expected = len(vehicles) if options["operation"] == "vehicle_types" else sum(
+            v.depart is not None for v in vehicles)
+        if sum(item["count"] for item in (chart or {}).get("items", [])) != expected:
+            raise ValueError("车流分组汇总与源文件不一致")
+    totals = {"vehicle_count": len(vehicles)}
+    if options.get("operation") == "edge_usage":
+        totals["matching_vehicles"] = result[2]
+    return {"text": result[0], "chart": chart, "totals": totals}

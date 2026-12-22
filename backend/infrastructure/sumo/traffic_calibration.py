@@ -261,18 +261,23 @@ def write_cache(directory, key, payload):
 
 
 def sampled_routes(parameters, pool, rate, path, *, begin=None, end=None, max_vehicles=None):
-    from .traffic_common import demand_root, departures, poisson_departures
+    from .traffic_common import conditional_poisson, demand_root, departures, poisson_departures
     from .traffic_io import write
     begin = parameters.begin if begin is None else begin
     end = parameters.end if end is None else end
     p = parameters.model_copy(update={'begin':begin,'end':end,'vehicle_count':None,'rate_vph':rate})
     rng = random.Random(parameters.seed)
     if p.method == 'random':
-        times = poisson_departures(begin, end, rate, rng, max_vehicles)
+        if parameters.vehicle_count is not None:
+            if max_vehicles is not None and parameters.vehicle_count > max_vehicles:
+                raise ValueError('请求数量超过本次车辆预算')
+            times = conditional_poisson(rng, parameters.vehicle_count, begin, end)
+        else:
+            times = poisson_departures(begin, end, rate, rng, max_vehicles)
         # Keep the same OD sequence when varying only the arrival intensity.
         rng = random.Random(f'route:{parameters.seed}')
     else:
-        times = departures(p, None, rng, rate=rate)
+        times = departures(p, rng, rate=rate)
     if max_vehicles is not None and len(times)>max_vehicles:
         raise ValueError('实际泊松样本超过标定车辆预算，未截断样本或启动试跑')
     root = demand_root(p)

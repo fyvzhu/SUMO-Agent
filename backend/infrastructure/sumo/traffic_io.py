@@ -100,13 +100,16 @@ def inspect_input(data,name,role):
     if role=='zones' and (data.startswith(b'PK') or Path(name).suffix.lower() in {'.json','.geojson'}):
         from backend.uploads.parsing import parse_upload
         parsed=parse_upload(data,Path(name).suffix.lower())
-        return {'format':parsed['kind'],'records':parsed['feature_count']}
+        return {'format':parsed['kind'],'records':parsed['feature_count'], 'bbox':parsed['bbox'], 'crs':parsed['crs']}
     text=data.decode('utf-8-sig');reader=csv.DictReader(io.StringIO(text),delimiter=';' if text.splitlines()[0].count(';')>text.splitlines()[0].count(',') else ',')
     fields=reader.fieldnames
     if not fields or len(set(fields))!=len(fields):raise ValueError('CSV 缺少或重复表头')
     count=0
-    for row in reader:
-        if None in row or any(v is None for v in row.values()):raise ValueError('CSV 列数不符')
-        count+=1
+    try:
+        for row in reader:
+            if None in row or any(v is None for v in row.values()):raise ValueError('CSV 列数不符')
+            count+=1
+    except csv.Error as exc:
+        raise ValueError('CSV 数据行格式有误。') from exc
     if not count:raise ValueError('文件没有数据记录')
     return {'format':'csv','records':count,'columns':fields}

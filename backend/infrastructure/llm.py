@@ -12,15 +12,24 @@ class ModelConfigurationError(RuntimeError):
 
 
 @lru_cache(maxsize=1)
+def _configure_harness():
+    # Keep the domain agent single. No general-purpose delegate may bypass its tools.
+    from deepagents import (GeneralPurposeSubagentProfile, HarnessProfile, register_harness_profile)
+    register_harness_profile(f'openai:{settings.llm_model}', HarnessProfile(
+        general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
+    ))
+
+
 def get_llm() -> BaseChatModel:
     if not settings.llm_model or not settings.llm_api_key:
         raise ModelConfigurationError('尚未配置 LLM_MODEL 和 LLM_API_KEY，请在根目录 .env 中填写。')
     options = {}
-    # Qwen thinking is unnecessary for routing and can exceed the request deadline.
+    # Keep tool calls inside the turn deadline, without requesting private reasoning.
     if settings.llm_model.lower().startswith('qwen'):
         options['extra_body'] = {'enable_thinking': False}
+    _configure_harness()
     return init_chat_model(
         model=settings.llm_model, model_provider='openai',
         api_key=settings.llm_api_key, base_url=settings.llm_base_url,
-        temperature=0, timeout=60, max_retries=1, **options,
+        temperature=0, timeout=60, max_retries=2, **options,
     )

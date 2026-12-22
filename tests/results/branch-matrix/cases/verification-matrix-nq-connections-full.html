@@ -1,0 +1,393 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUMO Agent 对话实测</title><style>
+body{font:16px/1.65 system-ui,'Microsoft YaHei',sans-serif;background:#f4f7fa;color:#132d44;max-width:1200px;margin:auto;padding:24px}
+h1{margin-bottom:4px;font-size:29px}h2{font-size:22px}small,code{color:#536679;display:block}a{color:#036480;text-decoration:none}a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;background:white}td,th{border:1px solid #dbe4e9;padding:9px;text-align:left}
+th{background:#16354b;color:white;position:sticky;top:0}td:first-child{width:24%}td{width:19%;vertical-align:top}
+.good,.bad,.partial{display:block;font-weight:600}.good{color:#007153}.bad{color:#ab303d}.partial{color:#9d5000}
+pre{font:14px/1.65 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f9;padding:13px}
+section,article{padding:15px 23px;border:1px solid #d8e3eb;background:white;border-radius:10px;margin:15px 0}summary{cursor:pointer;color:#006a7f}
+img{width:100%;height:auto}strong{color:#055f57}nav a{margin-right:12px}details{margin:10px 0}
+@media(max-width:760px){body{padding:7px;font-size:13px}td,th{padding:4px;overflow-wrap:anywhere}table{table-layout:fixed}section,article{padding:8px}}
+</style><body><a href="../verification.html#matrix-nq-connections-full">← 返回矩阵</a><h1>路网查询 · 连接关系 · 完整参数</h1><code>nq-connections-full</code><nav><a href="#auditV2">auditV2</a></nav><h2 id="auditV2">auditV2 · 通过</h2><span class="good"></span><a href="../auditV2/nq-connections-full.json">完整 JSON 记录</a> · 8 次模型返回 · 1 轮输入<article><strong>用户 · 第 1 轮</strong><pre>帮我查询路口的车道连接关系。查路口 n1 的全部连接</pre><small>人民路.net.xml</small><h3>聊天正文</h3><pre>已查询路口 **n1** 的全部车道连接关系，共 **4 条连接**：
+
+| 起点道路 | 起点车道 | 终点道路 | 终点车道 | 连接编号 (via) | 信号灯 | 转向 |
+|---------|---------|---------|---------|---------------|--------|------|
+| east | 0 | north | 0 | :n1_2_0 | n1 | 左转 (l) |
+| east | 1 | north | 1 | :n1_2_1 | n1 | 左转 (l) |
+| north_reverse | 0 | east_reverse | 0 | :n1_0_0 | n1 | 右转 (r) |
+| north_reverse | 1 | east_reverse | 1 | :n1_0_1 | n1 | 右转 (r) |
+
+**说明：**
+- **east → north**：两条车道均支持左转，通过内部连接器 `:n1_2_0` 和 `:n1_2_1` 连接
+- **north_reverse → east_reverse**：两条车道均支持右转，通过内部连接器 `:n1_0_0` 和 `:n1_0_1` 连接
+- 所有连接均由信号灯 **n1** 控制
+- `state: &quot;O&quot;` 表示当前连接处于开放状态</pre><details><summary>展开浏览器中的可见文字</summary><pre>已查询路口 n1 的全部车道连接关系，共 4 条连接：
+
+起点道路	起点车道	终点道路	终点车道	连接编号 (via)	信号灯	转向
+east	0	north	0	:n1_2_0	n1	左转 (l)
+east	1	north	1	:n1_2_1	n1	左转 (l)
+north_reverse	0	east_reverse	0	:n1_0_0	n1	右转 (r)
+north_reverse	1	east_reverse	1	:n1_0_1	n1	右转 (r)
+
+说明：
+
+east → north：两条车道均支持左转，通过内部连接器 :n1_2_0 和 :n1_2_1 连接
+north_reverse → east_reverse：两条车道均支持右转，通过内部连接器 :n1_0_0 和 :n1_0_1 连接
+所有连接均由信号灯 n1 控制
+state: &quot;O&quot; 表示当前连接处于开放状态</pre></details><details><summary>展开前端处理记录和媒体类型</summary><pre>[
+  {
+    &quot;elapsed_ms&quot;: 41594,
+    &quot;current&quot;: null,
+    &quot;steps&quot;: [
+      {
+        &quot;title&quot;: &quot;阅读路网查询指南&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;选择任务&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;路网查询&quot;
+      },
+      {
+        &quot;title&quot;: &quot;记录参数&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;参数已就绪&quot;
+      },
+      {
+        &quot;title&quot;: &quot;查询资源&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      }
+    ]
+  },
+  []
+]</pre></details><details><summary>发送中截图</summary><a href="../auditV2/nq-connections-full-1pending.jpg"><img loading="lazy" src="../auditV2/nq-connections-full-1pending.jpg" alt="发送中"></a></details><details><summary>回复截图</summary><a href="../auditV2/nq-connections-full-1reply.jpg"><img loading="lazy" src="../auditV2/nq-connections-full-1reply.jpg" alt="回复"></a></details><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 5.44,
+    &quot;id&quot;: &quot;lc_run--01a29d32-cb87-778e-a688-83bf5f00e4bb-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;read_file&quot;,
+        &quot;args&quot;: {
+          &quot;file_path&quot;: &quot;/skills/network-query-skill/SKILL.md&quot;
+        },
+        &quot;id&quot;: &quot;call_1e6e841d009f4109b89fa0da&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 6432,
+      &quot;output_tokens&quot;: 34,
+      &quot;total_tokens&quot;: 6466,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 4.58,
+    &quot;id&quot;: &quot;lc_run--01a29d32-e0d1-779d-8c88-966f49a72c8f-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;select_task&quot;,
+        &quot;args&quot;: {
+          &quot;name&quot;: &quot;network-query-skill&quot;,
+          &quot;operation&quot;: &quot;connections&quot;,
+          &quot;intent&quot;: &quot;new&quot;
+        },
+        &quot;id&quot;: &quot;call_61db2c0f7ab14520969386ae&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 8437,
+      &quot;output_tokens&quot;: 52,
+      &quot;total_tokens&quot;: 8489,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 4.69,
+    &quot;id&quot;: &quot;lc_run--01a29d32-f2e4-76b3-827a-26aa3c1e3dba-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;update_task&quot;,
+        &quot;args&quot;: {
+          &quot;junction_id&quot;: &quot;n1&quot;
+        },
+        &quot;id&quot;: &quot;call_060ccff1761447c6bd3285a8&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9747,
+      &quot;output_tokens&quot;: 28,
+      &quot;total_tokens&quot;: 9775,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.84,
+    &quot;id&quot;: &quot;lc_run--01a29d33-054c-7604-92c5-59edacb0895b-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_8e9c29d0fffb41a1a1b647bc&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10186,
+      &quot;output_tokens&quot;: 14,
+      &quot;total_tokens&quot;: 10200,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 5.2,
+    &quot;id&quot;: &quot;lc_run--01a29d33-172c-7071-bb68-712700b406a0-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;run_query&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_b1c36e90b3a84772ad0c709f&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10339,
+      &quot;output_tokens&quot;: 7,
+      &quot;total_tokens&quot;: 10346,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.77,
+    &quot;id&quot;: &quot;lc_run--01a29d33-2ba8-73be-bca6-ec418af7c0f8-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_bf53a05d3f3048a0a4634ee0&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 1806,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 1864,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 8.72,
+    &quot;id&quot;: &quot;lc_run--01a29d33-3a7d-76f5-8968-81a77584fa0a-0&quot;,
+    &quot;text&quot;: &quot;已查询路口 **n1** 的全部车道连接关系，共 **4 条连接**：\n\n| 起点道路 | 起点车道 | 终点道路 | 终点车道 | 连接编号 (via) | 信号灯 | 转向 |\n|---------|---------|---------|---------|---------------|--------|------|\n| east | 0 | north | 0 | :n1_2_0 | n1 | 左转 (l) |\n| east | 1 | north | 1 | :n1_2_1 | n1 | 左转 (l) |\n| north_reverse | 0 | east_reverse | 0 | :n1_0_0 | n1 | 右转 (r) |\n| north_reverse | 1 | east_reverse | 1 | :n1_0_1 | n1 | 右转 (r) |\n\n**说明：**\n- **east → north**：两条车道均支持左转，通过内部连接器 `:n1_2_0` 和 `:n1_2_1` 连接\n- **north_reverse → east_reverse**：两条车道均支持右转，通过内部连接器 `:n1_0_0` 和 `:n1_0_1` 连接\n- 所有连接均由信号灯 **n1** 控制\n- `state: \&quot;O\&quot;` 表示当前连接处于开放状态&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10950,
+      &quot;output_tokens&quot;: 300,
+      &quot;total_tokens&quot;: 11250,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 4.33,
+    &quot;id&quot;: &quot;lc_run--01a29d33-5c8e-7321-a50b-917b75d6c93b-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_935fb17c385a43919ee3a81a&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 1816,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 1874,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  }
+]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  {},
+  [],
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;select_task&quot;,
+    &quot;before&quot;: {},
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;7bfc7e569b7e46e1a44be2ff0b724cca&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;update_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;7bfc7e569b7e46e1a44be2ff0b724cca&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;7bfc7e569b7e46e1a44be2ff0b724cca&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;n1&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;7bfc7e569b7e46e1a44be2ff0b724cca&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;n1&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;7bfc7e569b7e46e1a44be2ff0b724cca&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;n1&quot;,
+        &quot;network_id&quot;: &quot;d968192b-3a70-53e1-9718-25619f059800&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;d968192b-3a70-53e1-9718-25619f059800&quot;,
+          &quot;人民路.net.xml&quot;,
+          &quot;人民路.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: true,
+      &quot;operation&quot;: &quot;connections&quot;,
+      &quot;next_action&quot;: &quot;run_query&quot;
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;run_query&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;7bfc7e569b7e46e1a44be2ff0b724cca&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;n1&quot;,
+        &quot;network_id&quot;: &quot;d968192b-3a70-53e1-9718-25619f059800&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;d968192b-3a70-53e1-9718-25619f059800&quot;,
+          &quot;人民路.net.xml&quot;,
+          &quot;人民路.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;7bfc7e569b7e46e1a44be2ff0b724cca&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;n1&quot;,
+        &quot;network_id&quot;: &quot;d968192b-3a70-53e1-9718-25619f059800&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;d968192b-3a70-53e1-9718-25619f059800&quot;,
+          &quot;人民路.net.xml&quot;,
+          &quot;人民路.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;tool&quot;: &quot;connections&quot;,
+      &quot;result&quot;: &quot;{\&quot;matches\&quot;: [{\&quot;from\&quot;: \&quot;east\&quot;, \&quot;to\&quot;: \&quot;north\&quot;, \&quot;fromLane\&quot;: \&quot;0\&quot;, \&quot;toLane\&quot;: \&quot;0\&quot;, \&quot;via\&quot;: \&quot;:n1_2_0\&quot;, \&quot;tl\&quot;: \&quot;n1\&quot;, \&quot;linkIndex\&quot;: \&quot;2\&quot;, \&quot;dir\&quot;: \&quot;l\&quot;, \&quot;state\&quot;: \&quot;O\&quot;}, {\&quot;from\&quot;: \&quot;east\&quot;, \&quot;to\&quot;: \&quot;north\&quot;, \&quot;fromLane\&quot;: \&quot;1\&quot;, \&quot;toLane\&quot;: \&quot;1\&quot;, \&quot;via\&quot;: \&quot;:n1_2_1\&quot;, \&quot;tl\&quot;: \&quot;n1\&quot;, \&quot;linkIndex\&quot;: \&quot;3\&quot;, \&quot;dir\&quot;: \&quot;l\&quot;, \&quot;state\&quot;: \&quot;O\&quot;}, {\&quot;from\&quot;: \&quot;north_reverse\&quot;, \&quot;to\&quot;: \&quot;east_reverse\&quot;, \&quot;fromLane\&quot;: \&quot;0\&quot;, \&quot;toLane\&quot;: \&quot;0\&quot;, \&quot;via\&quot;: \&quot;:n1_0_0\&quot;, \&quot;tl\&quot;: \&quot;n1\&quot;, \&quot;linkIndex\&quot;: \&quot;0\&quot;, \&quot;dir\&quot;: \&quot;r\&quot;, \&quot;state\&quot;: \&quot;O\&quot;}, {\&quot;from\&quot;: \&quot;north_reverse\&quot;, \&quot;to\&quot;: \&quot;east_reverse\&quot;, \&quot;fromLane\&quot;: \&quot;1\&quot;, \&quot;toLane\&quot;: \&quot;1\&quot;, \&quot;via\&quot;: \&quot;:n1_0_1\&quot;, \&quot;tl\&quot;: \&quot;n1\&quot;, \&quot;linkIndex\&quot;: \&quot;1\&quot;, \&quot;dir\&quot;: \&quot;r\&quot;, \&quot;state\&quot;: \&quot;O\&quot;}], \&quot;total\&quot;: 4}&quot;,
+      &quot;totals&quot;: {
+        &quot;connection_count&quot;: 4
+      },
+      &quot;chart&quot;: false,
+      &quot;map&quot;: false
+    }
+  }
+]</pre></details></article></body></html>

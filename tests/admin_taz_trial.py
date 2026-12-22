@@ -24,7 +24,7 @@ OUT = BASE / 'admin_taz_trial'
 sys.path.insert(0,str(HERE.parent))
 os.environ['LOG_DIR'] = str(OUT/'logs')
 from backend.skill_runtime.runtime import SkillRuntime
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
+from backend.skill_runtime.traffic_models import TRAFFIC_SKILL
 from backend.infrastructure.sumo.environment import find_binary
 from backend.uploads.parsing import parse_upload, _inside
 

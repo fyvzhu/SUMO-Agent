@@ -107,25 +107,25 @@ class UploadStoreTests(unittest.TestCase):
         self.assertEqual({"id", "name", "kind", "bbox", "available_modes", "zone_ids", "feature_count", "crs"}, set(descriptor))
         self.assertTrue(any(path.read_bytes() == encoded(polygon()) for path in self.root.rglob("*") if path.is_file()))
 
-    def test_zones_can_select_subset_and_never_leak_other_owners_or_tasks(self):
+    def test_all_zones_are_included_and_isolated_by_owner_and_task(self):
         collection = {"type": "FeatureCollection", "features": [
             {"type": "Feature", "properties": {"zone_id": "east"}, "geometry": polygon()},
             {"type": "Feature", "id": "west", "properties": {}, "geometry": polygon(116.38)}]}
         descriptor = self.create(encoded(collection))
         self.assertEqual(["east", "west"], descriptor["zone_ids"])
         self.assertIn("taz_extent", descriptor["available_modes"])
-        subset = self.store.get("owner", descriptor["id"], "task-1", ["east"])
-        self.assertAlmostEqual(116.4, subset["bbox"][0])
-        self.assertEqual(["east", "west"], subset["zone_ids"])
-        for owner, upload_id, task, zones in [
-            ("another", descriptor["id"], "task-1", None),
-            ("owner", descriptor["id"], "task-2", None),
-            ("owner", "../../metadata", None, None),
-            ("owner", descriptor["id"], "task-1", ["absent"]),
-            ("owner", descriptor["id"], "task-1", []),
+        record = self.store.get("owner", descriptor["id"], "task-1")
+        self.assertAlmostEqual(116.38, record["bbox"][0])
+        self.assertAlmostEqual(116.41, record["bbox"][2])
+        with self.assertRaises(TypeError):
+            self.store.get("owner", descriptor["id"], "task-1", zone_ids=["east"])
+        for owner, upload_id, task in [
+            ("another", descriptor["id"], "task-1"),
+            ("owner", descriptor["id"], "task-2"),
+            ("owner", "../../metadata", None),
         ]:
-            with self.subTest(owner=owner, task=task, zones=zones), self.assertRaises(ValueError):
-                self.store.get(owner, upload_id, task, zones)
+            with self.subTest(owner=owner, task=task), self.assertRaises(ValueError):
+                self.store.get(owner, upload_id, task)
 
     def test_csv_bom_case_and_singleton_have_buffered_wgs84_extent(self):
         descriptor = self.create(b"\xef\xbb\xbfo_LON,o_LAT,d_lon,d_lat\n116.4,39.9,116.4,39.9\n", "trips.csv")

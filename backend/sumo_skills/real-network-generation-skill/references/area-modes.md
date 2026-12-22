@@ -11,11 +11,12 @@ rectangle. Neither accepting polygon input nor a place name proves exact clippin
 | coordinate_radius | Longitude, latitude, radius in kilometres | External rectangle of requested neighbourhood |
 | polygon | Uploaded Polygon/MultiPolygon GeoJSON | Validated and projected geometry extent |
 | od_extent | CSV columns O_lon,O_lat,D_lon,D_lat | Validate every row, derive buffered extent; this does not generate demand |
-| taz_extent | Zone GeoJSON or complete Shapefile ZIP | Union extent of all or explicitly selected zone IDs |
+| taz_extent | Zone GeoJSON or complete Shapefile ZIP | Bounding rectangle of all features in the file |
 
 Only these six modes are accepted. Retired place/radius and background flag requests are rejected.
 
-Files are uploaded through the current assistant message's action button. The
+Attach files using the plus button beside the chat input, drag files into the
+composer, or select an existing resource. Send them with or without text. The
 server binds an opaque upload ID to the owner and task; models cannot supply
 server paths or fabricate upload IDs. Inputs never authorize generation: the
 confirmed summary includes parsed file name and bbox, and edits revoke approval.

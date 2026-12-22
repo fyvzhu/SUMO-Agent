@@ -36,7 +36,6 @@ class RealNetworkParameters(BaseModel):
     center_lat: StrictFloat | None = Field(default=None, gt=-90, lt=90)
     bbox: list[StrictFloat] | None = None
     upload_id: str | None = Field(default=None, min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
-    zone_ids: list[str] | None = Field(default=None, max_length=500)
     vehicle_classes: list[str] = Field(default_factory=lambda: ["passenger"])
     tls_type: Literal["static", "actuated"] = "static"
     include_pedestrians: StrictBool = False
@@ -120,17 +119,6 @@ class RealNetworkParameters(BaseModel):
         validate_bbox([lon - delta_lon, lat - delta_lat, lon + delta_lon, lat + delta_lat])
         return [lon - delta_lon, lat - delta_lat, lon + delta_lon, lat + delta_lat]
 
-    def summary(self) -> str:
-        if self.area_mode in {"bbox", "polygon", "od_extent", "taz_extent"}:
-            area = f"边界为 {self.bbox}" if self.bbox else "边界待补充"
-            if self.area_mode != "bbox":
-                area = f"{self.area_mode} 外包矩形 {self.bbox}（不表示精确裁剪）"
-        elif self.area_mode == "place_area":
-            area = f"地点区域为 {self.location or '待补充'}；边界为 {self.bbox or '待解析'}（按覆盖边界框获取道路）"
-        else:
-            area = f"中心 ({self.center_lon}, {self.center_lat})，半径 {self.radius_km} km"
-        return f"真实路网：{area}；路网名称为 real_network_<时间后缀>"
-
 
 class SimplifiedNetworkParameters(BaseModel):
     """Business grid inputs; absent fields remain collectable drafts."""
@@ -155,9 +143,6 @@ class SimplifiedNetworkParameters(BaseModel):
     def validate_complete(self) -> None:
         if missing := self.required_missing():
             raise ValueError("生成简化路网还缺少参数：" + ", ".join(missing))
-
-    def summary(self) -> str:
-        return f"简化路网：路网规格为 {self.nx} × {self.ny}，相邻路口距离 {self.road_length_m} m，每个方向 {self.lanes} 车道"
 
 
 @dataclass(frozen=True)

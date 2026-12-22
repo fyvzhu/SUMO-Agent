@@ -212,9 +212,14 @@ class DemandQuerySkillTest(unittest.IsolatedAsyncioTestCase):
                     result = await runtime.invoke("traffic-query-skill", params)
                     self.assertFalse(result.artifacts)
                     self.assertIn(expected, result.metadata["text"])
-                    message = BotMessage.from_dict(BotMessage(**result.metadata).to_dict())
+                    from backend.domain.interaction import ActionResult
+                    evidence = ActionResult(**result.metadata)
+                    self.assertEqual(evidence.totals['vehicle_count'], 3)
+                    if operation == 'edge_usage':
+                        self.assertEqual(evidence.totals['matching_vehicles'], 2)
+                    message = BotMessage.from_dict(BotMessage(text=evidence.text, chart=evidence.chart).to_dict())
                     history = HistoryBuilder.render_chat_history_bot_message(message, SimpleNamespace(session_id="a"))
                     self.assertEqual(result.metadata["chart"], history.chart)
                     self.assertTrue(history.chart["items"])
-                    self.assertNotIn("context", HistoryBuilder._render_bot_message(message))
+                    self.assertNotIn("context", history.text)
             self.assertEqual(originals, {f: f.read_bytes() for f in directory.iterdir()})

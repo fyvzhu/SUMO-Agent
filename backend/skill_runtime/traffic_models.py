@@ -2,12 +2,12 @@
 from typing import Literal
 from pydantic import BaseModel,ConfigDict,Field,StrictInt,StrictFloat,model_validator
 
-TRAFFIC_SKILLS={
-    'random':'traffic-random-generation-skill','od_pair':'traffic-od-pair-generation-skill',
-    'geo_od':'traffic-geo-od-generation-skill','taz_od':'traffic-taz-od-generation-skill',
-    'turn_ratio':'traffic-turn-ratio-generation-skill','detector':'traffic-detector-generation-skill',
-    'gps':'traffic-gps-generation-skill'}
-METHOD_LABELS=dict(zip(TRAFFIC_SKILLS,['随机车流','指定起终点（Edge ID）','经纬度 OD 数据','交通分区 OD 矩阵','交叉口转向比例','道路检测器流量','GPS 车辆轨迹']))
+TRAFFIC_SKILL = 'traffic-generation-skill'
+METHOD_LABELS = {
+    'random': '随机车流', 'od_pair': '指定起终点（Edge ID）', 'geo_od': '经纬度 OD 数据',
+    'taz_od': '交通分区 OD 矩阵', 'turn_ratio': '交叉口转向比例',
+    'detector': '道路检测器流量', 'gps': 'GPS 轨迹',
+}
 ROLES={'edge_od','od_data','zones','od_matrix','inflows','turns','detectors','counts','route_pool','gps'}
 REQUIRED_ROLES={'random':(),'od_pair':(),'geo_od':('od_data',),'taz_od':('zones','od_matrix'),
     'turn_ratio':('inflows','turns'),'detector':('counts',),'gps':('gps',)}
@@ -115,6 +115,8 @@ class TrafficParameters(TrafficRequest):
     def validate_complete(self):
         missing=[k for k in self.required_missing() if k!='network_id' and not (k.startswith('inputs.') and k[7:] in self.input_files)]
         self.check_missing(missing)
+        if set(self.input_files) - allowed_roles(self.method):
+            raise ValueError('当前车流方式不接受该文件')
         if self.edge_csv and set(self.input_files) != {'edge_od'}:
             raise ValueError('请提供 Edge OD CSV 文件')
         if not self.source_sha256:raise ValueError('执行需要源路网版本摘要')

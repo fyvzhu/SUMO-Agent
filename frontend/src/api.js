@@ -3,6 +3,10 @@ const segment = (id) => encodeURIComponent(id)
 
 export async function request(path, { signal, ...options } = {}) {
   const response = await fetch(path, { ...options, signal, headers: { Accept: 'application/json', ...options.headers } })
+  return readJson(response)
+}
+
+async function readJson(response) {
   const text = await response.text()
   let payload
   try { payload = text ? JSON.parse(text) : {} } catch {
@@ -42,18 +46,51 @@ export async function downloadViewBundle(userId,id,style,signal,sessionId) {
   const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`network_${style}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 export const getJobs = (userId, signal,sessionId) => request(`/api/jobs?${query(userId,sessionId)}`, { signal })
-export const postChat = (userId, messageId, payload, signal,sessionId) => request('/api/chat', {
-  method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ user_id: userId, message_id: messageId, ...payload,...(sessionId ? {session_id:sessionId}:{}) }),
-})
+export async function postChat(userId, messageId, payload, signal, sessionId, onProgress) {
+  const response = await fetch('/api/chat', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ user_id: userId, message_id: messageId, ...payload, session_id: sessionId }),
+  })
+  if (!response.ok) return readJson(response)
+  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+    throw new Error('对话服务未返回事件流，请检查后端连接。')
+  }
 
-export function uploadFile(userId, taskId, messageId, file, signal,sessionId) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let pending = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) throw new Error('连接中断，请重试上次发送。')
+      pending += value
+      const frames = pending.split(/\r?\n\r?\n/)
+      pending = frames.pop()
+      for (const frame of frames) {
+        const lines = frame.split(/\r?\n/)
+        const event = lines.find(line => line.startsWith('event:'))?.slice(6).trim()
+        if (!event) continue // Connection and heartbeat comments.
+        const data = JSON.parse(lines.filter(line => line.startsWith('data:')).map(line => line.slice(5)).join('\n'))
+        if (event === 'progress') onProgress(data)
+        if (event === 'error') throw new Error(data.detail)
+        if (event === 'final') {
+          if (data.message_id !== messageId || data.user_id !== userId || !Array.isArray(data.messages)) {
+            throw new Error('响应与当前消息不匹配，请重试上次发送。')
+          }
+          return data
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+export function uploadFile(userId, sessionId, file, signal) {
   const body = new FormData()
   body.append('user_id', userId)
-  body.append('task_id', taskId)
-  body.append('message_id', messageId)
-  for (const part of Array.isArray(file) ? file : [file]) body.append('file', part)
-  if(sessionId) body.append('session_id',sessionId)
+  body.append('session_id', sessionId)
+  body.append('file', file)
   return request('/api/uploads', { method: 'POST', body, signal })
 }
 
@@ -82,8 +119,6 @@ export async function downloadArtifact(userId, id, kind, signal,sessionId) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export const networkId = (network) => network.id
-export const jobId = (job) => job.id
 export const displayValue = (value) => value === undefined || value === null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 
 export const resumeJob = (user_id, session_id, job_id, signal) => request('/api/chat/resume-job', {

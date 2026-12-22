@@ -21,9 +21,8 @@ def bind(s,args,files):
                 if s not in (NQ,V):
                     p[role.replace('_file','_sha256')]=hashlib.sha256(path.read_bytes()).hexdigest()
         if s in (TE,TQ):p.update(network_id='net',demand_id='demand')
-        if s in TRAFFIC_SKILLS.values():
-            p.update(method=next(m for m,x in TRAFFIC_SKILLS.items() if x==s),
-                     input_files={k:str(DATA/v) for k,v in files.items() if k!='source_file'})
+        if s == TRAFFIC_SKILL:
+            p.update(input_files={k:str(DATA/v) for k,v in files.items() if k!='source_file'})
     return p
 def normalized(s,p):
     d=REG.get(s).parameter_model.model_validate(p).model_dump(mode='json')
@@ -43,8 +42,8 @@ def grade(k,c,v,source=DIALOG):
     out['ready']=obj.get('ask')=='' and record.get('complete',len(record['steps'])==len(turns(c,v)))
     try:
         files={r:record['refs'].get(id) for r,id in obj['files'].items()}
-        out['mode']=out['skill'] and all(a.get(q)==target[q] for q in ('operation','area_mode','direction','engine','traffic_level') if q in target)
-        if s in TRAFFIC_SKILLS.values():
+        out['mode']=out['skill'] and all(a.get(q)==target[q] for q in ('operation','method','area_mode','direction','engine','traffic_level') if q in target)
+        if s == TRAFFIC_SKILL:
             out['mode'] &= set(files)==set(c['files']) and all(q in a for q in ('vehicle_count','rate_vph') if q in target)
         if 'factor' in target:out['mode'] &= (float(a.get('factor',1))-1)*(target['factor']-1)>0
         if not out['skill']:return dict(out,reason='Skill'),None

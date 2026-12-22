@@ -38,9 +38,20 @@ def demand_root(parameters):
 
 def allowed_edges(net,parameters):return [e for e in net.getEdges() if not e.getID().startswith(':') and e.allows(parameters.vehicle_class)]
 
-def demand_rate(parameters,net):
+def demand_rate(parameters):
     if parameters.rate_vph is not None:return parameters.rate_vph
     raise ValueError('需求等级必须先经过路网负载标定，不能按 Edge 数量推算流率')
+
+def conditional_poisson(rng, size, begin, end):
+    from fractions import Fraction
+    from math import ceil
+    # Given N arrivals of a homogeneous Poisson process, the times are
+    # sorted independent uniform draws. SUMO stores time in milliseconds.
+    start, stop = (ceil(Fraction(str(t)) * 1000) for t in (begin, end))
+    if start >= stop:
+        raise ValueError('发车时段内没有可用的毫秒时刻，请调整开始或结束时间。')
+    return sorted(rng.randrange(start, stop) / 1000 for _ in range(size))
+
 
 def poisson_departures(begin, end, rate, rng, max_vehicles=None):
     intensity = number(rate, '小时流率', positive=True) / 3600
@@ -55,13 +66,13 @@ def poisson_departures(begin, end, rate, rng, max_vehicles=None):
         result.append(time)
 
 
-def departures(parameters,net,rng,begin=None,end=None,count=None,rate=None):
+def departures(parameters,rng,begin=None,end=None,count=None,rate=None):
     begin=parameters.begin if begin is None else begin;end=parameters.end if end is None else end
     if count is None:count=parameters.vehicle_count
     if count is not None:
         count=number(count,'车辆数',integer=True)
         return sorted(rng.uniform(begin,end) for _ in range(count))
-    rate=demand_rate(parameters,net) if rate is None else rate
+    rate=demand_rate(parameters) if rate is None else rate
     rate=number(rate,'小时流率',positive=True)
     if parameters.arrival_process=='poisson':
         return poisson_departures(begin, end, rate, rng)
@@ -84,7 +95,7 @@ def add_trip(root,depart,origin,destination,index,via=()):
     ET.SubElement(root,'trip',attrs)
 
 async def random_pool(parameters,net,run,runtime,size=200):
-    trips=run.directory/'candidate.trips.xml';routes=run.directory/'candidate.rou.xml'
+    trips=run.work/'candidate.trips.xml';routes=run.work/'candidate.rou.xml'
     command=tool(runtime,'randomTrips.py')+['-n',parameters.source_file,'-o',str(trips),'-r',str(routes),
         '-b','0','-e',str(size),'-p','1','--seed',str(parameters.seed),'--fringe-factor','max',
         '--vehicle-class',parameters.vehicle_class,'--validate','--allow-fringe']

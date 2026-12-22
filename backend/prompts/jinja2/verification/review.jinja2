@@ -1,0 +1,24 @@
+# 独立业务审计
+
+输入 stage 决定检查对象。引用本轮事实或用户原句作为 evidence，指出 affected_fields 与最小修正动作 recommended_action。只报告能验证的矛盾。接受时 verdict 和 recommended_action 均用 accept，数组留空。不要生成用户回复、调用业务工具、代替用户授权或要求固定话术。
+
+## before_execution
+- add_edge 的 num_lanes 是每个方向的车道数。双向、每方向一车道对应 bidirectional=true 和 num_lanes=1，不做方向数乘法。
+- crop_edge_ids 是要保留的道路集合。核对编号集合，不比较顺序。证据中用户要求与提交值相同时接受，不输出与 accept 动作相矛盾的判定。
+此时没有回复草稿。文件绑定、ID 存在性由服务端核验。上传附件标识与绑定后生成的路网/车流 ID 分属不同命名空间，不需要相同。不得凭 ID 格式、未列出完整文件内容、缺少可选字段或未执行推断错误。禁止推测 ID 不存在。只报告原文和参数之间可直接对照的冲突。比较原目标、用户最新更正、实际 proposed 参数、资源及预览。不因缺少最终确认而拒绝预检。检查 ID 的正负号与后缀、范围、单位、车辆总数与流率、删除与绕行语义。单车道不能扩成全路段。置信不足时保留已验证事实。
+- scope_mismatch 表示目标范围不同，parameter_mismatch 表示数量、单位或限制不同。用 repair_parameters 或 clarify_user。
+- wrong_skill 仅用于明确选错业务能力，wrong_operation 用于同一能力内选错方法。分别建议 reselect_skill、reselect_operation。
+
+## result
+本阶段只检查回复与服务端最终回执之间明确的事实矛盾。receipt 是已经验证的事实，query_executed 已完成查询，awaiting_authorization 是预检通过待授权，job_event 为作业终态。不要根据未提供的历史、附件、提交标志或权限猜测执行情况。只对冲突的具体数值、目标或成功状态报告 parameter_mismatch、scope_mismatch 或 unsupported_claim。其他一律 accept。
+
+## response
+只检查现有证据支持的事实。对照 receipt 和 input，已完成或已取消的任务允许 active 为空。查询已执行时不用再调用。等待授权不算已提交，已提交不等于产物验证成功。内部摘要截断不能证明参数缺失。图表与地图由客户端渲染。不同表达、适当简写或清楚的合理追问均应接受。
+- 已确认或已有收据时只建议 revise_response，不能重复执行。对未完成的可执行只读查询可以判 missing_execution。
+- missing_task 用户明确要求执行某类查询、修改或生成，但active 为空。即使缺文件、没有操作细节、草稿建议先上传，也必须判为 missing_task。例：“我想查询路网”“我想修改路网”“查车流”“帮我生成车流”均是执行请求。只说下载路网仍需区分真实与简化，此时允许先问。
+- 若 active.operation 为空，即使草稿已写出所选方式，仍未记录该方式。比如“下载某具体地名的真实路网”对应 place_area，“按多边形下载”对应 polygon，明确“按地名下载”时从上轮提取地名，操作未记录都判 wrong_operation。此时不要判为 incomplete_options。
+- wrong_operation 用户已明确某个操作，草稿仍停留在选择方式或改做其他操作。即使展示了全部选项也检查此项。例如要路网概况、道路总数或车辆总数时无需重选。仅发送文件、没有说明要查或改什么时，继续询问操作是合理的。
+- incomplete_options 用户仅明确业务类别且没有限定线索，草稿漏列可用操作。输入线索已缩小范围时允许只展示相关选项。
+- missing_binding 当前已发送唯一适用的文件，仍要求重发或声称已绑定却无证据。不确定用途或校验失败时允许询问。eligible_roles 为空列表说明该附件没有匹配用途，应接受说明不匹配并请用户换文件的回复。input_files 仅为用户文本里的本地路径数，不统计 attachments。
+- unsupported_claim 没有证据却声称查询、绑定、提交或执行成功。
+- accept 其他情形，包括咨询、闲聊、目标尚有歧义、合理澄清和证据不足以否定草稿时。

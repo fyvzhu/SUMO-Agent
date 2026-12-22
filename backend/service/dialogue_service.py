@@ -1,13 +1,13 @@
 import asyncio
 import hashlib
 import time
-from backend.task.flow.lifecycle import expired
-from backend.domain.messages import BotMessage, MessageType, UserMessage, ProcessResult, ChatHistoryMessage
+from backend.domain.lifecycle import expired
+from backend.domain.messages import UserMessage, ProcessResult, ChatHistoryMessage
 
 # Bounded local lock pool: serialize each sender without retaining unbounded user IDs.
 _LOCKS = [asyncio.Lock() for _ in range(64)]
-from backend.repository.dialogue_state_repository import DialogueStateRepository
-from backend.engine.dialogue_engine import DialogueEngine
+from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
+from backend.agent.dialogue import DialogueEngine
 from backend.domain.state import DialogueState
 from backend.prompts.history_builder import HistoryBuilder
 from backend.infrastructure.logging import logger
@@ -22,21 +22,21 @@ class DialogueService:
         self.dialogue_repository = dialogue_state_repository
         self.dialogue_engine = dialogue_engine
 
-    async def handle_upload(
-        self,
-        user_id: str,
-        task_id: str,
-        message_id: str,
-        data: bytes,
-        filename: str,
-        session_id: str | None = None,
-        extra_files=(),
-    ) -> ProcessResult:
-        from backend.service.upload_service import handle_upload
-
-        return await handle_upload(
-            self, user_id, task_id, message_id, data, filename, session_id, extra_files
-        )
+    async def stage_attachment(self, user_id, session_id, data, name):
+        from backend.uploads.workspace import stage
+        index = hashlib.sha256(user_id.encode('utf-8')).digest()[0] % len(_LOCKS)
+        async with _LOCKS[index]:
+            state = await self.dialogue_repository.load(user_id)
+            state.select_session(session_id)
+            session = state.current_session()
+            now = time.time()
+            if expired(session, now):
+                state.expire_session(now)
+                await self.dialogue_repository.save(state)
+                raise ValueError('会话已过期，请切换至新会话后重新添加附件')
+            result = await asyncio.to_thread(stage, self.dialogue_engine.job_manager.upload_store,
+                                             user_id, session_id, data, name)
+            return result
 
     async def create_session(self, user_id):
         index = hashlib.sha256(user_id.encode('utf-8')).digest()[0] % len(_LOCKS)
@@ -82,7 +82,7 @@ class DialogueService:
                 'sessions': [self._session_view(s) for s in state.recent_sessions()],
             }
 
-    async def handle_message(self, user_message: UserMessage) -> ProcessResult:
+    async def handle_message(self, user_message: UserMessage, *, notify=None) -> ProcessResult:
         """
         核心处理逻辑(IO：很慢/计算:调用LLM以及执行引擎、比较慢)
         :param user_message:
@@ -120,7 +120,7 @@ class DialogueService:
             with logger.contextualize(
                 session_id=user_message.session_id or dialogue_state.current_session_id or '-'
             ):
-                process_result = await self.dialogue_engine.handle_dialogue(dialogue_state, user_message)
+                process_result = await self.dialogue_engine.handle_dialogue(dialogue_state, user_message, notify=notify)
             current = dialogue_state.current_session()
             if current and current.title == '新会话' and user_message.text:
                 current.title = user_message.text[:40]
@@ -159,7 +159,7 @@ class DialogueService:
             )
             for item in chat_messages:
                 if item.interaction:
-                    item.interaction = {**item.interaction, 'active': item.interaction.get('id') == current}
+                    item.interaction = {**item.interaction, 'active': bool(current and item.interaction.get('id') == current)}
         return chat_messages
 
     async def resume_job(self, user_id, session_id, job_id):
@@ -170,32 +170,68 @@ class DialogueService:
         async with _LOCKS[index]:
             state = await self.dialogue_repository.load(user_id)
             state.select_session(session_id)
-            session, task = state.current_session(), state.active_task
-            if not task or task.waiting_job.get('job_id') != job_id or expired(session, time.time()):
+            session = state.current_session()
+            source = next((turn for turn in session.turns if any(
+                msg.object and msg.object.type == 'job' and msg.object.id == job_id
+                for msg in turn.bot_messages)), None)
+            if not source or any((msg.interaction or {}).get('job_id') == job_id for msg in source.notifications):
                 return False
-            manager = self.dialogue_engine.job_manager
+            engine = self.dialogue_engine
+            manager = engine.job_manager
             job = await manager.get_job(user_id, job_id, session_id=session_id)
-            if not job or job['status'] in {'PENDING', 'RUNNING'}:
+            if not job or job['status'] not in {'SUCCESS', 'FAILED', 'CANCELED'}:
                 return False
-            dependency = task.waiting_job
+            event = {k: job.get(k) for k in ('status', 'progress', 'quality', 'chart')}
+            event.update(job_id=job_id, request=source.user_message.text,
+                         parameters=job.get('parameters', {}))
             record = None
             if job['status'] == 'SUCCESS':
                 record = await manager.get_network(user_id, job['network_id'], session_id=session_id)
-            task.waiting_job = {}
-            task.interaction = {}
-            if record and record['type'] == dependency['resource_type']:
-                bind(self.dialogue_engine, state, record, record['type'], dependency['role'])
-                notice = f"所需资源 {record['filename']} 已生成，继续刚才的任务。"
-            elif job['status'] == 'FAILED' and job.get('parameters', {}).get('network_type') == 'real':
-                notice = '前置路网任务失败。回复“请重试”可按原参数重新下载，也可以提供其他路网。'
-            else:
-                notice = '前置任务失败或已取消，请重新提供所需资源。'
-            # Ephemeral event context for Actions. Persist only the system response.
-            state.begin_turn(UserMessage(user_id, 'job:' + job_id, MessageType.OBJECT, session_id=session_id))
-            messages = await self.dialogue_engine.task_handler.handle(state, commands=[])
-            state.pending_turn = None
-            session.turns[-1].notifications.extend([BotMessage(text=notice), *messages])
+                if record:
+                    event['result'] = {key: record.get(key) for key in
+                                       ('filename','type','nodes','edges','vehicle_count','metadata')}
+            elif job['status'] == 'FAILED':
+                event['failure'] = job.get('diagnosis')
+            from backend.domain.task_context import TaskContext
+            from backend.domain.confirmation import invalidate_confirmation
+            from backend.skill_runtime.registry import task_spec
+            from backend.agent.context_builder import project
+
+            live = not expired(session, time.time())
+            if source.submitted:
+                submitted = TaskContext.from_dict(source.submitted)
+                event.update(request=submitted.objective, skill=submitted.skill)
+                if live and job['status'] == 'FAILED':
+                    invalidate_confirmation(submitted)
+                    submitted.status = 'failed'
+                    state.paused_tasks.append(submitted)
+                    event['retry_requires_new_confirmation'] = True
+                source.submitted = None
+            parent = next((t for t in state.paused_tasks if t.waiting_job.get('job_id') == job_id), None)
+            if parent and live:
+                expected = parent.waiting_job['resource_type']
+                parent.waiting_job = {}
+                if job['status'] != 'FAILED':
+                    parent.depends_on = None
+                roles = [k for k,v in task_spec(parent.kind).resources.items() if v == expected]
+                if record and record.get('type') == expected and len(roles) == 1:
+                    # Binding uses the parent's scope even if a third task is in the foreground.
+                    from dataclasses import replace
+                    scoped = replace(state, active_task=parent, focused_object=None)
+                    bind(scoped, record, expected, roles[0])
+                if not state.active_task and job['status'] == 'SUCCESS':
+                    state.resumed_active_task(task_id=parent.task_id)
+                    event['resumed'] = project(parent)
+                else:
+                    parent.status = 'suspended'
+                    event['suspended'] = project(parent)
+            message = await engine.agent.run(engine, state, terminal=event)
+            message.interaction = {**(message.interaction or {'kind':'job_result'}), 'job_id':job_id}
+            if job.get('directory') and job['status'] == 'SUCCESS':
+                message.interaction['directory'] = job['directory']
+            message.chart = job.get('chart')
+            source.notifications.append(message)
             state._snapshot_session()
             await self.dialogue_repository.save(state)
-            logger.bind(session_id=session_id,job_id=job_id).info('[任务衔接] 已处理前置任务结果，执行状态 {}。', job['status'])
+            logger.bind(session_id=session_id, job_id=job_id).info('[Agent] job_event={}', job['status'])
             return True

@@ -11,7 +11,8 @@ import uuid
 from pathlib import Path
 
 from backend.infrastructure.artifacts import file_sha256
-from .parsing import MAX_UPLOAD_BYTES, merge_boxes, parse_upload
+from .parsing import MAX_UPLOAD_BYTES, merge_boxes
+from .analysis import region_profile
 from .traffic_inputs import TrafficInputs
 
 
@@ -36,18 +37,17 @@ class UploadStore(TrafficInputs):
             raise ValueError("Upload filename is empty or too long")
         return name
 
-    def create(self, user_id: str, data: bytes, filename: str, task_id: str, *, session_id: str | None = None) -> dict:
+    def create(self, user_id: str, data: bytes, filename: str, task_id: str, *, session_id: str | None = None, proposed=None) -> dict:
         owner = self._owner(user_id)
         if not isinstance(task_id, str) or not task_id or len(task_id) > 1000:
             raise ValueError("Upload task ID is required")
         name = self._name(filename)
-        parsed = parse_upload(data, Path(name).suffix.lower())
-        zones = parsed.pop("zones")
+        parsed = region_profile(data, Path(name).suffix.lower(), proposed=proposed)
         upload_id = uuid.uuid4().hex
         descriptor = {"id": upload_id, "name": name, **parsed}
         metadata = {"owner": owner, "task_id": task_id, "descriptor": descriptor,
                     "session_id": session_id, "created_at": datetime.utcnow().isoformat() + "Z",
-                    "zones": zones, "sha256": hashlib.sha256(data).hexdigest()}
+                    "sha256": hashlib.sha256(data).hexdigest()}
         directory = self.root / owner
         directory.mkdir(mode=0o700, exist_ok=True)
         if directory.is_symlink() or directory.resolve() != directory:
@@ -73,7 +73,7 @@ class UploadStore(TrafficInputs):
             os.fsync(stream.fileno())
 
     def get(self, user_id: str, upload_id: str, task_id: str | None = None,
-            zone_ids: list[str] | None = None, *, session_id: str | None = None) -> dict:
+            *, session_id: str | None = None) -> dict:
         owner = self._owner(user_id)
         if not isinstance(upload_id, str) or not re.fullmatch(r"[0-9a-f]{32}", upload_id):
             raise ValueError("Invalid upload ID")
@@ -96,15 +96,10 @@ class UploadStore(TrafficInputs):
             if descriptor.get("id") != upload_id or file_sha256(original_path) != metadata["sha256"]:
                 raise ValueError("Stored upload integrity check failed")
             descriptor["bbox"] = merge_boxes([descriptor["bbox"]])
-            if zone_ids is not None:
-                if (not isinstance(zone_ids, list) or not zone_ids or len(zone_ids) > 10_000
-                        or any(not isinstance(zone, str) for zone in zone_ids)):
-                    raise ValueError("Select one or more valid zone IDs")
-                if any(zone not in metadata["zones"] for zone in zone_ids):
-                    raise ValueError("Selected zone ID is absent from this upload")
-                descriptor["bbox"] = merge_boxes([metadata["zones"][zone] for zone in dict.fromkeys(zone_ids)])
             result = {key: descriptor[key] for key in ("id", "name", "kind", "bbox", "available_modes",
                                                      "zone_ids", "feature_count", "crs")}
+            if "mapping" in descriptor:
+                result["mapping"] = descriptor["mapping"]
             if session_id is not None:
                 result.update(type='region_input', session_id=session_id, created_at=metadata['created_at'])
             return result

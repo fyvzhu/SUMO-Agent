@@ -2,7 +2,7 @@
 import unittest,tempfile
 from pathlib import Path
 from backend.domain.state import DialogueState
-from backend.domain.contexts import TaskContext
+from backend.domain.task_context import TaskContext
 from backend.domain.messages import FocusedObject
 from backend.simulation.output_paths import OutputStore
 from backend.simulation.resources import owner_key
@@ -63,8 +63,8 @@ class SessionStateTests(unittest.TestCase):
 
     def test_deleting_active_session_restores_only_surviving_context(self):
         state=DialogueState('alice');a=state.new_session()
-        state.active_task=TaskContext('real_network_generation','collect_ny',slots={'nx':3})
-        b=state.new_session();state.active_task=TaskContext('network_query','collect')
+        state.active_task=TaskContext('real_network_generation',slots={'nx':3})
+        b=state.new_session();state.active_task=TaskContext('network_query')
         state.delete_session(b.session_id)
         self.assertEqual(a.session_id,state.current_session_id)
         self.assertEqual({'nx':3},state.active_task.slots)
@@ -74,14 +74,14 @@ class SessionStateTests(unittest.TestCase):
         self.assertNotIn(state.current_session_id,(a.session_id,b.session_id))
     def test_new_session_is_empty_and_switch_restores_original_tasks(self):
         state=DialogueState('alice');first=state.new_session()
-        state.active_task=TaskContext('real_network_generation','choose_type',slots={'network_type':'real'})
-        state.paused_tasks=[TaskContext('network_query','collect')]
+        state.active_task=TaskContext('real_network_generation',slots={'network_type':'real'})
+        state.paused_tasks=[TaskContext('network_query')]
         state.focused_object=FocusedObject(id='net',type='network')
         second=state.new_session()
         self.assertNotEqual(first.session_id,second.session_id)
         self.assertIsNone(state.active_task);self.assertFalse(state.paused_tasks);self.assertIsNone(state.focused_object)
         restored=DialogueState.from_dict(state.to_dict());restored.select_session(first.session_id)
-        self.assertEqual('real_network_generation',restored.active_task.flow_id)
+        self.assertEqual('real_network_generation',restored.active_task.kind)
         self.assertEqual('net',restored.focused_object.id)
         restored.select_session(second.session_id);self.assertIsNone(restored.active_task)
         with self.assertRaises(ValueError):restored.select_session('foreign-session')

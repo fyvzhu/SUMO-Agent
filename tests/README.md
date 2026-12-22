@@ -1,12 +1,20 @@
 # SUMO Agent 测试
 
-生产代码不得导入本目录。全部 `test_*.py` 为当前回归覆盖；`helpers.py`、`structured_fakes.py`、`fixtures/` 是测试支持。已清除早期提示词实验、一次性代码生成器、过时前端脚本及历史输出。
+生产代码不得导入本目录。当前回归由 test_*.py 和 frontend_upload_regression.mjs 组成。历史对照实验脚本仅用于复现研究，不参与正式服务及常规回归。
 
-## H–N 自主澄清对照测试
+- test_agent_loop.py 通过模型 API 替身验证真实工具选择范围、提交授权、重放、任务恢复、失败重试和旧会话迁移。替身只规定模型调用，不处理业务。
+- test_upload_dialogue.py 和 test_demand_binding_api.py 验证多轮换文件、资源归属、实际车流生成、消息持久化和完成通知。
+- test_network_operations_flow.py 以模型工具调用驱动真实 SUMO 编辑并校验差异。
+- agent_live_smoke.py 使用配置的模型验证网格任务到确认请求，不连接业务库或提交任务。在根目录设置 PYTHONPATH 为项目路径后运行。
+- test_runtime_independence.py 验证不含 tests 的生产代码副本。
 
-[分析报告](results/agent_feedback/analysis_HIJKLMN.md) · [各场景得分](results/agent_feedback/variants_HIJKLMN.md) · [评分明细](results/agent_feedback/variants_HIJKLMN.csv) · [校验器探测](results/agent_feedback/variant_probes.csv)
+## DeepAgents 回归与全链路测试
 
-以上文件记录重构前的方案对照实验。报告末尾的重新统计命令需要本地原始对话存档，仓库仅保留分析结果。常规回归测试无需这些存档。
+- [隔离数据库回归结果](results/latest/network_v2_mysql_result.json)
+- [全链路核查报告](results/branch-matrix/verification.html) · [统计数据](results/branch-matrix/verification.json)
+- [业务对话截图与记录](results/verified-dialogue/index.html) · [下载进度截图](results/download-progress.png)
+
+克隆仓库后在浏览器中打开本地 HTML，点击场景查看各批次对话、截图和产物。报告覆盖 176 个分支场景、120 个广州大学城场景和 8 个补充场景。首测和后续复测分开统计，期间有代码修正。可在项目根目录运行 `.venv\Scripts\python.exe -B tests/verification_report.py` 离线重新核查已有记录。
 
 ## 完整回归
 

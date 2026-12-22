@@ -95,7 +95,7 @@ def _check_turns(data, catalog):
         raise MissingInput('turns', f'当前路网没有从 {a} 到 {b} 的直接转向连接，请核对转向比例文件。')
 
 
-def _check_files(request, files, catalog):
+def check_files(request, files, catalog):
     data = {}
     for role, path in files.items():
         if role == 'route_pool':
@@ -139,4 +139,4 @@ async def preflight(request, files, catalog):
     needs_geography=request.method in {'geo_od','gps'} or (request.method=='taz_od' and 'zones' in files and not is_xml(files['zones']))
     if needs_geography and request.crs=='EPSG:4326' and catalog._inverse is None:
         raise ValueError('该路网没有地理投影；真实经纬度不能直接用于未配准网格。可明确使用 local_xy 或选择真实路网。')
-    await asyncio.to_thread(_check_files, request, files, catalog)
+    await asyncio.to_thread(check_files, request, files, catalog)

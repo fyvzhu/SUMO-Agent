@@ -228,8 +228,16 @@ class NativeCalibrationTests(unittest.IsolatedAsyncioTestCase):
             source = grid.artifacts['network']
             data = {'method':'random','traffic_level':'heavy','source_file':str(source),
                     'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest()}
-            a = await runtime.invoke('traffic-random-generation-skill', data, root/'first')
-            b = await runtime.invoke('traffic-random-generation-skill', data, root/'second')
+            from unittest.mock import patch
+            from backend.infrastructure.sumo.traffic_calibration import measure
+            observed = {}
+            async def record_trial(p, routes, *args, **kwargs):
+                observed[routes.name] = ET.parse(routes).getroot()
+                return await measure(p, routes, *args, **kwargs)
+            with patch('backend.infrastructure.sumo.traffic_calibration.measure',record_trial):
+                a = await runtime.invoke('traffic-generation-skill', data, root/'first')
+            self.assertFalse(list((root/'first').glob('demand-*.rou.xml')))
+            b = await runtime.invoke('traffic-generation-skill', data, root/'second')
             report = a.metadata['validation']
             self.assertTrue(report['simulation_executed'])
             self.assertTrue(report['target_met'], report)
@@ -250,7 +258,7 @@ class NativeCalibrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual('hit', b.metadata['validation']['calibration_cache'])
             times = lambda result:[v.get('depart') for v in ET.parse(result.artifacts['routes']).getroot().findall('vehicle')]
             self.assertEqual(times(a), times(b))
-            measured = ET.parse(root/'first'/('demand-'+str(report['selected_attempt'])+'.rou.xml')).getroot()
+            measured = observed['demand-'+str(report['selected_attempt'])+'.rou.xml']
             actual = ET.parse(a.artifacts['routes']).getroot()
             signature = lambda tree:[(v.get('id'),float(v.get('depart')),v.get('departLane'),v.find('route').get('edges'))
                                      for v in tree.findall('vehicle')]

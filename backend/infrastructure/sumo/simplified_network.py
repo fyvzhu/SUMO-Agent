@@ -46,6 +46,15 @@ async def generate_simplified_network(parameters: SimplifiedNetworkParameters, o
         # The user's nx*m contract must retain every generated grid road.
         processing = await condition_network(path, ['passenger'], sumo_home, progress=progress, extract_core=False)
         report = processing['validation']
+        grid = ET.parse(path).getroot()
+        roads = [edge for edge in grid.findall('edge') if edge.get('function') != 'internal']
+        nx, ny = parameters.nx, parameters.ny
+        expected = 4 * nx * ny + 2 * (nx + ny)
+        links = {(edge.get('from'), edge.get('to')) for edge in roads}
+        if (len(links) != expected or len(roads) != expected or any(
+                (edge.get('to'),edge.get('from')) not in links
+                or len(edge.findall('lane')) != parameters.lanes for edge in roads)):
+            raise ValueError('网格规模、边界延伸、双向连接或车道数与确认参数不一致')
         run.content['processing'] = processing
         version = await run_process([str(binary), '--version'])
         metadata = {**run.content, 'skill': 'simplified-network-generation-skill', 'skill_version': skill_version,
@@ -55,6 +64,7 @@ async def generate_simplified_network(parameters: SimplifiedNetworkParameters, o
             'sumo_version': version.strip().splitlines()[0],
             'defaults': {'bidirectional': True, 'speed_m_s': 13.89, 'junction_type': 'priority'}}
         run.finish(metadata)
+        path = run.directory / path.name
         return SkillResult({'network': path, 'metadata': run.manifest_path, 'log': run.manifest_path}, metadata)
     except (Exception, asyncio.CancelledError) as exc:
         run.fail(exc)

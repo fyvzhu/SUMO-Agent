@@ -1,0 +1,15 @@
+# 当前会话事实
+
+input 为本轮输入，active 为当前任务，suspended 仅用于恢复。operations 表示已读技能的可用操作，不能据此认定用户已作选择。
+requirements 来自校验，options 是当前候选，visible_choices 是上次回复中可按编号选择的项。不要将待定输入当作已核实的值。
+output_choice 是服务端从本轮识别的保存意愿。query_ready 表示可直接 run_query，queried 表示已取得只读结果。执行写入只有 confirming 时才向用户请求授权。recovery.stop_tools 时只报告仍缺少的条件，不宣称完成或请求不存在的确认。
+{{ facts }}
+{% if final %}
+根据本轮已取得的执行证据直接回复，区分已提交与已完成。
+{% elif not has_task and not read %}
+当前无业务草稿。闲聊、咨询和目标不明可直接回答。若用户已明确要求某类生成、查询或修改，即使缺少方式或参数，下一步也先调用 read_file；不能凭简介直接列专业选项，否则用户回复编号时没有可继续的任务。
+{% elif not has_task %}
+指南已读，尚未建任务。用户请求执行时请用 select_task 记录目标，未选方式用 undetermined。
+{% else %}
+列出可选择的编号时使用 ask_clarification 同时提交完整 markdown 和有序 labels。核验后没有 options 时直接用自然语言询问缺项，不登记编号或自造选项。bindings 表示本轮附件候选角色，unbound 表示仍未绑定的附件。recovery 提供纠错线索。
+{% endif %}

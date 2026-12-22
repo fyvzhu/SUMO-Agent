@@ -1,14 +1,14 @@
 # 已验证的项目经验与决策
 
-本文件记录当前有效规则。2026-12-15 用户已明确授权实施容量标定、删除无用代码和旧兼容，并在验证后停服备份迁移现有数据；旧交接中“保留 sender_id／旧参数／旧目录”与“容量标定仅讨论”已经失效。不要恢复已删除的运行时回退。
+历史测试以日期和版本为界。迁移、停服务和发布授权仅限当次操作。最新开发状态与验证范围见 HANDOFF.md。
 
 ## 身份、Session 和任务生命周期
 
 - HTTP、领域模型、JSON、实际 MySQL 列统一 `user_id`，不使用 sender_id 别名、同名属性或旧列映射。`owner_id` 的 SHA256归属摘要不是旧兼容，须保持算法与大小写隔离。
 - Session 独立保存任务、挂起栈、焦点、历史及资源。后台提交必须显式传有效 session_id；输出只接受用户/Session/时间三级目录或受控自定义绑定。不在新会话恢复旧无Session资源。
 - TTL 严格为空闲超过6个自然月。按服务器本地时间计算，到期月份没有对应日期时取月末同一时刻。新输入滑动续期，读取历史、切换和轮询不续期。过期清上下文并创建新Session，保留历史；显式Session请求和上传同样执行。
-- Flow结束恢复最近挂起任务，调用 on_resume 并提示继续，重新核验确认。job 和 network 对象选择都传当前Session，不能仅凭同用户归属跨会话选入焦点。
-- 证据：350项完整隔离回归；test_session_api、test_session_idle_timeout、test_interrupt_resume_scenarios、test_traffic_flow、test_required_session。
+- 恢复逻辑见 `backend/task/flow/lifecycle.py` 的 restore、on_resume 和 resume_on_request。需用户明确恢复的任务不能在无关查询结束后弹出。恢复后重新核验确认。job 和 network 对象选择都传当前 Session。
+- 历史回归涉及 test_session_api、test_session_idle_timeout、test_interrupt_resume_scenarios、test_traffic_flow、test_required_session。修改规划器后需重验。
 
 ## 交互与资源绑定
 
@@ -19,13 +19,13 @@
 
 ## 规划与确认
 
-- Prompt保留规则、Task结构、Chitchat结构。只有task/chitchat两轨，工具暴露扁平routes/commands，服务端构造TurnPlan。
-- strict function_calling，恰好一次有效工具调用；最多一次纠正重问，失败不执行。不能靠堆提示词、放宽结构或拍平错误JSON修补。
+- Prompt 保留规则、Task 结构、Chitchat 结构。只有 task/chitchat 两轨。模型分阶段选 Skill、操作、提交参数，服务端构造 TurnPlan。不能在选择阶段提前公开全量命令及参数。
+- `_structured` 使用严格 function_calling，每阶段要求一次有效工具调用，默认最多两次尝试。与 `plan_turn` 的参数反馈重试分开。不能靠堆提示词、放宽结构或拍平错误 JSON 修补。
 - 完整参数直接进入执行或确认，缺项逐步收集。生成和修改只能由服务端核验下一轮用户明确确认；恢复任务、更新参数或换源版本都不能自动代签。
 
 ## Skill、上传、输出与路网
 
-- 使用 SKILL.md frontmatter + scripts/references/assets 和显式SkillRegistry；当前12个Skill。Markdown不执行任意代码，不恢复skill.yaml。正式实现不导入tests，已有无tests副本实际执行回归。
+- 使用 SKILL.md frontmatter + scripts/references/assets 和显式 SkillRegistry。决策目录与可执行注册表职责不同，可视化等内部能力不必作为独立业务选项。禁止从 Markdown 执行任意代码，不恢复 skill.yaml。正式实现不导入 tests。
 - 上传按用户/Session/Task/角色/摘要绑定，只在具体收集消息下显示“上传相关文件”。服务端解析资源ID与路径，UUID按明确用户JSON原样保留，不猜近似ID。
 - 生成路网、修改路网和生成车流均默认使用当前会话的新时间目录，上传文件、发送资源或输入路径均遵循相同规则。确认消息显示输出位置。可在确认前直接回复文件夹路径（例如 D:\SUMO），或回复“使用默认目录”。改目录后需要重新确认。只读查询不分配输出目录。
 - 每位用户最多同时保留 100 个会话。显示编号至少三位，使用会话状态中的 `last_session_number` 递增，删除不回收。首次读取缺少计数器的旧状态时，核对该用户存量会话与默认输出目录中的最大编号，在下次正常保存时持久化。既有会话、UUID 和目录保持不变。
@@ -42,35 +42,46 @@
 - 仅真实路网及其衍生编辑自动准备背景。简化及其衍生编辑不下载背景；编辑判断真实来源链，不能仅凭投影存在决定。手动补背景API和旧background Job类型已删除。
 - 用户最新要求以 fyvzhu/sumo_agent 的同一OSM顺序转换为参考；已移除背景缓存、第二次背景HTTP下载及其配置。初次下载包含道路、建筑、水域等场景；真实路网任务等本地POLY转换/共同加载校验后完成，失败保留合格道路并明确提示，不能假报完整成功。编辑版本继续验证坐标框架后继承背景。
 - 地标建筑边界不等于道路范围：天安门 city_gate 原bbox仅约155×42米，当前将建筑边界向外扩800米并在确认摘要说明；行政区/地点区域及显式bbox不任意扩张。广州大学城原失败可复现为OSM map超过50000节点；上游容量错误时拆分地图请求并按类型/ID合并，全块完成才发布，不缩小用户范围。下载同时最多2个请求，真实生成独立时限默认900秒，非真实任务仍用SKILL总时限。
-- pending背景重启续作，失败不无限重试；父子等待在信号量外并shield父任务，预检异常回收兄弟进程。POLY临时写入/fsync/原子硬链接发布，不留半文件、不覆盖冲突文件。
+- 区分旧版 pending 背景重启续作与当前同步等待。保留父子任务协调和 POLY 临时写入、fsync、原子发布，不留半文件、不覆盖冲突文件。
 - Loguru stdout控制台＋backend/log/app.log，UTF-8、10MB/7天，保留pid/request/job/session、真实调用位置和异常栈，关闭locals diagnose，脱敏且重复配置不叠加sink。测试必须设独立LOG_DIR；Windows下多个进程共享业务日志会在轮转时产生WinError32。默认configure_logging也遵循LOG_DIR。
-- 最新五地外网下载/原生转换/共同加载通过，宝安64820道路/57705背景要素、天河24248/17179；前三地另以最终无缓存实现重放验证。最终完整隔离回归352/352、前端16/16、真实模型HTTP五任务及stdout/文件双日志通过。详见HANDOFF与tests/results/latest/network_repair_report.md；不代表全市或任意外网可用性保证。
+- 历史测试记录有五地外网下载/原生转换/共同加载通过，宝安 64820 道路/57705 背景要素、天河 24248/17179。早期报告 `tests/results/latest/network_repair_report.md` 仅供本地存在时查阅，不保证全市或当前外网可用。
 
 ## 随机车流实测标定
 
 - 七种车流保留。random默认严格SUMO拓扑边界、passenger、seed42、0–3600秒、泊松发车。边界并非地理外轮廓；无可达入口/出口不回退全网随机。
-- 已删除Edge数×0.2/0.8/1.5分级。traffic_calibration.py用受限原生试跑找需求—完成流量曲线峰值，选择等级流率；入口车道只作搜索起点，不是等级公式。容量是有限窗口网络试跑估计，不是每车道物理饱和流量。
-- 低负载参照必须有有效运行样本、无入口积压和明显拥堵；必要时降低探测率，不能让拥堵探测自我归一化为轻。路内重载要求相对速度≤0.65、停驶比例≥0.1、时间平均排队总长≥5米；入口积压本身不证明路内拥堵。
-- 默认900仿真秒/轮、最多7轮、标定墙钟90秒；实际随机输出按完整请求时段试跑，每次90秒、最多3次反馈调整，仍受Skill总时限240秒。预算内未达目标如实显示；无有效观测标unobserved，不能宣称轻目标达标。
-- 缓存key绑定NET字节（含信号）、车型、SUMO版本、种子、路线池和算法选项；读缓存验摘要、结构、有限指标和等级次序。预算耗尽的部分搜索不进入缓存；命中仍核验本次实际输出。
+- 已弃用 Edge 数×固定系数。`backend/infrastructure/sumo/traffic_calibration.py` 的 effective_lane_km、next_random_probe、random_calibration、select_attempt 结合有效车道公里、受限试跑和实际观测选择结果。有限时间内的估计不能当作物理容量。
+- 低负载参照要有有效运行样本。入口积压本身不证明路内拥堵。真实网换种子可能跨过中度，未达标或无有效观测时不得宣称达标。
+- 试跑时限、次数和车辆预算以 `backend/config/config.py`、SkillRuntime 和 `traffic_methods.py` 当前实现为准。不要把旧轮次和阈值当成通用参数。
+- 缓存命中仍须核对版本、输入和观测依据，并核验本次实际输出。
 - 必须先duarouter，再测量实际待发布车辆。SUMO内部为毫秒，默认输出还会舍入；先测连续时刻再路由会使指标和产物不一致。当前发布保持测量签名（ID/时刻/车型/车道/路线），验证权限、连接和全路线加载。
 - 泊松短窗可合法0辆，保存并实际加载，不补假车。探测同时检查期望和实际样本预算，不能截断后冒充泊松。随机车流仅泊松，数量按期望值换算流率。指定起终点要求车辆总数或小时流率二选一，分别写入原生 flow 的 number 或 vehsPerHour，不使用负载标定。
 - 报告区分计划/已进入/完成/运行/待发车/末步尚未释放；已发车与尚未发车延迟分开。排队为全网各车道队长之和的时间平均。公开metadata投影必须幂等，否则Worker保存后API二次投影会丢指标。
-- 旧标定完整1小时：网格轻/中/重300/1680/4800 vph，真实OSM路网125/1000/2000 vph均达当前阈值。数值仅是两张测试路网的实测结果，不能复制为城市固定参数。
+- 旧标定完整1小时：网格轻/中/重300/1680/4800 vph，真实OSM路网125/1000/2000 vph均达当时阈值。数值仅是两张测试路网的实测结果，不能复制为城市固定参数。
 - detector路由拟合/加载不等于完整观测仿真拟合，GPS全点覆盖不等于实测准确率。保留真实时间窗、车型权限、同车道计数去重、方向与每点覆盖、前导零TAZ编号；VISUM原生矩阵、无时间trace、自定义vType上传未交付。
 
 ## 迁移、测试与Windows执行
 
-- 2026-12-15定位日志终端错位：此前工具启动的后端15556/43412与用户终端20804/18404并存，前端请求实际命中旧后台43412；工具前端20728占用5173，用户终端前端44832自动使用5174。用户确认方案后，在待执行/运行/背景任务均为0时，仅清理旧后台前后端，保留用户终端服务；带关联编号的5174请求已命中用户后端（reload子PID会变化）。不能把同一项目的reload父子进程误判成两套后台，也不能只看一条端口记录断言唯一。
-- 正式服务由用户终端维护，不再另外启动一套。当前前端5174、后端8000，前端配置默认仍为5173，用户未来重启后可使用空闲5173。临时测试使用独立端口/库/日志并finally回收；不要重用业务日志以免轮转锁冲突。
-- 本轮目录引导与服务收敛验证：完整隔离MySQL359/359（0失败/错误/跳过），前端16/16、构建通过；真实模型HTTP8用例，包括生成/编辑/车流的指定目录改正恢复，6个指定目录及默认Session目录实际落盘；Edge开场/确认提示可见且脚本错误0。见`tests/results/output_guidance/report.md`，旧352/350项是历史基线。
+- 2026-12-15 双后台导致日志出现在错误终端。核对进程树、监听端口和带关联编号的前端请求。reload 父子进程不能算两套后台，端口存在也不能证明命中了正确实例。
+- 正式服务由用户终端维护，Vite 可能从 5173 切到 5174。临时测试使用独立端口/库/日志并 finally 回收，不共享业务日志。
+- 2026-12-15 历史验证含隔离 MySQL 359/359、前端 16/16、构建及真实模型 HTTP 8 用例，见本地 `tests/results/output_guidance/report.md`（若仍在）。
 
 - 显式 scripts/migrate_user_identity.py → migrate_resources.py；默认preview，--apply先快照、预检归属/受控路径，再转换。只改schema定义位置，不递归改用户字典。MySQL DDL隐式提交，不声称整个迁移可由一个事务回滚。
 - 2026-12-15已按用户授权停本项目服务执行迁移：116条对话保留，31资源ID保留，30目录复制，原文件保留。旧资源进独立归档，当前任务/历史/焦点逐项比较未变，29对产物字节一致；后端健康ok、前端200，17成功资源在16个用户/Session组合下可列出，2次真实HTTP下载一致。再次preview均0待改。
 - 快照在workspace/migration-backups，不能删除或上传。后续迁移/删数据/停服务仍需对应授权，不能把本轮停服授权扩大到任意操作。
-- 完整回归使用.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py，唯一新隔离库；不回退业务库。当前350/350、零失败错误跳过；前端16/16、构建、真实模型八编辑/七车流14路径/真实简化可视化通过。证据索引HANDOFF与tests/results/latest。
-- tests保留57个有效测试模块和当前runner/夹具；删39个过时脚本、602个旧输出文件及54个空目录。tests/参考代码/outputs/workspace/logs仍被Git忽略，不能单靠clone取得本地测试或迁移备份；不要擅自force-add。
-- 原生Windows PowerShell5.1、.venv Python3.11.15、SUMO1.26.0、Loguru0.8.0、NumPy2.4.6；本轮无新增依赖。rtree缺失可回退暴力查询，不为警告安装。
+- 完整回归用 `.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py`，核实创建独立库，不回退业务库。历史结果不能证明重构后的功能。
+- tests 已部分跟踪，包括 H–N 分析和测试代码。专项输出可能被忽略，用 `git ls-files` 与 `git check-ignore -v` 分别核对。不能靠 clone 恢复本地结果、上传件和迁移快照，勿擅自 force-add。
+- 历史测试环境为Windows PowerShell5.1、.venv Python3.11.15、SUMO1.26.0、Loguru0.8.0、NumPy2.4.6；先核对本地 .venv。rtree缺失可回退暴力查询，不为警告安装。
 - Windows reload仍需受控Proactor子进程桥，取消后回收进程。PowerShell重定向日志可能UTF-16，读取识别BOM；中文编辑优先apply_patch UTF-8。CRLF警告不等于空白错误，git diff --check使用cr-at-eol。
 - 工具曾拦截组合服务恢复和递归删除命令；以可跟踪exec会话恢复服务，以逐文件校验和仅删空目录安全完成清理。不要反复尝试大范围递归删除，也不能结束前忘记恢复用户服务。
-- 本批修复工作分支为feature/traffic-calibration-cleanup，以第3次提交0fb640f为基线；用户已授权以“第4次提交 项目代码修复”提交、推送并合并推送main。具体提交及远端状态以Git核验为准。长期要求：以后指示提交并推送时，一并合并推送main；未请求时不自动提交。
+- 用户要求提交并推送时，一并合并推送 main。未请求时不自动提交。
+
+## 2026-12-20 — 路网下载的分阶段披露与 X 验证
+
+- Status: verified（已核查正式实现、报告和专项检查）。其他业务与独立泛化效果为 unverified。
+- Scope: 通过 API 调用模型，无微调。当前仅验证网格及六种真实区域入口。
+- Lesson: 选 Skill 时只给名称与简介。加载选中正文后再决定操作和参数，隔离不同操作的字段，防止新建路网时被无关的 source_file 干扰。一个 GeoJSON 可能表示普通边界或交通分区，文件可用性不能代替用途判断。换文件不等于改目标。
+- Evidence: 早期 X 原型曾把 -300 米改成正数，单查提交值无法发现。正式版增加原文核对，300 米可换为 0.3 公里，1500 米可换为 1.5 公里，-300 米必须澄清。正式 X 最终记录 53/56，三例停在澄清。详见 HANDOFF.md。早期 H–N、原型 X、正式 X 口径不同。
+- Applies when: 保留任务中明确的有效事实，纠错只改错误项。用户目标、必需参数、文件角色、权限及写入确认必须核实。辅助轮次标注或模拟用户还有预设回答不能单独证明业务失败。评分留在测试侧。
+- Revalidate when: 调整模型、提示、Skill、Schema、路径绑定或测试模拟器时，分别检查决策、确认提交与实际产物。先固定基线再测未用于调试的新表述。
+- Fallback or rollback: 纠错用尽仍缺参或有冲突时停止提交，反馈缺口。保留原件及对话证据。不要恢复全量 Schema、并行旧规划器或默认跨任务选文件。
+- Related files and commands: `backend/plan/disclosure.py`、`tests/test_planner.py`、`tests/production_x.py`、`tests/production_x_report.py`。复查命令及缓存限制见 HANDOFF.md。

@@ -5,8 +5,8 @@ import { formatTime, inputLabel, isUpload, networkPreview, resourceAction, resou
 const props = defineProps({ resource: Object, inputs: Array, busy: Boolean, disabled: Boolean, downloading: String })
 defineEmits(['send', 'download', 'bundle', 'preview'])
 function sendLabel(file) {
-  if (file.type === 'network') return '发送路网'
-  return file.type === 'demand' || file.role === 'source_demand' ? '发送车流' : '发送输入数据'
+  if (file.type === 'network') return '添加路网'
+  return file.type === 'demand' || file.role === 'source_demand' ? '添加车流' : '添加输入数据'
 }
 function downloadKind(file) {
   return file.type === 'network' ? 'network' : file.type === 'demand' ? 'routes' : 'original'

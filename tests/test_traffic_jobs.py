@@ -71,7 +71,7 @@ class TrafficJobTests(JobCase):
         zero=await self.manager.submit_traffic('alice',{'method':'random','network_id':source,'traffic_level':'light','end':1},'zero',session_id='session-a')
         await self.manager._tasks[zero['id']]
         finished=await self.manager.get_job('alice',zero['id']);self.assertEqual('SUCCESS',finished['status'],finished.get('error'))
-        self.assertIn('0辆',finished['notification'])
+        self.assertEqual('completed_empty_demand',finished['progress'])
         empty=await self.manager.get_network('alice',zero['network_id']);self.assertEqual(0,empty['metadata']['vehicle_count'])
 
     async def test_input_http_session_and_hash_boundaries(self):

@@ -21,7 +21,7 @@ const period = computed(() => {
   <article class="sidebar-card">
     <div class="resource-preview" aria-hidden="true">{{ category.symbol }}</div>
     <div class="card-title">{{ resourceTitle(resource) }}</div>
-    <div class="card-meta"><span class="status-badge success">已{{ action }}</span></div>
+    <div class="card-meta"><span class="status-badge">已{{ action }}</span></div>
     <div class="card-meta">
       <div>{{ action }}时间：{{ formatTime(resource.resource_at ?? resource.created_at) }}</div>
       <div>生成方式：{{ generationMethod(resource) }}</div>
@@ -35,7 +35,7 @@ const period = computed(() => {
         <div>源路网：{{ resource.source_filename || '—' }}</div>
       </template>
     </div>
-    <button type="button" class="secondary-button full-width" :disabled="busy || disabled || !category.sendable" @click="$emit('send',resource)">发送{{ category.label }}</button>
+    <button type="button" class="secondary-button full-width" :disabled="busy || disabled || !category.sendable" @click="$emit('send',resource)">添加{{ category.label }}</button>
     <div v-if="resource.type === 'network'" class="resource-view-actions">
       <button type="button" :disabled="disabled" @click="$emit('preview',networkPreview(resource))">查看路网</button>
       <button v-if="edited && resource.parameters?.parent_network_id" type="button" :disabled="disabled" @click="$emit('preview',{network_id:resource.id,operation:'diff',other_network_id:resource.parameters.parent_network_id,stage:'actual',title:'实际修改前后对比'})">对比原版本</button>

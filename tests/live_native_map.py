@@ -3,26 +3,27 @@ import asyncio
 import sys
 import xml.etree.ElementTree as ET
 from playwright.async_api import expect
+from dialogue_view import confirmed_preview
 from live_natural_workspace import main, HERE, REPORT
 
 
 async def preview_scenario(page, say, complete):
-    msg=await say('请生成4×4的简化路网，相邻路口距离400米，每方向3车道')
-    assert 'session_001_' in msg,msg
+    msg=await say('请生成4×4的简化路网，相邻路口距离400米，每方向3车道，默认目录')
+    assert confirmed_preview(REPORT['turns'][-1]['answer'])
     src=await complete()
     original=src.read_bytes()
     msg=await say('我想修改路网，请让我上传一个本地路网文件')
     async with page.expect_response(lambda r:r.url.endswith('/api/uploads'),timeout=30000) as upload:
-        await page.locator('.upload-button:enabled').click(timeout=1500,trial=True)
+        await page.locator('.add-file:enabled').click(timeout=1500,trial=True)
         await page.locator('input[type="file"]').last.set_input_files(str(src))
     assert (await upload.value).status==200
-    msg=await say('请将这张路网的 left2A2 道路车道数改为4条')
-    assert '如需指定输出目录' in msg and 'left2A2' in msg,msg
+    msg=await say('请将这张路网的 left2A2 道路车道数改为4条，默认目录')
+    assert confirmed_preview(REPORT['turns'][-1]['answer'])
     explicit = '--same-directory' in sys.argv
     if explicit:
         summary = await say(f'请输出到{src.parent}，并确认提交任务')
-        assert '重试' not in summary and '输出目录：' + str(src.parent) in summary, summary
-        assert 'left2A2' in summary and '新车道数：4' in summary, summary
+        assert REPORT['turns'][-1]['answer']['messages'][-1]['interaction']['directory'] == str(src.parent)
+        assert 'left2A2' in summary and '4' in summary,summary
         assert not any(m.get('object') and m['object']['type']=='job' for m in REPORT['turns'][-1]['answer']['messages'])
     edited=await complete()
     if explicit:
@@ -61,10 +62,10 @@ async def preview_scenario(page, say, complete):
     await page.get_by_role('button',name='关闭路网预览').click()
     await page.wait_for_timeout(1500)
     card=page.locator('.sidebar-card').filter(has_text=edited.name)
-    await card.get_by_role('button',name='发送路网').click()
+    await card.get_by_role('button',name='添加路网').click()
     await page.wait_for_timeout(1300)
-    msg=await say('将刚才发送的路网中 Edge ID 为 A1A2 的道路限速改为30公里每小时')
-    assert '如需指定输出目录' in msg and 'session_001_' in msg,msg
+    msg=await say('将刚才发送的路网中 Edge ID 为 A1A2 的道路限速改为30公里每小时，默认目录')
+    assert confirmed_preview(REPORT['turns'][-1]['answer'])
     other=await complete()
     assert other.parent.parent==src.parent.parent and other.parent not in (src.parent,edited.parent)
     assert list(other.parent.iterdir())==[other]

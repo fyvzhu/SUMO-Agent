@@ -51,7 +51,7 @@ for method,desc in dict(random='随机 traffic_level=light/medium/heavy 或 vehi
         geo_od='坐标OD @od_data 可选crs',taz_od='分区 @zones @od_matrix',
         turn_ratio='转向 @inflows @turns',detector='检测器 @counts 按编号另需@detectors 可选@route_pool 可选engine=dfrouter',
         gps='GPS @gps 可选crs').items():
-    group(TRAFFIC_SKILLS[method],None,'@source_file','gen.'+method+' '+desc)
+    group(TRAFFIC_SKILL,'method','@source_file','gen.'+method+' '+desc)
 group(TQ,'operation','@source_file @demand_file',"""
 stat.vehicle_total 车辆总数
 stat.vehicle_types 车型分布

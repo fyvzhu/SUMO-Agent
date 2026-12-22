@@ -1,11 +1,11 @@
-"""Seven controlled entrypoints share validation, never infer success from a file alone."""
+"""One traffic Skill dispatches seven methods with shared route and SUMO validation."""
 import asyncio, random
 from backend.infrastructure.artifacts import file_sha256
 from pathlib import Path
 from backend.infrastructure.logging import logger
 from backend.skill_runtime.output import OutputRun
 from backend.skill_runtime.models import SkillResult
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS, METHOD_LABELS
+from backend.skill_runtime.traffic_models import TRAFFIC_SKILL, METHOD_LABELS
 from .traffic_common import route_and_validate,load_sumo_lib
 
 async def generate_traffic(parameters,output_dir,runtime,version,progress=None,**options):
@@ -42,17 +42,19 @@ async def generate_traffic(parameters,output_dir,runtime,version,progress=None,*
             report['requested_departures'] = count
         if parameters.method == 'random' and count != report['requested_departures']:
             raise ValueError('发布车辆数与已试跑的泊松样本不符')
-        if parameters.method != 'random' and parameters.vehicle_count is not None and count!=parameters.vehicle_count:raise ValueError('实际车辆数与用户指定总数不符')
+        if parameters.vehicle_count is not None and count!=parameters.vehicle_count:raise ValueError('实际车辆数与用户指定总数不符')
         if report.get('expected_exact_count') is not None and count!=report['expected_exact_count']:raise ValueError('数据记录或数量与生成车辆数不符')
         checksum = await asyncio.to_thread(file_sha256, routes)
-        metadata={**run.content,'demand_sha256':checksum,'skill':TRAFFIC_SKILLS[parameters.method],'skill_version':version,'status':'SUCCESS',
+        metadata={**run.content,'demand_sha256':checksum,'skill':TRAFFIC_SKILL,'skill_version':version,'status':'SUCCESS',
             'validated':True,'vehicle_count':count,'begin':parameters.begin,'end':parameters.end,'method':parameters.method,
             'arrival_process':('sumo_flow' if parameters.method == 'od_pair' else
-                               'uniform_fixed_count' if parameters.method != 'random' and parameters.vehicle_count is not None
+                               'conditional_poisson' if parameters.method == 'random' and parameters.vehicle_count is not None
+                               else 'uniform_fixed_count' if parameters.vehicle_count is not None
                                else parameters.arrival_process),
             'source_sha256':parameters.source_sha256,'validation':{**validation,**report},
             'artifacts':{'routes':routes.name}}
         run.finish(metadata)
+        routes = run.directory / routes.name
         logger.info('[车流校验] {}共生成 {} 辆车，{}，SUMO 加载通过。',
                     METHOD_LABELS[parameters.method], count, '严格路由通过' if count else '无需路由')
         return SkillResult({'routes':routes,'metadata':run.manifest_path,'log':run.manifest_path},metadata)

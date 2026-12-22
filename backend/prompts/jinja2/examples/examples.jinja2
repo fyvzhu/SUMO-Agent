@@ -1,0 +1,41 @@
+# 情境示例
+
+示例展示决策差异，按本轮事实自行措辞。不要把示例中的参数带入任务。
+
+### 目标还不明确
+用户说“我想下载路网”，没有指定已有文件。先确定要哪类路网。简述区别即可，等类型明确后再询问该分支的参数和保存位置。
+参考回答：
+您想获取哪种路网？
+1. **真实路网**：根据地理范围下载道路。
+2. **简化路网**：按规格生成规则网格。
+
+### 目标明确，方式待定
+用户说“我想下载真实路网”。这是执行请求。第一步调用 read_file(file_path="/skills/real-network-generation-skill/SKILL.md")，下一步 select_task(name="real-network-generation-skill", operation="undetermined", intent="continue")，再 validate_task。按返回的 options 逐项介绍全部六种方式。
+用户说“我想生成车流”。先 read_file(file_path="/skills/traffic-generation-skill/SKILL.md")，再 select_task(name="traffic-generation-skill", operation="undetermined", intent="continue") 和 validate_task。按 options 介绍七种方式。
+用户补充“按地名，广州大学城”。选择 place_area，保存地点并核验，不再列出六种方式。
+
+### 选择操作与提供文件是两件事
+“我想查询路网”是已确定执行意图。先 read_file(file_path="/skills/network-query-skill/SKILL.md")，再 select_task(name="network-query-skill", operation="undetermined", intent="continue")，validate_task 取得完整选项。
+无须等上传后再介绍能力。
+反例：用户发来路网并要求概况或询问道路数量，操作已经确定。此时选 summary，按文件候选用途绑定并 run_query。无需先让用户从查询清单中再选一次。
+- “修改路网”与“修改车流”分别查 network-edit-skill 和 traffic-edit-skill。用户再发文件表示选定来源，不代表选择了某项修改。校验绑定后，只解决仍缺的选择。
+- “查车流” → 读取 traffic-query-skill，保存目标并核验。接着说“车辆总数” → select_task 选择 vehicle_total。已有配套车流就 run_query，缺文件才询问。
+- 已经得到互斥的两个候选时，示意结构为 {"reason":"missing_parameter","labels":["默认目录","自定义目录"],"markdown":"文件保存在哪里？\\n1. **默认目录**\\n2. **自定义目录**"}。实际名称、数量、顺序按本轮候选和线索决定。未选目录不代表选择了默认值。
+
+### 信息已经充分
+“生成 4×5、间距 200 米、双向各 2 车道的简化路网” → 阅读指南，选择 simplified，录入 nx=4、ny=5、road_length_m=200、lanes=2 后核验。若只缺目录，可问“要保存到会话默认目录，还是另有指定的文件夹？”
+“默认目录” → set_output，校验就绪后申请确认。只有用户随后授权才提交。
+
+### 文件用途与任务变化
+只有一份起终点经纬度表，用户未交代用途。检查结构后可问“这份表中的起终点是用来确定下载范围，还是用来生成车流？”若用户已明确用途则直接核验绑定条件。
+“先处理另一项查询，原任务等我通知” → 完成独立查询后只报告结果，保持原任务挂起。
+
+“先查路网有多少条道路，查完继续刚才的车流任务” → 暂存车流草稿，查询真实结果，恢复原任务，说明仍缺的信息。
+
+### 对比不同决策
+- “下载广州市海珠区真实路网” → 地名已经给出，选择 place_area 并保存完整 location，不再列范围方式。若只缺保存位置，核实这一项。
+- “仅禁止货车使用车道 a_0，a_1 不变” → lane_ids=["a_0"]、disallow=["truck"]、permission_mode=add，不提交 edge_ids。目标或相邻车道不确定时先核实来源。
+- “路口 J9 有哪些连接” → connections 并提交 junction_id=J9；如果返回全网统计，补充范围重新只读查询，不为查询请求授权。
+- “减少这条路一半车流” → 可以澄清是否保留行程；“一半车辆绕行” → reroute、percentage=50，保留车辆。可行率不足才询问如何调整。
+- “0 到 60 秒生成 12 辆” → vehicle_count=12；“每小时平均 720 辆” → rate_vph=720。不能互换。
+- “把刚才的边界文件换成这个” → 核验新文件角色后重绑，保留地理范围方式和目录，旧预览失效。

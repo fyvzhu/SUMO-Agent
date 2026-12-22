@@ -3,11 +3,11 @@
 import asyncio
 
 from backend.domain.messages import FocusedObject
-from backend.domain.resources import ResourceRef, matching_resources
+from backend.domain.resources import record_binding, matching_resources
 from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.logging import logger
-from backend.task.flow.source_selection import recent_selection
-from backend.task.flow.interaction import ask
+from backend.domain.source_selection import recent_selection
+from backend.domain.interaction import ask, resource_items
 
 
 def _is_demand(record):
@@ -110,21 +110,12 @@ def _prompt(task, role, rows, reason):
     network = role == 'source_network'
     slot = 'network_id' if network else 'demand_id'
     label = '路网（.net.xml）' if network else '车流（.rou.xml）'
-    text = f'请提供{label}。'
-    if not task.resources and not network:
-        text = ('请选择或上传车流文件（.rou.xml）。已关联的源路网将自动匹配。'
-                '未关联时请补充路网（.net.xml），也可以一次提供两个文件。')
-        if rows:
-            text += f'也可以选择以下{label}。'
-    elif reason and {'source_network', 'source_demand'} <= task.resources.keys():
+    if reason and {'source_network', 'source_demand'} <= task.resources.keys():
         rows = [row for row in rows if row['id'] != task.resources[role]['resource_id']]
-        text = '请替换路网（.net.xml）或车流（.rou.xml）。'
-        if rows:
-            text += f'也可以选择以下{label}。'
-    logger.info('[资源选择] 本次任务仍需{}，提供 {} 个候选及上传入口。', label, len(rows))
+    logger.info('[资源选择] 本次任务仍需{}，提供 {} 个候选。', label, len(rows))
     return ask(
         task,
-        (reason + '\n' if reason else '') + text,
+        label, diagnostic=reason, linked_network_lookup=not network,
         role=role,
         resource_type='demand_pair',
         roles=['source_network', 'source_demand'],
@@ -133,10 +124,7 @@ def _prompt(task, role, rows, reason):
             for key, label in (('source_demand', '车流'), ('source_network', '路网'))
             if task.resources or key == role
         ],
-        items=[
-            {'label': f"{row.get('filename') or row['name']}（{row['id']}）", 'updates': {slot: row['id']}}
-            for row in rows
-        ],
+        items=resource_items(rows, slot),
     )
 
 
@@ -164,7 +152,7 @@ async def hydrate_sources(manager, state, reason=''):
             continue
         slots[kind + '_id'] = row['id']
         slots.pop(kind + '_reference', None)
-        task.resources[role] = ResourceRef.from_record(row, kind, state.current_session_id).to_dict()
+        record_binding(task, role, row, kind, state.current_session_id)
         if kind == 'demand' and (not network or network == slots.get('_paired_network')):
             params = row.get('parameters', {})
             parent = (params.get('parent_network_id') or params.get('network_id')) if _is_demand(row) else None

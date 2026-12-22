@@ -11,8 +11,8 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.domain.state import DialogueState
-from backend.model.dialogue_state_record import DialogueStateRecord
-from backend.repository.dialogue_state_repository import DialogueStateRepository
+from backend.persistence.models.dialogue_state_record import DialogueStateRecord
+from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
 from backend.simulation.resources import owner_key
 
 

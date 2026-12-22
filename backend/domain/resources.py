@@ -40,3 +40,28 @@ def resource_aliases(row):
 def matching_resources(rows, reference):
     by_id = [row for row in rows if row['id'] == reference]
     return by_id or [row for row in rows if reference in resource_aliases(row)]
+
+
+def record_binding(task, role, record, kind, session_id):
+    """Versions belong to one task role. Prior revisions are evidence, never active inputs."""
+    from backend.uploads.analysis import evidence
+    from backend.infrastructure.logging import logger
+
+    ref = ResourceRef.from_record(record, kind, session_id).to_dict()
+    history = task.file_history.setdefault(role, [])
+    if not history or history[-1]['resource_id'] != ref['resource_id'] or (
+        ref['sha256'] and history[-1]['sha256'] != ref['sha256']
+    ):
+        version = history[-1]['version'] + 1 if history else 1
+        history.append(dict(**ref, version=version, profile=evidence(record)))
+        del history[:-8]
+        logger.bind(session_id=session_id).info('[文件版本] 角色={} 版本={} 来源={}', role, version, ref['source'])
+    task.resources[role] = ref
+
+
+def active_files(task):
+    """Only expose evidence for references which are still bound."""
+    for role, ref in task.resources.items():
+        history = task.file_history.get(role, [])
+        if history and history[-1]['resource_id'] == ref['resource_id']:
+            yield role, history[-1]

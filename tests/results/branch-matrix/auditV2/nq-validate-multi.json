@@ -1,0 +1,689 @@
+{
+ "key": "nq-validate-multi",
+ "user": "matrix56",
+ "turns": [
+  {
+   "input": "帮我检查路网的合法性和连通性",
+   "files": [],
+   "http": 200,
+   "pending": "nq-validate-multi-1pending.jpg",
+   "replyBody": "要检查路网的合法性和连通性，我需要您提供 SUMO 路网文件（.net.xml 格式）。\n\n请上传您的路网文件，或者如果您已经有文件在当前会话中，请告诉我哪个文件是源路网。",
+   "replyUI": "要检查路网的合法性和连通性，我需要您提供 SUMO 路网文件（.net.xml 格式）。\n\n请上传您的路网文件，或者如果您已经有文件在当前会话中，请告诉我哪个文件是源路网。",
+   "replyTrace": {
+    "elapsed_ms": 18156,
+    "current": null,
+    "steps": [
+     {
+      "title": "阅读路网查询指南",
+      "status": "done",
+      "detail": ""
+     },
+     {
+      "title": "选择任务",
+      "status": "done",
+      "detail": "路网查询"
+     },
+     {
+      "title": "核验任务条件",
+      "status": "attention",
+      "detail": "待明确任务信息 · 9 项可选"
+     },
+     {
+      "title": "记录参数",
+      "status": "done",
+      "detail": ""
+     },
+     {
+      "title": "选择任务",
+      "status": "done",
+      "detail": "路网查询"
+     },
+     {
+      "title": "核验任务条件",
+      "status": "attention",
+      "detail": "待明确任务信息"
+     }
+    ]
+   },
+   "replyMedia": [],
+   "reply": "nq-validate-multi-1reply.jpg",
+   "task": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "waiting_user",
+    "slots": {
+     "query_action": "validate"
+    },
+    "slot": null,
+    "output": null
+   },
+   "paused": []
+  },
+  {
+   "input": "检查附件的整个路网",
+   "files": [
+    "人民路.net.xml"
+   ],
+   "http": 200,
+   "replyBody": "已对\"人民路.net.xml\"路网完成合法性和连通性检查，结果如下：\n\n## 检查结果概览\n\n| 检查项 | 状态 | 说明 |\n|--------|------|------|\n| **结构合法性** | ✅ 通过 | 路网XML结构完整，无语法错误 |\n| **通行权限** | ✅ 通过 | 8条边均可供小客车（passenger）通行 |\n| **SUMO加载** | ✅ 通过 | 可被SUMO正常加载执行 |\n| **连通性** | ⚠️ 需审查 | 存在多个独立连通分量 |\n\n## 路网统计\n\n- **节点数**：4个\n- **边数**：8条（双向道路）\n- **信号灯路口**：1个\n\n## 连通性问题\n\n**乘客车辆（passenger）连通性分析：**\n- **弱连通分量**：2个（忽略方向时，路网分为2个独立部分）\n- **强连通分量**：2个（考虑方向时，路网分为2个独立部分）\n- **最大弱连通分量占比**：50%\n- **最大强连通分量占比**：50%\n- **核心连通分量**：2个\n\n**问题解读：**\n路网被分割成两个大小相近的独立部分，车辆无法从一个部分行驶到另一个部分。这可能是因为：\n1. 两条道路之间缺少连接路口\n2. 存在断头路或未闭合的连接\n3. 某些路口缺少必要的转向连接\n\n## 建议\n\n如需进一步诊断具体是哪些边或路口导致连通性问题，我可以：\n1. 查询所有路口及其连接关系\n2. 查看每条道路的详细信息和车道配置\n3. 生成路网可视化图帮助定位断点\n\n您希望我继续深入分析哪个方面？",
+   "replyUI": "已对\"人民路.net.xml\"路网完成合法性和连通性检查，结果如下：\n\n检查结果概览\n检查项\t状态\t说明\n结构合法性\t✅ 通过\t路网XML结构完整，无语法错误\n通行权限\t✅ 通过\t8条边均可供小客车（passenger）通行\nSUMO加载\t✅ 通过\t可被SUMO正常加载执行\n连通性\t⚠️ 需审查\t存在多个独立连通分量\n路网统计\n节点数：4个\n边数：8条（双向道路）\n信号灯路口：1个\n连通性问题\n\n乘客车辆（passenger）连通性分析：\n\n弱连通分量：2个（忽略方向时，路网分为2个独立部分）\n强连通分量：2个（考虑方向时，路网分为2个独立部分）\n最大弱连通分量占比：50%\n最大强连通分量占比：50%\n核心连通分量：2个\n\n问题解读：\n路网被分割成两个大小相近的独立部分，车辆无法从一个部分行驶到另一个部分。这可能是因为：\n\n两条道路之间缺少连接路口\n存在断头路或未闭合的连接\n某些路口缺少必要的转向连接\n建议\n\n如需进一步诊断具体是哪些边或路口导致连通性问题，我可以：\n\n查询所有路口及其连接关系\n查看每条道路的详细信息和车道配置\n生成路网可视化图帮助定位断点\n\n您希望我继续深入分析哪个方面？",
+   "replyTrace": {
+    "elapsed_ms": 20719,
+    "current": null,
+    "steps": [
+     {
+      "title": "检查文件结构",
+      "status": "done",
+      "detail": ""
+     },
+     {
+      "title": "核对文件用途并绑定",
+      "status": "done",
+      "detail": ""
+     },
+     {
+      "title": "核验任务条件",
+      "status": "done",
+      "detail": "参数已就绪"
+     },
+     {
+      "title": "查询资源",
+      "status": "done",
+      "detail": ""
+     }
+    ]
+   },
+   "replyMedia": [],
+   "reply": "nq-validate-multi-2reply.jpg",
+   "task": {},
+   "paused": []
+  }
+ ],
+ "calls": [
+  {
+   "turn": 1,
+   "time": 2.45,
+   "id": "lc_run--01a29d38-1612-77a3-bca9-4db6c75137d1-0",
+   "text": "我来帮您检查路网的合法性和连通性。首先，我需要了解路网查询技能的具体操作方式。\n\n",
+   "tools": [
+    {
+     "name": "read_file",
+     "args": {
+      "file_path": "/skills/network-query-skill/SKILL.md"
+     },
+     "id": "call_06e8591c7a324dd180d8cab0",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 5763,
+    "output_tokens": 56,
+    "total_tokens": 5819,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 2.64,
+   "id": "lc_run--01a29d38-1fb0-7782-b0a1-5eb5c1292ff1-0",
+   "text": "现在我来建立任务并核实所需信息。用户要求检查路网的合法性和连通性，这对应 `validate` 操作。\n\n",
+   "tools": [
+    {
+     "name": "select_task",
+     "args": {
+      "intent": "new",
+      "name": "network-query-skill",
+      "operation": "undetermined"
+     },
+     "id": "call_9db326de8f4a4a87aefacdce",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 7790,
+    "output_tokens": 81,
+    "total_tokens": 7871,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 2.67,
+   "id": "lc_run--01a29d38-2a15-71ac-bc55-e1631df52d15-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "validate_task",
+     "args": {},
+     "id": "call_6add1d8971644f1aa63db5d2",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 8624,
+    "output_tokens": 14,
+    "total_tokens": 8638,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 2.27,
+   "id": "lc_run--01a29d38-349b-76a4-aeec-31a3781de732-0",
+   "text": "根据验证结果，我需要先确定具体的查询操作。用户要求\"检查路网的合法性和连通性\"，这对应**检查路网**操作（validate）。\n\n",
+   "tools": [
+    {
+     "name": "update_task",
+     "args": {},
+     "id": "call_0429c85fd561471283ea6eae",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9064,
+    "output_tokens": 48,
+    "total_tokens": 9112,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 2.11,
+   "id": "lc_run--01a29d38-3d95-7411-b434-0e4074e616fd-0",
+   "text": "我需要先选择\"检查路网\"操作，然后核实是否有源路网文件。\n\n",
+   "tools": [
+    {
+     "name": "select_task",
+     "args": {
+      "intent": "continue",
+      "name": "network-query-skill",
+      "operation": "validate"
+     },
+     "id": "call_babb929a4bae403a8f74f3d0",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9375,
+    "output_tokens": 69,
+    "total_tokens": 9444,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 1.75,
+   "id": "lc_run--01a29d38-45f3-758d-a90a-963f83ffb0c0-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "validate_task",
+     "args": {},
+     "id": "call_2e94680d07c14bc9a0faf535",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9474,
+    "output_tokens": 14,
+    "total_tokens": 9488,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 1,
+   "time": 4.03,
+   "id": "lc_run--01a29d38-4cf6-70ec-8ec8-02baf5ebfaaa-0",
+   "text": "现在我需要源路网文件才能执行检查。当前会话中没有已绑定的路网文件。我需要询问用户提供路网文件。\n\n",
+   "tools": [
+    {
+     "name": "ask_clarification",
+     "args": {
+      "labels": [],
+      "markdown": "要检查路网的合法性和连通性，我需要您提供 SUMO 路网文件（.net.xml 格式）。\n\n请上传您的路网文件，或者如果您已经有文件在当前会话中，请告诉我哪个文件是源路网。",
+      "reason": "missing_parameter"
+     },
+     "id": "call_0d998c620e7e42ebba588962",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9770,
+    "output_tokens": 124,
+    "total_tokens": 9894,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 2.11,
+   "id": "lc_run--01a29d38-5e1e-7011-9685-f97357813ad9-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "inspect_file",
+     "args": {
+      "resource_id": "7c18c623b5b14390b82a9c4763c81eb6"
+     },
+     "id": "call_32bd699d8a384390bfd172d9",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9476,
+    "output_tokens": 57,
+    "total_tokens": 9533,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 3.17,
+   "id": "lc_run--01a29d38-667a-707d-acc8-efa0c76a229c-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "bind_resource",
+     "args": {
+      "resource_id": "7c18c623b5b14390b82a9c4763c81eb6",
+      "role": "source_network"
+     },
+     "id": "call_424fb02c716e4618bf0a7d27",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9689,
+    "output_tokens": 70,
+    "total_tokens": 9759,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 1.56,
+   "id": "lc_run--01a29d38-74e7-747c-ba86-483ed5eed042-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "validate_task",
+     "args": {},
+     "id": "call_ab6d739301ce4338ae043561",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9692,
+    "output_tokens": 14,
+    "total_tokens": 9706,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 1.84,
+   "id": "lc_run--01a29d38-7b34-75d4-be36-aac8d016430d-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "run_query",
+     "args": {},
+     "id": "call_1b2ede0f283a444db893bc79",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 9750,
+    "output_tokens": 7,
+    "total_tokens": 9757,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 8.62,
+   "id": "lc_run--01a29d38-83fa-72db-a5ba-7e0417e6deca-0",
+   "text": "已对\"人民路.net.xml\"路网完成合法性和连通性检查，结果如下：\n\n## 检查结果概览\n\n| 检查项 | 状态 | 说明 |\n|--------|------|------|\n| **结构合法性** | ✅ 通过 | 路网XML结构完整，无语法错误 |\n| **通行权限** | ✅ 通过 | 8条边均可供小客车（passenger）通行 |\n| **SUMO加载** | ✅ 通过 | 可被SUMO正常加载执行 |\n| **连通性** | ⚠️ 需审查 | 存在多个独立连通分量 |\n\n## 路网统计\n\n- **节点数**：4个\n- **边数**：8条（双向道路）\n- **信号灯路口**：1个\n\n## 连通性问题\n\n**乘客车辆（passenger）连通性分析：**\n- **弱连通分量**：2个（忽略方向时，路网分为2个独立部分）\n- **强连通分量**：2个（考虑方向时，路网分为2个独立部分）\n- **最大弱连通分量占比**：50%\n- **最大强连通分量占比**：50%\n- **核心连通分量**：2个\n\n**问题解读：**\n路网被分割成两个大小相近的独立部分，车辆无法从一个部分行驶到另一个部分。这可能是因为：\n1. 两条道路之间缺少连接路口\n2. 存在断头路或未闭合的连接\n3. 某些路口缺少必要的转向连接\n\n## 建议\n\n如需进一步诊断具体是哪些边或路口导致连通性问题，我可以：\n1. 查询所有路口及其连接关系\n2. 查看每条道路的详细信息和车道配置\n3. 生成路网可视化图帮助定位断点\n\n您希望我继续深入分析哪个方面？",
+   "tools": [],
+   "usage": {
+    "input_tokens": 10248,
+    "output_tokens": 390,
+    "total_tokens": 10638,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  },
+  {
+   "turn": 2,
+   "time": 2.31,
+   "id": "lc_run--01a29d38-a5b5-76ef-abab-f037a861f9d4-0",
+   "text": "",
+   "tools": [
+    {
+     "name": "Review",
+     "args": {
+      "verdict": "accept",
+      "affected_fields": [],
+      "evidence": [],
+      "recommended_action": "accept"
+     },
+     "id": "call_9f10a0b448144a45b5f7acdb",
+     "type": "tool_call"
+    }
+   ],
+   "usage": {
+    "input_tokens": 1856,
+    "output_tokens": 58,
+    "total_tokens": 1914,
+    "input_token_details": {},
+    "output_token_details": {}
+   },
+   "model": "qwen3.5-plus"
+  }
+ ],
+ "actions": [
+  {
+   "turn": 1,
+   "name": "select_task",
+   "before": {},
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 1,
+   "name": "validate_task",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": "query_action",
+    "output": null
+   },
+   "result": {
+    "ready": false,
+    "requirements": {
+     "kind": "choice",
+     "constraint": "路网查询操作",
+     "role": null,
+     "slot": "query_action",
+     "group": "operation",
+     "options": [
+      "路网整体概况",
+      "查找道路",
+      "道路详情与限速",
+      "查询路口",
+      "查询车道",
+      "查询连接",
+      "对比路网版本",
+      "检查路网",
+      "查看路网图"
+     ],
+     "visible_choices": {}
+    }
+   }
+  },
+  {
+   "turn": 1,
+   "name": "update_task",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": "query_action",
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": "query_action",
+    "output": null
+   }
+  },
+  {
+   "turn": 1,
+   "name": "select_task",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": null,
+    "status": "active",
+    "slots": {},
+    "slot": "query_action",
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate"
+    },
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 1,
+   "name": "validate_task",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate"
+    },
+    "slot": null,
+    "output": null
+   },
+   "result": {
+    "ready": false,
+    "requirements": {
+     "kind": "resource",
+     "constraint": ".net.xml",
+     "role": "source_network",
+     "selection": "missing",
+     "resource_type": "network"
+    }
+   }
+  },
+  {
+   "turn": 2,
+   "name": "inspect_file",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "waiting_user",
+    "slots": {
+     "query_action": "validate"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "waiting_user",
+    "slots": {
+     "query_action": "validate"
+    },
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 2,
+   "name": "bind_resource",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "waiting_user",
+    "slots": {
+     "query_action": "validate"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate",
+     "network_id": "91655484-fba7-5263-9f1c-d8dfdfdac8b3"
+    },
+    "slot": null,
+    "output": null
+   }
+  },
+  {
+   "turn": 2,
+   "name": "validate_task",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate",
+     "network_id": "91655484-fba7-5263-9f1c-d8dfdfdac8b3"
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate",
+     "network_id": "91655484-fba7-5263-9f1c-d8dfdfdac8b3",
+     "_network_aliases": [
+      "91655484-fba7-5263-9f1c-d8dfdfdac8b3",
+      "人民路.net.xml",
+      "人民路.net.xml"
+     ]
+    },
+    "slot": null,
+    "output": null
+   },
+   "result": {
+    "ready": true,
+    "operation": "validate",
+    "next_action": "run_query"
+   }
+  },
+  {
+   "turn": 2,
+   "name": "run_query",
+   "before": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate",
+     "network_id": "91655484-fba7-5263-9f1c-d8dfdfdac8b3",
+     "_network_aliases": [
+      "91655484-fba7-5263-9f1c-d8dfdfdac8b3",
+      "人民路.net.xml",
+      "人民路.net.xml"
+     ]
+    },
+    "slot": null,
+    "output": null
+   },
+   "after": {
+    "id": "b0cf040d704c417b97e66edb7bb236f3",
+    "skill": "network-query-skill",
+    "op": "validate",
+    "status": "active",
+    "slots": {
+     "query_action": "validate",
+     "network_id": "91655484-fba7-5263-9f1c-d8dfdfdac8b3",
+     "_network_aliases": [
+      "91655484-fba7-5263-9f1c-d8dfdfdac8b3",
+      "人民路.net.xml",
+      "人民路.net.xml"
+     ]
+    },
+    "slot": null,
+    "output": null
+   },
+   "result": {
+    "tool": "validate",
+    "result": "{\"status\": \"review_required\", \"scope\": \"structural and executable network checks; no real-world fidelity claim\", \"statistics\": {\"nodes\": 4, \"edges\": 8, \"tls_count\": 1}, \"structure\": {\"status\": \"pass\"}, \"permissions\": {\"status\": \"pass\", \"usable_edges\": {\"passenger\": 8}}, \"connectivity\": {\"status\": \"review_required\", \"classes\": {\"passenger\": {\"status\": \"review_required\", \"weak_components\": 2, \"strong_components\": 2, \"largest_weak_fraction\": 0.5, \"largest_strong_fraction\": 0.5, \"core_components\": 2, \"entries\": 0, \"exits\": 0, \"interior\": 8, \"unexpected_count\": 0, \"unexpected_endpoints\": [], \"off_corridor\": 0, \"affected_edges\": []}}}, \"sumo_load\": {\"status\": \"pass\", \"command\": [\"D:\\\\SUMO\\\\bin\\\\sumo.exe\", \"--net-file\", \"C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmplgzahx2j\\\\uploads\\\\31fb7b62b97ecdb8161173f3aa3b9b57e8a33fa5a4dab6c969ddb405ef9312ff\\\\91655484-fba7-5263-9f1c-d8dfdfdac8b3\\\\人民路.net.xml\", \"--begin\", \"0\", \"--end\", \"0\", \"--no-step-log\", \"true\", \"--xml-validation\", \"never\"], \"log\": \"\"}, \"routeability\": {\"status\": \"advisory\", \"timeout\": false, \"command\": [\"D:\\\\SUMO\\\\bin\\\\duarouter.exe\", \"--net-file\", \"C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmplgzahx2j\\\\uploads\\\\31fb7b62b97ecdb8161173f3aa3b9b57e8a33fa5a4dab6c969ddb405ef9312ff\\\\91655484-fba7-5263-9f1c-d8dfdfdac8b3\\\\人民路.net.xml\", \"--route-files\", \"C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-g46p6_e0\\\\duarouter.trips.xml\", \"--output-file\", \"C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-g46p6_e0\\\\duarouter.rou.xml\", \"--seed\", \"42\", \"--ignore-errors\", \"false\", \"--repair\", \"false\", \"--no-step-log\", \"true\", \"--xml-validation\", \"never\"], \"log\": \"Error: No connection between edge 'east_reverse' and edge 'west' found.\\nError: Mandatory edge 'west' not reachable by vehicle 'probe_1'.\\nError: The vehicle 'probe_1' has no valid route.\\nError: No connection between edge 'east_reverse' and edge 'east' found.\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_2'.\\nError: The vehicle 'probe_2' has no valid route.\\nError: No connection between edge 'east_reverse' and edge 'north' found.\\nError: Mandatory edge 'north' not reachable by vehicle 'probe_4'.\\nError: The vehicle 'probe_4' has no valid route.\\nError: No connection between edge 'east_reverse' and edge 'south' found.\\nError: Mandatory edge 'south' not reachable by vehicle 'probe_5'.\\nError: The vehicle 'probe_5' has no valid route.\\nError: No connection between edge 'north_reverse' and edge 'east' found.\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_6'.\\nError: The vehicle 'probe_6' has no valid route.\\nError: No connection between edge 'south_reverse' and edge 'east' found.\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_8'.\\nError: The vehicle 'probe_8' has no valid route.\\nError: No connection between edge 'south_reverse' and edge 'west' found.\\nError: Mandatory edge 'west' not reachable by vehicle 'probe_9'.\\nError: The vehicle 'probe_9' has no valid route.\\nError: No connection between edge 'west_reverse' and edge 'north' found.\\nError: Mandatory edge 'north' not reachable by vehicle 'probe_10'.\\nError: The vehicle 'probe_10' has no valid route.\\nError: No connection between edge 'south_reverse' and edge 'north' found.\\nError: Mandatory edge 'north' not reachable by vehicle 'probe_14'.\\nError: The vehicle 'probe_14' has no valid route.\\nError: No connection between edge 'south_reverse' and edge 'south' found.\\nError: Mandatory edge 'south' not reachable by vehicle 'probe_16'.\\nError: The vehicle 'probe_16' has no valid route.\\nError: No connection between edge 'west_reverse' and edge 'east' found.\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_22'.\\nError: The vehicle 'probe_22' has no valid route.\\nQuitting (on error).\\n\", \"error\": \"duarouter.exe 退出码 1：Error: No connection between edge 'east_reverse' and edge 'west' found.\\r\\nError: Mandatory edge 'west' not reachable by vehicle 'probe_1'.\\r\\nError: The vehicle 'probe_1' has no valid route.\\r\\nError: No connection between edge 'east_reverse' and edge 'east' found.\\r\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_2'.\\r\\nError: The vehicle 'probe_2' has no valid route.\\r\\nError: No connection between edge 'east_reverse' and edge 'north' found.\\r\\nError: Mandatory edge 'north' not reachable by vehicle 'probe_4'.\\r\\nError: The vehicle 'probe_4' has no valid route.\\r\\nError: No connection between edge 'east_reverse' and edge 'south' found.\\r\\nError: Mandatory edge 'south' not reachable by vehicle 'probe_5'.\\r\\nError: The vehicle 'probe_5' has no valid route.\\r\\nError: No connection between edge 'north_reverse' and edge 'east' found.\\r\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_6'.\\r\\nError: The vehicle 'probe_6' has no valid route.\\r\\nError: No connection between edge 'south_reverse' and edge 'east' found.\\r\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_8'.\\r\\nError: The vehicle 'probe_8' has no valid route.\\r\\nError: No connection between edge 'south_reverse' and edge 'west' found.\\r\\nError: Mandatory edge 'west' not reachable by vehicle 'probe_9'.\\r\\nError: The vehicle 'probe_9' has no valid route.\\r\\nError: No connection between edge 'west_reverse' and edge 'north' found.\\r\\nError: Mandatory edge 'north' not reachable by vehicle 'probe_10'.\\r\\nError: The vehicle 'probe_10' has no valid route.\\r\\nError: No connection between edge 'south_reverse' and edge 'north' found.\\r\\nError: Mandatory edge 'north' not reachable by vehicle 'probe_14'.\\r\\nError: The vehicle 'probe_14' has no valid route.\\r\\nError: No connection between edge 'south_reverse' and edge 'south' found.\\r\\nError: Mandatory edge 'south' not reachable by vehicle 'probe_16'.\\r\\nError: The vehicle 'probe_16' has no valid route.\\r\\nError: No connection between edge 'west_reverse' and edge 'east' found.\\r\\nError: Mandatory edge 'east' not reachable by vehicle 'probe_22'.\\r\\nError: The vehicle 'probe_22' has no valid route.\\r\\nQuitting (on error).\\r\\n\", \"submitted\": 24, \"tested\": 24, \"routed\": 13, \"failed\": 11, \"invalid_endpoint\": 0, \"unreachable\": 11, \"timeout_count\": 0, \"tool_error\": 0, \"unresolved\": 0, \"batch_completed\": false, \"count_semantics\": \"submitted counts unique trips; tested = routed + unreachable + invalid_endpoint; failed = unreachable + invalid_endpoint; unresolved includes tool_error, timeout and unattempted trips. Retries do not add trips.\", \"strict\": true, \"seed\": 42, \"probes\": [{\"id\": \"probe_1\", \"vehicle_class\": \"passenger\", \"origin\": \"east_reverse\", \"destination\": \"west\", \"category\": \"internal\", \"status\": \"unreachable\"}, {\"id\": \"probe_2\", \"vehicle_class\": \"passenger\", \"origin\": \"east_reverse\", \"destination\": \"east\", \"category\": \"internal\", \"status\": \"unreachable\"}, {\"id\": \"probe_3\", \"vehicle_class\": \"passenger\", \"origin\": \"south_reverse\", \"destination\": \"west_reverse\", \"category\": \"internal\", \"status\": \"routed\"}, {\"id\": \"probe_4\", \"vehicle_class\": \"passenger\", \"origin\": \"east_reverse\", \"destination\": \"north\", \"category\": \"internal\", \"status\": \"unreachable\"}, {\"id\": \"probe_5\", \"vehicle_class\": \"passenger\", \"origin\": \"east_reverse\", \"destination\": \"south\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_6\", \"vehicle_class\": \"passenger\", \"origin\": \"north_reverse\", \"destination\": \"east\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_7\", \"vehicle_class\": \"passenger\", \"origin\": \"north_reverse\", \"destination\": \"south_reverse\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_8\", \"vehicle_class\": \"passenger\", \"origin\": \"south_reverse\", \"destination\": \"east\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_9\", \"vehicle_class\": \"passenger\", \"origin\": \"south_reverse\", \"destination\": \"west\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_10\", \"vehicle_class\": \"passenger\", \"origin\": \"west_reverse\", \"destination\": \"north\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_11\", \"vehicle_class\": \"passenger\", \"origin\": \"west_reverse\", \"destination\": \"east_reverse\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_12\", \"vehicle_class\": \"passenger\", \"origin\": \"north\", \"destination\": \"west\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_13\", \"vehicle_class\": \"passenger\", \"origin\": \"east_reverse\", \"destination\": \"south_reverse\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_14\", \"vehicle_class\": \"passenger\", \"origin\": \"south_reverse\", \"destination\": \"north\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_15\", \"vehicle_class\": \"passenger\", \"origin\": \"west_reverse\", \"destination\": \"south_reverse\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_16\", \"vehicle_class\": \"passenger\", \"origin\": \"south_reverse\", \"destination\": \"south\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_17\", \"vehicle_class\": \"passenger\", \"origin\": \"south_reverse\", \"destination\": \"north_reverse\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_18\", \"vehicle_class\": \"passenger\", \"origin\": \"south_reverse\", \"destination\": \"east_reverse\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_19\", \"vehicle_class\": \"passenger\", \"origin\": \"east\", \"destination\": \"south\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_20\", \"vehicle_class\": \"passenger\", \"origin\": \"south\", \"destination\": \"west\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_21\", \"vehicle_class\": \"passenger\", \"origin\": \"west_reverse\", \"destination\": \"north_reverse\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_22\", \"vehicle_class\": \"passenger\", \"origin\": \"west_reverse\", \"destination\": \"east\", \"category\": \"additional\", \"status\": \"unreachable\"}, {\"id\": \"probe_23\", \"vehicle_class\": \"passenger\", \"origin\": \"south\", \"destination\": \"north\", \"category\": \"additional\", \"status\": \"routed\"}, {\"id\": \"probe_24\", \"vehicle_class\": \"passenger\", \"origin\": \"east_reverse\", \"destination\": \"west_reverse\", \"category\": \"additional\", \"status\": \"routed\"}], \"retries\": []}}",
+    "totals": {},
+    "chart": false,
+    "map": false
+   }
+  }
+ ],
+ "errors": [],
+ "sid": "34bd3166-04f9-4dd2-88a4-5abc64920332",
+ "ended": true
+}

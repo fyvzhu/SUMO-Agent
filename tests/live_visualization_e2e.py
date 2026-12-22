@@ -1,5 +1,6 @@
 """Actual model/Vite/API/MySQL/Skill/SUMO plus real Edge Canvas and downloads."""
-import asyncio,hashlib,json,os,sys,time
+from dialogue_view import confirmed_preview
+import asyncio,json,sys,time
 from pathlib import Path
 from uuid import uuid4
 from unittest.mock import AsyncMock,patch
@@ -13,10 +14,10 @@ EDGE=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 
 async def seed(url,name):
     from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
-    from backend.model.base import Base
-    from backend.model.dialogue_state_record import DialogueStateRecord
+    from backend.persistence.models.base import Base
+    from backend.persistence.models.dialogue_state_record import DialogueStateRecord
     from backend.domain.state import DialogueState
-    from backend.repository.dialogue_state_repository import DialogueStateRepository
+    from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
     from backend.simulation.jobs import NetworkJobManager
     from backend.skill_runtime.runtime import SkillRuntime
     from backend.infrastructure.sumo import real_network as rn
@@ -50,9 +51,9 @@ async def main():
     def save():target.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     async with httpx.AsyncClient(base_url=BASE,timeout=150) as client,async_playwright() as playwright:
         proposal=await client.post('/api/chat',json={'user_id':'background-params-'+uuid4().hex,'message_id':uuid4().hex,
-            'text':'生成真实路网，bbox=[116.399,39.899,116.402,39.902]'})
+            'text':'生成真实路网，bbox=[116.399,39.899,116.402,39.902]，默认目录'})
         proposal.raise_for_status()
-        assert any('请确认路网生成参数' in m.get('text','') for m in proposal.json()['messages']),proposal.text
+        assert confirmed_preview(proposal.json()),proposal.text
         report['background_no_user_switch']=True;save()
         browser=await playwright.chromium.launch(executable_path=EDGE,headless=True)
         try:
@@ -60,10 +61,10 @@ async def main():
                 row={**item,'steps':[]};report['cases'].append(row)
                 owner,sid=item['owner'],item['session_id'];identity={'user_id':owner,'session_id':sid}
                 async def chat(text=None,obj=None):
-                    r=await client.post('/api/chat',json={**identity,'message_id':uuid4().hex,**({'text':text} if text else {'object':obj})})
+                    r=await client.post('/api/chat',json={**identity,'message_id':uuid4().hex,**({'text':text} if text else {'attachments':[{'resource_id':obj['id'],'type':obj['type']}]})})
                     r.raise_for_status();value=r.json();row['steps'].append(value);save();return value
                 await chat(obj={'type':'network','id':item['network_id']})
-                preview=await chat(f"将 Edge ID {item['edge_id']} 的限速改为25公里/小时")
+                preview=await chat(f"将 Edge ID {item['edge_id']} 的限速改为25公里/小时，默认目录")
                 descriptor=next(m['visualization'] for m in preview['messages'] if m.get('visualization'))
                 assert descriptor['stage']=='planned' and descriptor['edge_ids']==[item['edge_id']],descriptor
                 keys={'operation','edge_ids','lane_ids','junction_ids','other_network_id','expected_source_sha256','task_id','plan_fingerprint'}
@@ -73,7 +74,7 @@ async def main():
                 page=await browser.new_page(viewport={'width':1440,'height':950});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 async def enter():
                     await page.goto(BASE);await expect(page.locator('#message-input')).to_be_enabled(timeout=20000);await page.locator('#user-id').fill(owner);await page.locator('#user-id').press('Enter')
-                    await expect(page.get_by_role('log')).to_contain_text('请确认路网修改',timeout=20000)
+                    await expect(page.locator('[data-interaction="confirm"] .agent-markdown').last).to_be_visible(timeout=190000)
                 await enter()
                 await page.get_by_role('button',name='查看修改目标与计划',exact=True).last.click()
                 await expect(page.locator('.network-viewer .viewer-notice')).to_have_count(0,timeout=20000)

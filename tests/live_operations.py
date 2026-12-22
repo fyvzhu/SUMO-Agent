@@ -1,7 +1,7 @@
 """Actual model -> Vite -> API -> Flow -> MySQL job -> registered Skill -> SUMO."""
+from dialogue_view import response_text, confirmed_preview
 import asyncio
 import json
-import os
 from pathlib import Path
 import time
 from uuid import uuid4
@@ -29,10 +29,10 @@ async def main():
                 query=await chat(owner,'查询人民路的道路详情，包括限速和车道数')
                 row['query']=query
                 assert eid in str(query),'Query did not find Chinese named road'
-                message=case['message']
+                message=case['message']+'，默认目录'
                 preview=await chat(owner,message);row['preview']=preview
-                text='\n'.join(m.get('text') or '' for m in preview['messages'])
-                assert '请确认路网修改' in text,text
+                text=response_text(preview)
+                assert confirmed_preview(preview),text
                 jobs=await get(owner,'/api/jobs');assert len(jobs['jobs'])==1,'Submitted before confirmation'
                 mid=uuid4().hex
                 confirmed=await chat(owner,'确认',mid);row['confirmed']=confirmed

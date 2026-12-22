@@ -66,7 +66,7 @@ class TrafficOperations:
                 if store is None:raise ValueError('车流输入存储不可用')
                 descriptor=await asyncio.to_thread(store.get_input,owner,id_,session_id)
                 if descriptor['role']!=role:raise ValueError('输入资源角色与所需文件不符：'+role)
-                path=await asyncio.to_thread(store.input_path,owner,id_,session_id)
+                path=await asyncio.to_thread(store.execution_path,owner,id_,session_id)
             if path is None:raise ValueError('车流输入文件不可用')
             result[role]=str(path)
         return result

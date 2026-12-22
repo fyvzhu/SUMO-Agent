@@ -39,14 +39,14 @@ class TrafficContractTests(unittest.TestCase):
                 TrafficRequest(**{**data,**fields}).validate_complete()
 
     def test_defaults_and_seven_methods(self):
-        from backend.skill_runtime.traffic_models import TrafficRequest,TRAFFIC_SKILLS
+        from backend.skill_runtime.traffic_models import TrafficRequest,METHOD_LABELS
         request=TrafficRequest(method='random',traffic_level='medium')
         self.assertEqual(3600,request.end);self.assertEqual('poisson',request.arrival_process)
-        self.assertEqual(7,len(TRAFFIC_SKILLS))
+        self.assertEqual(7,len(METHOD_LABELS))
         self.assertEqual(['network_id'],request.required_missing())
 
     def test_explicit_json_resource_identifiers_are_preserved_without_intent_rules(self):
-        from backend.task.flow.traffic_policy import explicit_resource_bindings
+        from backend.domain.traffic_policy import explicit_resource_bindings
         source='90306947-81d4-4585-9563-867705f7d7c6'
         result=explicit_resource_bindings('请按这些参数生成：'+__import__('json').dumps({'method':'random','network_id':source,'inputs':{'counts':'a'*32}}))
         self.assertEqual(source,result['network_id']);self.assertNotIn('method',result)

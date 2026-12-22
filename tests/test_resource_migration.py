@@ -22,8 +22,8 @@ class ResourceMigrationTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.drop_schema)
         self.engine=create_async_engine(url.set(database=self.schema))
         self.addAsyncCleanup(self.engine.dispose)
-        from backend.model.base import Base
-        from backend.model import dialogue_state_record, job_record, network_record
+        from backend.persistence.models.base import Base
+        from backend.persistence.models import dialogue_state_record, job_record, network_record
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
         self.temporary=tempfile.TemporaryDirectory();self.addCleanup(self.temporary.cleanup)
@@ -38,7 +38,7 @@ class ResourceMigrationTests(unittest.IsolatedAsyncioTestCase):
             'artifacts':{'network':'old.net.xml'}}),encoding='utf-8')
         self.original=(self.directory/'manifest.json').read_bytes()
         from backend.domain.state import DialogueState
-        from backend.domain.contexts import TaskContext
+        from backend.domain.task_context import TaskContext
         state=DialogueState('Alice');state.new_session();state.active_task=TaskContext('network_edit','collect')
         state._snapshot_session();self.state=state.to_dict();self.active=state.current_session_id
         async with self.engine.begin() as connection:

@@ -1,5 +1,4 @@
 import asyncio
-import json
 
 from helpers import FakeRuntime, JobCase
 
@@ -23,6 +22,14 @@ class NetworkJobTests(JobCase):
             await asyncio.wait_for(asyncio.shield(bob_task), timeout=5)
         finished = await self.manager.get_job("bob", other["id"])
         self.assertEqual("SUCCESS", finished["status"])
+
+    async def test_job_api_returns_authoritative_directory_without_chat_prose(self):
+        job = await self.submit(session_id='session-a')
+        finished = await self.wait(job)
+        self.assertNotIn('notification',finished)
+        self.assertTrue(finished['directory'])
+        again = await self.manager.get_job('alice', job['id'], session_id='session-a')
+        self.assertEqual(again['directory'], finished['directory'])
 
     async def test_success_validated_and_public_metadata(self):
         from backend.infrastructure.logging import logger
@@ -89,10 +96,10 @@ class NetworkJobTests(JobCase):
             self.manager.skill_runtime.invoke = AsyncMock(side_effect=NetworkStageError(stage, 'private debug details'))
             job = await self.wait(await self.submit(request='failure-' + stage, session_id='session-a'))
             self.assertEqual('FAILED', job['status'])
-            self.assertIn(phrase, job['notification'])
-            self.assertNotIn('private', job['notification'])
+            self.assertIn(phrase, job['diagnosis']['stage'])
+            self.assertNotIn('private', job['diagnosis']['stage'])
             again = await self.manager.get_job('alice', job['id'])
-            self.assertEqual(job['notification'], again['notification'])
+            self.assertEqual(job['diagnosis']['stage'], again['diagnosis']['stage'])
         self.assertEqual([], await self.manager.list_networks('alice'))
 
     async def test_cancel_waits_until_worker_exits(self):
@@ -111,7 +118,7 @@ class NetworkJobTests(JobCase):
         job = await self.submit(session_id='session-a')
         await asyncio.wait_for(self.runtime.started.wait(), 5)
         await self.manager.close()
-        from backend.model.job_record import JobRecord
+        from backend.persistence.models.job_record import JobRecord
         async with self.sessions() as session:
             row = await session.get(JobRecord, job["id"])
             row.status = "RUNNING"

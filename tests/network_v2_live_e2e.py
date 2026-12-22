@@ -1,4 +1,5 @@
 """Opt-in real-model/Vite/MySQL/SUMO checks. Creates isolated diagnostic users."""
+from dialogue_view import response_text, confirmed_preview
 import asyncio
 import json
 import os
@@ -35,7 +36,6 @@ if os.environ.get('SUMO_TEST_REPORT'):
     REPORT=Path(os.environ['SUMO_TEST_REPORT'])
 
 
-def texts(response): return '\n'.join(m.get('text') or '' for m in response['messages'])
 
 
 async def main():
@@ -60,24 +60,26 @@ async def main():
             report['cases'].append(record)
             REPORT.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
             try:
+                if name != 'custom-grid':
+                    text += '，使用默认目录'
                 reply=await chat(owner,text)
                 record['input']=text
                 record['initial_reply']=reply
                 if upload is not None:
-                    if '请选择路网类型' in texts(reply): reply=await chat(owner,'1')
-                    if '请选择真实路网获取方式' in texts(reply): reply=await chat(owner,str(mode))
-                    control=reply['messages'][-1].get('upload')
-                    assert control and control['role']=={4:'polygon',5:'od_extent',6:'taz_extent'}[mode],texts(reply)
                     filename,raw=upload
-                    mid=uuid4().hex
-                    response=await client.post('/api/uploads',data={**sessions[owner],'task_id':control['task_id'],'message_id':mid},files={'file':(filename,raw)})
+                    response=await client.post('/api/uploads',data=sessions[owner],files={'file':(filename,raw)})
+                    response.raise_for_status()
+                    request={**sessions[owner],'message_id':uuid4().hex,
+                        'text':{4:'按多边形范围',5:'按 OD 需求范围',6:'按交通分区范围'}[mode]+'，使用默认目录',
+                        'attachments':[dict(type='file',resource_id=response.json()['resource_id'])]}
+                    response=await client.post('/api/chat',json=request)
                     response.raise_for_status()
                     reply=response.json()
-                    repeated=await client.post('/api/uploads',data={**sessions[owner],'task_id':control['task_id'],'message_id':mid},files={'file':(filename,raw)})
+                    repeated=await client.post('/api/chat',json=request)
                     assert repeated.json()==reply
-                    record['upload_replay_identical']=True
-                record['summary']=texts(reply)
-                assert '请确认路网生成参数' in texts(reply),texts(reply)
+                    record['attachment_replay_identical']=True
+                record['summary']=response_text(reply)
+                assert confirmed_preview(reply),response_text(reply)
                 assert (await get('/api/jobs',owner))['jobs']==[]
                 record['no_job_before_confirmation']=True
                 if submit:

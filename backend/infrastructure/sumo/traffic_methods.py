@@ -29,9 +29,9 @@ async def random_demand(p,net,run,runtime,rng):
     for attempt in range(4):
         if (p.vehicle_count if p.vehicle_count is not None else rate*(p.end-p.begin)/3600)>runtime.traffic_max_vehicles:
             raise ValueError('随机需求超过本次车辆预算，请缩短时段或明确较低流率')
-        raw, count = sampled_routes(p, pool, rate, run.directory/f'unrouted-{attempt}.rou.xml',
+        raw, count = sampled_routes(p, pool, rate, run.work/f'unrouted-{attempt}.rou.xml',
                                     max_vehicles=runtime.traffic_max_vehicles)
-        generated=run.directory/f'demand-{attempt}.rou.xml'
+        generated=run.work/f'demand-{attempt}.rou.xml'
         if count:
             await native([find_binary('duarouter',runtime.sumo_home),'-n',p.source_file,'-r',raw,
                 '-o',generated,'--seed',p.seed,'--begin',p.begin,'--end',p.end,'--precision','6'],run)
@@ -41,7 +41,7 @@ async def random_demand(p,net,run,runtime,rng):
             raw.rename(generated)
         # SUMO uses millisecond time internally. Measure the actual routed XML,
         # rather than continuous departures that a later router would quantize.
-        metrics=await measure(p,generated,run.directory/f'load-{attempt}',runtime,planned=count)
+        metrics=await measure(p,generated,run.work/f'load-{attempt}',runtime,planned=count)
         if calibration:
             metrics=normalize_metrics(metrics,calibration['free_flow_reference'])
         achieved=classify_load(metrics);target_met=achieved==level if level else None
@@ -90,7 +90,7 @@ async def random_demand(p,net,run,runtime,rng):
         rate = next_rate
     selected = select_attempt(attempts, level)
     if selected != len(attempts) - 1:
-        generated = run.directory/f'demand-{selected}.rou.xml'
+        generated = run.work/f'demand-{selected}.rou.xml'
         rate = attempts[selected]['rate_vph']
         metrics = attempts[selected]['metrics']
         count = metrics['planned']
@@ -168,7 +168,7 @@ def edge_flows(p, net, runtime):
 async def od_pair(p,net,run,runtime,rng):
     import asyncio
     root, report = await asyncio.to_thread(edge_flows, p, net, runtime)
-    return write(run.directory/'demand.trips.xml', root), report
+    return write(run.work/'demand.trips.xml', root), report
 
 async def geo_od(p,net,run,runtime,rng):
     rows=table(file_for(p,'od_data'));root=demand_root(p);records=[];index=0;seen=set()
@@ -187,17 +187,17 @@ async def geo_od(p,net,run,runtime,rng):
         else:
             require(row,['vehicle_count']);begin,end=interval(row,p)
             count=number(row['vehicle_count'],'车辆数',integer=True)
-            times=departures(p,net,rng,begin,end,count=count)
+            times=departures(p,rng,begin,end,count=count)
         for time in times:add_trip(root,time,a.getID(),b.getID(),index);index+=1
         records.append({'row':row_number,'origin':a.getID(),'destination':b.getID(),'vehicles':len(times)})
     root[:]=[root[0]]+sorted(list(root)[1:],key=lambda e:float(e.get('depart')))
-    return write(run.directory/'demand.trips.xml',root),{'input_records':len(rows),'mapped_records':records,'expected_exact_count':index}
+    return write(run.work/'demand.trips.xml',root),{'input_records':len(rows),'mapped_records':records,'expected_exact_count':index}
 
 async def taz_od(p,net,run,runtime,rng):
     from .traffic_zones import build_zones
     zones=build_zones(file_for(p,'zones'),net,p)
     zone_ids={t.get('id') for t in zones.findall('taz')}
-    taz=write(run.directory/'districts.taz.xml',zones)
+    taz=write(run.work/'districts.taz.xml',zones)
     source=file_for(p,'od_matrix');relations=ET.Element('data');expected=0
     if is_xml(source):
         root=xml(source)
@@ -216,7 +216,7 @@ async def taz_od(p,net,run,runtime,rng):
             window=ET.SubElement(relations,'interval',begin=str(begin),end=str(end))
             ET.SubElement(window,'tazRelation',{'from':row['origin_zone'],'to':row['destination_zone'],'count':str(count)})
     if not list(relations):raise ValueError('OD 矩阵没有有效数据')
-    matrix=write(run.directory/'od.tazrelation.xml',relations);trips=run.directory/'demand.trips.xml'
+    matrix=write(run.work/'od.tazrelation.xml',relations);trips=run.work/'demand.trips.xml'
     await native([find_binary('od2trips',runtime.sumo_home),'--taz-files',taz,'--tazrelation-files',matrix,
         '--vtype','traffic_type','--seed',p.seed,'--scale',p.scale,'-o',trips],run)
     root=xml(trips);root.insert(0,demand_root(p)[0]);write(trips,root)
@@ -246,17 +246,17 @@ async def turn_ratio(p,net,run,runtime,rng):
     flows=demand_root(p);count=0
     for row in rows:
         require(row,['source_edge']);begin,end=interval(row,p);a=resolve_edge(net,row['source_edge'],p)
-        if row.get('vehicle_count') is not None:times=departures(p,net,rng,begin,end,count=number(row['vehicle_count'],'车辆数',integer=True))
+        if row.get('vehicle_count') is not None:times=departures(p,rng,begin,end,count=number(row['vehicle_count'],'车辆数',integer=True))
         else:
-            require(row,['rate_vph']);times=departures(p,net,rng,begin,end,rate=number(row['rate_vph'],'入口流率',positive=True))
+            require(row,['rate_vph']);times=departures(p,rng,begin,end,rate=number(row['rate_vph'],'入口流率',positive=True))
         # Use explicit departures so route construction cannot silently alter the requested quantity.
         for time in times:
             ET.SubElement(flows,'flow',id='inflow_'+str(count),**{'from':a.getID(),'begin':str(time),'end':str(min(end,time+.001)),'number':'1','type':'traffic_type'});count+=1
     sinks=[e.getID() for e in allowed_edges(net,p) if e.is_fringe(e._outgoing)]
     if not sinks:raise ValueError('未找到合法出口道路')
-    generated=run.directory/'turn.rou.xml'
-    await native([find_binary('jtrrouter',runtime.sumo_home),'-n',p.source_file,'-r',write(run.directory/'inflows.xml',flows),
-        '-t',write(run.directory/'turns.xml',turns),'--sink-edges',','.join(sinks),'--seed',p.seed,'-o',generated],run)
+    generated=run.work/'turn.rou.xml'
+    await native([find_binary('jtrrouter',runtime.sumo_home),'-n',p.source_file,'-r',write(run.work/'inflows.xml',flows),
+        '-t',write(run.work/'turns.xml',turns),'--sink-edges',','.join(sinks),'--seed',p.seed,'-o',generated],run)
     return generated,{'turn_relations':len(rows),'expected_exact_count':count,'ratio_validation':'sum_1_and_legal_connections'}
 
 async def gps(p,net,run,runtime,rng):
@@ -273,13 +273,13 @@ async def gps(p,net,run,runtime,rng):
                 for edge,distance in net.getNeighboringEdges(x,y,p.max_snap_distance_m)):
             raise ValueError('轨迹坐标附近没有允许该车型通行的候选道路')
         groups[row['vehicle_id']].append((time,x,y))
-    trace=run.directory/'gps.trace';mapping={};lines=[]
+    trace=run.work/'gps.trace';mapping={};lines=[]
     for index,(vehicle,points) in enumerate(sorted(groups.items())):
         points.sort();times=[a[0] for a in points]
         if len(points)<2 or len(set(times))!=len(times):raise ValueError('每辆车至少需要两个不同时间的轨迹点')
         if not p.begin<=times[0]<p.end or times[-1]>p.end:raise ValueError('轨迹时间超出生成时段')
         tid='gps_'+str(index);mapping[tid]=(vehicle,times[0]);lines.append(tid+': '+' '.join(f'{x},{y}' for t,x,y in points))
-    trace.write_text('\n'.join(lines)+'\n',encoding='utf-8');matched=run.directory/'matched.rou.xml'
+    trace.write_text('\n'.join(lines)+'\n',encoding='utf-8');matched=run.work/'matched.rou.xml'
     await native(tool(runtime,'route/tracemapper.py')+['-n',p.source_file,'-t',str(trace),'-o',str(matched),
         '--delta',str(p.max_snap_distance_m),'--fill-gaps',str(p.gps_fill_gaps_m),'--vehicle-class',p.vehicle_class,'--direction'],run)
     routes={r.get('id'):r.get('edges','') for r in xml(matched).findall('route')}
@@ -292,7 +292,7 @@ async def gps(p,net,run,runtime,rng):
     root=demand_root(p)
     for tid,(name,depart) in sorted(mapping.items(),key=lambda kv:(kv[1][1],kv[0])):
         vehicle=ET.SubElement(root,'vehicle',id=tid,depart=str(depart),type='traffic_type');ET.SubElement(vehicle,'route',edges=routes[tid])
-    return write(run.directory/'gps.vehicles.xml',root),{'input_vehicles':len(mapping),'expected_exact_count':len(mapping),
+    return write(run.work/'gps.vehicles.xml',root),{'input_vehicles':len(mapping),'expected_exact_count':len(mapping),
         'mapping':{tid:{'source_id':name,'depart':depart} for tid,(name,depart) in mapping.items()},'fill_gaps_m':p.gps_fill_gaps_m,
         'accuracy':'not_measured_without_ground_truth'}
 

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import * as markdown from '../frontend/src/markdown.js'
 import * as api from '../frontend/src/api.js'
 import * as resources from '../frontend/src/resources.js'
 
@@ -23,6 +24,35 @@ test('resource titles use the actual output filename before UUID or generic name
   const filename = 'simplified_network_20261214_094509_617188.net.xml'
   assert.equal(resources.resourceTitle({type:'network',id:'uuid',filename,name:'generic',title:'old title'}), filename)
   assert.equal(resources.resourceTitle({type:'network',id:'uuid',parameters:{network_name:'custom'}}), 'custom')
+})
+
+function chatResponse(input, messages, session = input.session_id) {
+  const result = {user_id:input.user_id, message_id:input.message_id, session_id:session, messages}
+  return new Response('event: final\ndata: ' + JSON.stringify(result) + '\n\n', {headers:{'content-type':'text/event-stream'}})
+}
+
+test('chat stream handles fragmented Chinese, SSE heartbeats, errors and early disconnect',async()=>{
+  const original = globalThis.fetch
+  const get = async stream => {
+    globalThis.fetch = async (_path, req) => {
+      assert.equal(req.headers.Accept,'text/event-stream')
+      const bytes = new TextEncoder().encode(stream)
+      return new Response(new ReadableStream({start(c) {
+        for (const byte of bytes) c.enqueue(Uint8Array.of(byte))
+        c.close()
+      }}), {headers:{'content-type':'text/event-stream; charset=utf-8'}})
+    }
+    return api.postChat('alice','m',{},undefined,'s',step=>steps.push(step))
+  }
+  const steps = []
+  try {
+    const res = await get(': keep-alive\n\nevent: progress\r\ndata: {"current":"检查附件"}\r\n\r\nevent: final\ndata: {"message_id":"m","user_id":"alice","messages":[{"text":"结果"}]}\n\n')
+    assert.equal(steps[0].current,'检查附件')
+    assert.equal(res.messages[0].text,'结果')
+    await assert.rejects(get('event: progress\ndata: {}\n\n'), /连接中断/)
+    await assert.rejects(get('event: error\ndata: {"detail":"过期"}\n\n'), /过期/)
+    await assert.rejects(get('event: final\ndata: {"message_id":"wrong","user_id":"alice","messages":[]}\n\n'), /响应与当前消息不匹配/)
+  } finally { globalThis.fetch = original }
 })
 
 const require = createRequire(new URL('../frontend/package.json', import.meta.url))
@@ -51,7 +81,10 @@ function node(tag, text = '') {
 const renderer = vue.createRenderer({
   createElement: node, createText: (text) => node('#text', text), createComment: (text) => node('#comment', text),
   setText: (target, text) => { target.text = text }, setElementText: (target, text) => { target.text = text; target.children = [] },
-  patchProp: (target, key, _old, value) => { target.props[key] = value },
+  patchProp: (target, key, _old, value) => {
+    target.props[key] = value
+    if (key === 'innerHTML') target.text = String(value || '').replace(/<[^>]*>/g, '').trimEnd()
+  },
   parentNode: (target) => target.parent, nextSibling: (target) => target.parent?.children[target.parent.children.indexOf(target) + 1],
   insert(target, parent, anchor) {
     if (target.parent) target.parent.children.splice(target.parent.children.indexOf(target), 1)
@@ -65,9 +98,9 @@ const text = (root) => root.text + root.children.map(text).join('')
 const hasClass = (root, name) => String(root.props.class ?? '').split(' ').includes(name)
 const uploadInputs = (root) => all(root, (item) => item.tag === 'input' && item.props.type === 'file')
 const uploadButtons = (root) => all(root, (item) => item.tag === 'button' && /上传/.test(text(item)))
-const descriptor = { task_id: 'task-a', label: '上传相关文件', accept: '.geojson,.json', role: 'polygon', resource_type: 'polygon' }
 const DemandChart = component('DemandChart')
-const ChatPanel = component('ChatPanel', { './DemandChart.vue': DemandChart, '../assets/SUMO_icon2.png': 'sumo.png', '../../../frontend_materials/用户.png': 'user.png' })
+const AgentProgress = component('AgentProgress')
+const ChatPanel = component('ChatPanel', { './AgentProgress.vue': AgentProgress, '../markdown.js': markdown, './DemandChart.vue': DemandChart, '../assets/SUMO_icon2.png': 'sumo.png', '../../../frontend_materials/用户.png': 'user.png' })
 const fileComponents = { './ResourceFiles.vue': component('ResourceFiles') }
 test('copy feedback resets after the latest successful click and clears on failure', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -136,18 +169,16 @@ test('inline demand charts render from history, with no selection buttons or raw
 })
 
 test('paired route upload and reusable route input keep the source demand role', async () => {
-  const prompt={...descriptor,role:'source_demand',resource_type:'demand_pair',accept:'.net.xml,.rou.xml',multiple:true}
   const root=node('root'),uploads=[]
-  const app=renderer.createApp(ChatPanel,{activeInteractionId:'p',messages:[{id:'a',role:'assistant',text:'上传车流',
-    interaction:{id:'p'},upload:prompt}],draft:'',userId:'u',onUpload:v=>uploads.push(v)})
+  const app=renderer.createApp(ChatPanel,{messages:[],draft:'',userId:'u',onUpload:v=>uploads.push(v)})
   app.mount(root)
   try {
     const picker=uploadInputs(root)[0]
-    assert.equal(picker.props.accept,'.net.xml,.rou.xml')
-    assert.equal(picker.props.multiple,true)
+    assert.equal(picker.props.accept,'.xml,.csv,.json,.geojson,.zip')
+    assert.ok('multiple' in picker.props)
     const files=[new File(['<routes/>'],'a.rou.xml'),new File(['<net/>'],'b.net.xml')]
     picker.props.onChange({target:{files}})
-    assert.deepEqual(uploads,[{file:files,upload:prompt}])
+    assert.deepEqual(uploads,[files])
   } finally {app.unmount()}
   const input={type:'demand_input',role:'source_demand',records:3,filename:'a.rou.xml',id:'i',session_id:'s'}
   const edited={type:'demand',id:'d',metadata:{method:'edit',vehicle_count:5},filename:'edit.rou.xml',
@@ -159,7 +190,7 @@ test('paired route upload and reusable route input keep the source demand role',
     await tick()
     assert.equal(all(root,n=>n.tag==='article').length,1)
     assert.match(text(root),/已修改.*5.*源车流.*a\.rou\.xml.*3 条/s)
-    for (const button of all(root,n=>n.tag==='button' && /发送车流/.test(text(n)))) button.props.onClick()
+    for (const button of all(root,n=>n.tag==='button' && /添加车流/.test(text(n)))) button.props.onClick()
     assert.deepEqual(sent.map(r=>r.id),['d','i'])
   } finally {panel.unmount()}
 })
@@ -168,7 +199,7 @@ test('Workspace restores demand charts and only shows edit comparisons for jobs 
   const chart={kind:'donut',title:'车型占比',items:[{label:'bus',count:2}]}
   const mix={kind:'mix',title:'修改对比',before_mix:{bus:2},after_mix:{passenger:2}}
   const jobs=[
-    {id:'mine',status:'SUCCESS',notification:'修改完成',chart:mix},
+    {id:'mine',status:'SUCCESS',notification:'过时文本',chart:mix},
     {id:'other',status:'SUCCESS',notification:'其他会话',chart:mix}
   ]
   let poll
@@ -177,6 +208,7 @@ test('Workspace restores demand charts and only shows edit comparisons for jobs 
     const result=path.startsWith('/api/sessions')?{sessions:[{session_id:'one'}],current_session_id:'one'}
       :path.startsWith('/api/chat/history')?{messages:[{role:'bot',text:'计划车辆',chart},
         {role:'bot',text:'已提交',object:{type:'job',id:'mine'}},
+        {role:'bot',text:'修改完成',interaction:{kind:'job_result',job_id:'mine'},chart:mix},
         {role:'user',text:'我想查询车流总数'}, {role:'bot',text:'车辆总数'}]}
       :path.startsWith('/api/jobs')?{jobs}:{}
     return new Response(JSON.stringify(result))
@@ -236,77 +268,57 @@ test('demand cards omit diagnostics while showing the final file count', async (
   } finally {app.unmount()}
 })
 
-test('API sends a real multipart file with stable owner/task/message fields and propagates HTTP failures', async () => {
+test('API sends a real multipart file with stable owner/session fields and propagates HTTP failures', async () => {
   assert.equal(typeof api.uploadFile, 'function', 'API must expose uploadFile')
   const received = []
   const server = http.createServer(async (request, response) => {
     const form = await new Request('http://localhost/api/uploads', { method: 'POST', headers: request.headers, body: request, duplex: 'half' }).formData()
     const file = form.get('file')
-    received.push({ url: request.url, owner: form.get('user_id'), task: form.get('task_id'), id: form.get('message_id'), filename: file.name, data: await file.text() })
+    received.push({ text: form.get('text'), url: request.url, owner: form.get('user_id'), session: form.get('session_id'), task: form.get('task_id'), id: form.get('message_id'), filename: file.name, data: await file.text() })
     response.setHeader('Content-Type', 'application/json')
     if (received.length === 2) { response.statusCode = 422; response.end(JSON.stringify({ detail: '文件无效' })) }
-    else response.end(JSON.stringify({ messages: [{ text: '请确认生成' }] }))
+    else response.end(JSON.stringify({ resource_id: 'file-id' }))
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const original = globalThis.fetch
   globalThis.fetch = (path, options) => original(`http://127.0.0.1:${server.address().port}${path}`, options)
   try {
     const file = new File(['{"type":"Polygon"}'], '区域.geojson', { type: 'application/geo+json' })
-    assert.equal((await api.uploadFile('owner a', 'task-a', 'message-a', file, new AbortController().signal)).messages[0].text, '请确认生成')
-    assert.deepEqual(received[0], { url: '/api/uploads', owner: 'owner a', task: 'task-a', id: 'message-a', filename: '区域.geojson', data: '{"type":"Polygon"}' })
-    await assert.rejects(api.uploadFile('owner a', 'task-a', 'message-a', file), /文件无效/)
+    assert.equal((await api.uploadFile('owner a', 'session-a', file, new AbortController().signal)).resource_id, 'file-id')
+    assert.deepEqual(received[0], { text: null, url: '/api/uploads', owner: 'owner a', session: 'session-a', task: null, id: null, filename: '区域.geojson', data: '{"type":"Polygon"}' })
+    await assert.rejects(api.uploadFile('owner a', 'session-a', file), /文件无效/)
   } finally { globalThis.fetch = original; await new Promise((resolve) => server.close(resolve)) }
 })
 
-test('upload control stays below the assistant bubble, emits the file, and disables stale turn/history controls', async () => {
-  const props = vue.reactive({ activeInteractionId:'task-a', messages: [{ id: 'a', role: 'assistant', text: '选择区域', interaction:{id:'task-a'}, upload: descriptor }], draft: '', userId: 'owner', resourceLoading: false, busy: false, loading: false, disabled: false })
-  const emitted = []
-  const root = node('root')
-  const app = renderer.createApp({ render: () => vue.h(ChatPanel, { ...props, onUpload: (payload) => emitted.push(payload) }) })
-  app.mount(root); await tick()
+test('file input belongs to the composer even before the first reply', async () => {
+  const root = node('root'), app = renderer.createApp(ChatPanel,{messages:[],draft:'',userId:'u'})
+  app.mount(root)
   try {
-    assert.equal(uploadInputs(root).length, 1, 'File picker belongs to the assistant prompt')
-    const input = uploadInputs(root)[0]
-    assert.equal(input.props.accept, '.geojson,.json')
-    assert.equal(all(root, (item) => hasClass(item, 'composer')).some((form) => uploadInputs(form).length), false)
-    const section = all(root, (item) => hasClass(item, 'bot-section'))[0]
-    const bubbleIndex = section.children.findIndex((item) => hasClass(item, 'turn-bubble'))
-    assert.ok(section.children.findIndex((item) => uploadInputs(item).length) > bubbleIndex, 'Upload is after, outside the text bubble')
-    uploadButtons(root)[0].props.onClick()
-    assert.equal(input.clicked, true)
-    const file = new File(['{}'], 'area.json')
-    const selected = { files: [file], value: 'area.json' }
-    input.props.onChange({ target: selected })
-    assert.equal(emitted[0].file, file); assert.deepEqual(emitted[0].upload, descriptor)
-    assert.equal(selected.value, '', 'Same-file selection remains possible on a later prompt')
-    input.props.onChange({ target: { files: [], value: '' } }); assert.equal(emitted.length, 1, 'Canceling the picker does not upload')
-    props.activeInteractionId=''
-    props.messages.push({ id: 'u', role: 'user', text: '新任务' }, { id: 'b', role: 'assistant', text: '请选择任务类型' })
-    await tick(); assert.equal(uploadInputs(root)[0].props.disabled, true, 'A later non-upload response revokes the historical prompt')
-    uploadInputs(root)[0].props.onChange({ target: { files: [file], value: file.name } })
-    assert.equal(emitted.length, 1, 'A delayed stale picker event cannot emit an upload')
-    props.activeInteractionId='task-b'
-    props.messages.push({ interaction:{id:'task-b'}, id: 'c', role: 'assistant', text: '上传 OD', upload: { ...descriptor, task_id: 'task-b' } })
-    await tick(); assert.deepEqual(uploadInputs(root).map((item) => !!item.props.disabled), [true, false])
-    props.busy = true; await tick(); assert.ok(uploadInputs(root).every((item) => item.props.disabled))
-  } finally { app.unmount() }
+    assert.equal(uploadInputs(root).length, 1)
+    assert.equal(uploadInputs(all(root,n=>hasClass(n,'composer'))[0]).length, 1)
+    assert.equal(all(root,n=>n.props['aria-label']==='添加附件').length, 1)
+  } finally {app.unmount()}
 })
 
 test('Workspace uploads show filenames, retain file/id on retry, and abort owner changes and unmounts', async () => {
   const original = globalThis.fetch, originalInterval = globalThis.setInterval
-  let mode = 'fail', pending, lastSignal
+  let mode = 'fail', pending, lastSignal, finishChat
   const forms = [], chatCalls = []
   globalThis.fetch = async (path, options = {}) => {
     if (path.startsWith('/api/sessions')) return new Response('{"sessions":[{"session_id":"test-session","title":"测试会话"}],"current_session_id":"test-session"}')
-    if (path.startsWith('/api/chat/history')) return new Response(JSON.stringify({ messages: [{ id: 'prompt', role: 'assistant', text: '上传区域', interaction:{id:'task-a',active:true}, upload: descriptor }] }))
+    if (path.startsWith('/api/chat/history')) return new Response(JSON.stringify({ messages: [{ id: 'prompt', role: 'assistant', text: '上传区域', interaction:{id:'task-a',active:true} }] }))
     if (path.startsWith('/api/networks')) return new Response('{"networks":[]}')
     if (path.startsWith('/api/jobs')) return new Response('{"jobs":[]}')
-    if (path === '/api/chat') { chatCalls.push(JSON.parse(options.body)); return new Response('{"messages":[{"text":"普通消息已收到"}]}') }
+    if (path === '/api/chat') {
+      chatCalls.push(JSON.parse(options.body))
+      if (chatCalls.length === 1) return new Promise(resolve => { finishChat = resolve })
+      return chatResponse(chatCalls.at(-1),[{text:'普通消息已收到'}])
+    }
     if (path !== '/api/uploads') throw new Error(`Unexpected ${path}`)
     forms.push(options.body); lastSignal = options.signal
     if (mode === 'pending') return new Promise((resolve) => { pending = resolve })
     if (mode === 'fail') return new Response('{"detail":"上传失败，请重试"}', { status: 422 })
-    return new Response('{"messages":[{"text":"文件解析成功，请确认生成"}]}')
+    return new Response('{"resource_id":"f1","type":"file","name":"selected.geojson"}')
   }
   globalThis.setInterval = () => 0
   const root = node('root'), app = renderer.createApp(Workspace)
@@ -315,43 +327,51 @@ test('Workspace uploads show filenames, retain file/id on retry, and abort owner
     const file = new File(['{}'], 'selected.geojson')
     const composer = all(root, (item) => item.tag === 'input' && item.props.id === 'message-input')[0]
     composer.props.onInput({ target: { value: '确认前的草稿' } }); await tick()
-    assert.equal(uploadInputs(root).length, 1, 'History restores upload context')
-    uploadInputs(root)[0].props.onChange({ target: { files: [file], value: file.name } }); await tick()
-    assert.match(text(root), /selected\.geojson/); assert.match(text(root), /上传失败，请重试/)
-    assert.equal(uploadInputs(root)[0].props.disabled, false, 'A failed upload allows picking a corrected file for the same prompt')
-    assert.equal(composer.props.value, '确认前的草稿', 'Upload failures must preserve the text draft')
-    const retry = all(root, (item) => item.tag === 'button' && /重试/.test(text(item)))[0]
-    mode = 'success'; retry.props.onClick(); await tick()
-    assert.equal(forms.length, 2); assert.equal(forms[0].get('message_id'), forms[1].get('message_id'))
-    assert.equal(forms[1].get('file').name, 'selected.geojson'); assert.equal(forms[1].get('task_id'), 'task-a')
-    assert.equal(all(root, (item) => hasClass(item, 'user-section') && /selected\.geojson/.test(text(item))).length, 1)
-    assert.match(text(root), /文件解析成功，请确认生成/)
-    assert.equal(uploadInputs(root)[0].props.disabled, true, 'Success requiring confirmation disables the consumed upload prompt')
-    assert.equal(chatCalls.length, 0, 'Upload must not send generation confirmation')
-    assert.equal(composer.props.value, '确认前的草稿', 'Upload retries must preserve the text draft')
-    // A fresh owner restores a fresh prompt; the pending old upload cannot append its reply.
-    const panel = app._instance.subTree.children.find(child => child.type === ChatPanel).component
-    panel.emit('user-change', 'second-owner'); await tick()
-    mode = 'fail'; uploadInputs(root)[0].props.onChange({ target: { files: [file], value: file.name } }); await tick()
-    const failedId = forms.at(-1).get('message_id')
-    const replacement = new File(['{"corrected":true}'], 'corrected.geojson')
-    mode = 'success'; uploadInputs(root)[0].props.onChange({ target: { files: [replacement], value: replacement.name } }); await tick()
-    assert.equal(forms.at(-1).get('file').name, 'corrected.geojson')
-    assert.notEqual(forms.at(-1).get('message_id'), failedId, 'A replacement is a new request; retry alone reuses the old ID')
-    assert.equal(forms.at(-1).get('task_id'), 'task-a')
-    assert.equal(uploadInputs(root)[0].props.disabled, true, 'Replacing successfully consumes the same prompt')
-    panel.emit('user-change', 'second-owner-pending'); await tick()
-    mode = 'pending'; uploadInputs(root)[0].props.onChange({ target: { files: [file], value: file.name } }); await tick()
-    const ownerSignal = lastSignal
-    panel.emit('user-change', 'third-owner'); await tick()
-    assert.equal(ownerSignal.aborted, true)
-    pending(new Response('{"messages":[{"text":"STALE REPLY"}]}')); await tick()
-    assert.doesNotMatch(text(root), /STALE REPLY|selected\.geojson|上传失败/)
-    assert.equal(forms.at(-1).get('user_id'), 'second-owner-pending')
-    mode = 'pending'; uploadInputs(root)[0].props.onChange({ target: { files: [file], value: file.name } }); await tick()
-    const unmountSignal = lastSignal; app.unmount(); assert.equal(unmountSignal.aborted, true)
-    pending(new Response('{"messages":[]}')); await tick()
-  } finally { if (app._container) app.unmount(); globalThis.fetch = original; globalThis.setInterval = originalInterval }
+    const pick = () => uploadInputs(root)[0].props.onChange({target:{files:[file]}})
+    pick(); await tick()
+    assert.match(text(root),/上传失败/)
+    assert.equal(chatCalls.length,0)
+    mode='success'
+    all(root,n=>n.tag==='button' && text(n)==='重试上传')[0].props.onClick()
+    await tick()
+    assert.equal(forms.length,2)
+    assert.equal(chatCalls.length,0)
+    assert.equal(composer.props.value,'确认前的草稿')
+    const form = all(root,n=>hasClass(n,'composer'))[0]
+    form.props.onSubmit({preventDefault(){}}); await tick()
+    assert.equal(chatCalls[0].text,'确认前的草稿')
+    assert.deepEqual(chatCalls[0].attachments,[{resource_id:'f1',type:'file'}])
+    assert.match(text(root),/selected.geojson/)
+    assert.equal(composer.props.value,'')
+    assert.equal(composer.props.placeholder,'询问 SUMO Agent')
+    assert.match(text(root),/确认前的草稿/)
+    finishChat(new Response('{"detail":"发送失败"}',{status:503}))
+    await tick()
+    assert.equal(composer.props.value,'确认前的草稿')
+    form.props.onSubmit({preventDefault(){}}); await tick()
+    assert.deepEqual(chatCalls[0],chatCalls[1])
+    assert.equal(forms.length,2)
+    assert.equal(composer.props.value,'')
+    pick(); await tick()
+    all(root,n=>n.props['aria-label']==='移除 selected.geojson')[0].props.onClick(); await tick()
+    assert.equal(all(root,n=>hasClass(n,'pending-files')).length,0)
+    mode='pending'; pick(); await tick()
+    const previous=lastSignal
+    const user = all(root,n=>n.props.id==='user-id')[0]
+    user.props['onUpdate:modelValue']('other')
+    user.props.onChange()
+    await tick()
+    assert.ok(previous.aborted)
+    pending(new Response('{"resource_id":"aborted","name":"stale.csv"}'))
+    await tick()
+    assert.doesNotMatch(text(root),/stale.csv/)
+    pick(); await tick()
+  } finally {
+    app.unmount()
+    globalThis.fetch=original
+    globalThis.setInterval=originalInterval
+  }
+  assert.ok(lastSignal.aborted)
 })
 
 test('generated resources keep internal review metadata out of the visible resource card', async () => {
@@ -364,20 +384,26 @@ test('generated resources keep internal review metadata out of the visible resou
 test('terminal jobs notify in chat once, survive reload, and never appear in the resource sidebar', async () => {
   const original = globalThis.fetch, originalInterval = globalThis.setInterval
   const sent = []
-  let poll, status = 'RUNNING'
+  let poll, status = 'RUNNING', delivered = false
   globalThis.setInterval = (callback) => { poll = callback; return 0 }
   globalThis.fetch = async (path, options) => {
+    if (path === '/api/chat/resume-job') {
+      assert.equal(delivered,false)
+      delivered = true
+      return new Response('{"resumed":true}')
+    }
     if (path === '/api/chat') {
       sent.push(JSON.parse(options.body))
-      return new Response(JSON.stringify({messages:[{text:'已重新提交真实路网生成任务',object:{type:'job',id:'j2'}}]}))
+      return chatResponse(sent.at(-1),[{text:'已重新提交真实路网生成任务',object:{type:'job',id:'j2'}}])
     }
     if (path.startsWith('/api/sessions')) return new Response('{"sessions":[{"session_id":"test-session","title":"测试会话"}],"current_session_id":"test-session"}')
     if (path.startsWith('/api/chat/history')) return new Response(JSON.stringify({ messages: [
       { role: 'bot', text: '已提交路网生成任务，正在处理，请稍等。', object: { type: 'job', id: 'j1', attributes: {} } },
+      ...(delivered ? [{role:'bot',text:'道路数据下载失败，请稍后回复“请重试”。',interaction:{kind:'job_result',job_id:'j1'}}] : []),
     ] }))
     if (path.startsWith('/api/networks')) return new Response('{"networks":[]}')
     if (path.startsWith('/api/jobs')) return new Response(JSON.stringify({ jobs: [
-      { id: 'j1', status, notification: status === 'FAILED' ? '道路数据下载失败，请稍后回复“请重试”。' : '', error: 'PRIVATE TRACEBACK open64' },
+      { id: 'j1', status, error: 'PRIVATE TRACEBACK open64' },
     ] }))
     throw new Error(`Unexpected ${path}`)
   }
@@ -428,7 +454,7 @@ test('session switching scopes history, aborts old replies, and creates a fresh 
     assert.equal(sent[0].session_id,'one')
     const second=all(root,item=>hasClass(item,'session-item') && /会话二/.test(text(item)))[0]
     second.props.onClick();await tick();assert.equal(oldSignal.aborted,true)
-    pending(new Response('{"messages":[{"text":"STALE FIRST REPLY"}]}'));await tick()
+    pending(chatResponse(sent[0],[{text:'STALE FIRST REPLY'}]));await tick()
     assert.match(text(root),/SECOND SESSION/);assert.doesNotMatch(text(root),/STALE FIRST REPLY|旧会话问题|FIRST SESSION/)
     const create=all(root,item=>item.tag==='button' && /新建会话/.test(text(item)))[0]
     create.props.onClick();await tick()
@@ -483,7 +509,7 @@ test('an expired chat response switches to the replacement session instead of re
     if(path.startsWith('/api/chat/history'))return new Response(JSON.stringify({messages:[{role:'bot',text:path.includes('session_id=new')?'NEW SESSION HISTORY':'STALE OLD HISTORY'}]}))
     if(path.startsWith('/api/networks'))return new Response('{"networks":[]}')
     if(path.startsWith('/api/jobs'))return new Response('{"jobs":[]}')
-    if(path==='/api/chat')return new Response('{"user_id":"local-user","session_id":"new","messages":[{"text":"replaced"}]}')
+    if(path==='/api/chat')return chatResponse(JSON.parse(options.body),[{text:'replaced'}],'new')
     throw new Error(path)
   }
   const root=node('root'),app=renderer.createApp(Workspace);app.mount(root)
@@ -561,39 +587,27 @@ test('traffic tab renders generated demand and reusable inputs with send control
   const input={id:'input-one',type:'demand_input',filename:'counts.csv',role:'counts',records:2}
   const demand={id:'demand-one',type:'demand',filename:'traffic_test.rou.xml',artifacts:['routes'],metadata:{vehicle_count:5,begin:0,end:60}}
   const root=node('root'),sent=[]
-  const app=renderer.createApp(Panel,{resources:[input,demand],categories:resources.RESOURCE_TYPES,jobs:[],onSend:value=>sent.push(value)})
+  const app=renderer.createApp(Panel,{resources:[input,demand],categories:resources.RESOURCE_TYPES,onSend:value=>sent.push(value)})
   app.mount(root);await tick()
   try {
     all(root,item=>item.props.id==='tab-demand')[0].props.onClick();await tick()
     assert.match(text(root),/counts.csv/);assert.match(text(root),/traffic_test.rou.xml/)
-    const buttons=all(root,item=>item.tag==='button' && /发送输入数据/.test(text(item)))
+    const buttons=all(root,item=>item.tag==='button' && /添加输入数据/.test(text(item)))
     assert.equal(buttons.length,1);buttons[0].props.onClick();assert.deepEqual(sent,[input])
     assert.equal(all(root,item=>item.tag==='button' && /下载简洁查看包/.test(text(item))).length,0)
   } finally {app.unmount()}
 })
 
-test('notifications preserve uploads; confirmations and menus have no action buttons', async () => {
-  const prompt={id:'p',role:'assistant',text:'请提供路网',interaction:{id:'ask',kind:'resource'},upload:descriptor}
-  const props=vue.reactive({messages:[prompt,{id:'job-result-j',role:'assistant',text:'已完成'}],
-    draft:'',userId:'u',busy:false,loading:false,disabled:false,activeInteractionId:'ask'})
-  const root=node('root'),events=[]
-  const app=renderer.createApp({render:()=>vue.h(ChatPanel,{...props,onSend:p=>events.push(p)})})
+test('confirmation and job notifications do not control the composer',async()=>{
+  const root=node('root'), app=renderer.createApp(ChatPanel,{messages:[
+    {id:'p',role:'assistant',text:'核对',interaction:{id:'confirm',kind:'confirm'}},
+    {id:'n',role:'assistant',text:'完成',interaction:{kind:'notification'}}],draft:'',userId:'u'})
   app.mount(root)
   try {
-    await tick()
-    assert.equal(!!uploadInputs(root)[0].props.disabled,false)
-    props.activeInteractionId='review'
-    props.messages.push({id:'r',role:'assistant',text:'核对',interaction:{id:'review',kind:'confirm',summary:'核对',supports_output_dir:true}})
-    await tick()
-    const buttons=()=>all(root,n=>n.tag==='button')
-    assert.ok(uploadInputs(root)[0].props.disabled)
-    assert.ok(!buttons().some(n=>/指定输出目录|确认执行|取消任务/.test(text(n))))
-    props.activeInteractionId='menu'
-    props.messages.push({id:'m',role:'assistant',text:'选择',interaction:{id:'menu',kind:'choice',choices:['轻','重']}})
-    await tick()
-    assert.ok(!buttons().some(n=>['轻','重'].includes(text(n))))
-    assert.equal(events.length,0)
-  } finally { app.unmount() }
+    assert.equal(uploadInputs(root).length,1)
+    assert.ok(!uploadInputs(root)[0].props.disabled)
+    assert.equal(all(root,n=>n.tag==='button' && /指定输出目录|确认执行|取消任务/.test(text(n))).length,0)
+  } finally {app.unmount()}
 })
 
 test('all artifact download links include the active session', async t => {
@@ -663,7 +677,7 @@ test('network resource files keep area inputs reusable and bundle actions separa
     assert.match(text(root),/交通分区文件/)
     assert.doesNotMatch(text(root),/未关联/)
     const click=(label)=>all(root,n=>n.tag==='button' && text(n).includes(label))[0].props.onClick()
-    click('发送输入数据')
+    click('添加输入数据')
     click('下载输入文件')
     click('交通分区 .taz.xml')
     click('下载背景查看包')
@@ -709,7 +723,7 @@ test('unattached and linked network inputs preserve preview, send and download a
     const check=()=>{
       const files=all(root,n=>hasClass(n,'input-file'))
       assert.equal(files.length,1)
-      for (const label of ['发送路网','查看路网','下载输入文件','下载简洁查看包']) {
+      for (const label of ['添加路网','查看路网','下载输入文件','下载简洁查看包']) {
         all(files[0],n=>n.tag==='button' && text(n)===label)[0].props.onClick()
       }
     }
@@ -730,4 +744,26 @@ test('unattached and linked network inputs preserve preview, send and download a
     assert.deepEqual(bundles,[['n','simple'],['n','simple']])
     assert.deepEqual(downloads,[['n','network'],['n','network']])
   } finally {app.unmount()}
+})
+
+test('model Markdown keeps the selected order and escapes untrusted content', () => {
+  const output = markdown.renderMarkdown('**选择**\n\n1. 简化\n2. 真实\n\n<script>alert(1)</script>\n![img](https://example.invalid/pixel)\n[x](javascript:foo)')
+  assert.match(output, /<strong>选择<\/strong>/)
+  assert.match(output, /<li>简化<\/li>\s*<li>真实<\/li>/)
+  assert.doesNotMatch(output, /<script|<img|<a /)
+  assert.match(markdown.renderMarkdown('|a|b|\n|---|---|\n|1|2|'), /<table>/)
+})
+
+test('chat never appends a server option list to the model response', () => {
+  const root = node('root')
+  const app = renderer.createApp(ChatPanel, {messages: [
+    {id:'x', role:'assistant', text:'**仅正文**', interaction:{choices:['forbidden']}},
+    {id:'y', role:'user', text:'**原文**'}
+  ], draft:'',userId:'u'})
+  app.mount(root)
+  const all = n => [n,...n.children.flatMap(all)]
+  assert.equal(all(root).filter(n => n.tag === 'ol').length,0)
+  assert.ok(all(root).some(n => n.props.innerHTML?.includes('<strong>仅正文</strong>')))
+  assert.ok(all(root).some(n => n.text === '**原文**'))
+  app.unmount()
 })

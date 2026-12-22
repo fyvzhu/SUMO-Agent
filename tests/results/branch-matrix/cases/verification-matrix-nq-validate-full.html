@@ -1,0 +1,340 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUMO Agent 对话实测</title><style>
+body{font:16px/1.65 system-ui,'Microsoft YaHei',sans-serif;background:#f4f7fa;color:#132d44;max-width:1200px;margin:auto;padding:24px}
+h1{margin-bottom:4px;font-size:29px}h2{font-size:22px}small,code{color:#536679;display:block}a{color:#036480;text-decoration:none}a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;background:white}td,th{border:1px solid #dbe4e9;padding:9px;text-align:left}
+th{background:#16354b;color:white;position:sticky;top:0}td:first-child{width:24%}td{width:19%;vertical-align:top}
+.good,.bad,.partial{display:block;font-weight:600}.good{color:#007153}.bad{color:#ab303d}.partial{color:#9d5000}
+pre{font:14px/1.65 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f9;padding:13px}
+section,article{padding:15px 23px;border:1px solid #d8e3eb;background:white;border-radius:10px;margin:15px 0}summary{cursor:pointer;color:#006a7f}
+img{width:100%;height:auto}strong{color:#055f57}nav a{margin-right:12px}details{margin:10px 0}
+@media(max-width:760px){body{padding:7px;font-size:13px}td,th{padding:4px;overflow-wrap:anywhere}table{table-layout:fixed}section,article{padding:8px}}
+</style><body><a href="../verification.html#matrix-nq-validate-full">← 返回矩阵</a><h1>路网查询 · 校验 · 完整参数</h1><code>nq-validate-full</code><nav><a href="#auditV2">auditV2</a></nav><h2 id="auditV2">auditV2 · 通过</h2><span class="good"></span><a href="../auditV2/nq-validate-full.json">完整 JSON 记录</a> · 6 次模型返回 · 1 轮输入<article><strong>用户 · 第 1 轮</strong><pre>帮我检查路网的合法性和连通性。检查附件的整个路网</pre><small>人民路.net.xml</small><h3>聊天正文</h3><pre>路网检查已完成。以下是**人民路.net.xml**的合法性与连通性分析结果：
+
+## 检查结果概览
+
+| 检查项 | 状态 | 说明 |
+|--------|------|------|
+| **结构合法性** | ✅ 通过 | 路网XML结构完整 |
+| **SUMO加载** | ✅ 通过 | 可被SUMO正常加载 |
+| **通行权限** | ✅ 通过 | 8条边均可供小客车通行 |
+| **连通性** | ⚠️ 需审查 | 存在多个独立连通分量 |
+
+## 路网统计
+
+- **节点数**：4个
+- **道路边数**：8条
+- **信号灯路口数**：1个
+
+## 连通性详情（小客车）
+
+- **弱连通分量数**：2个（忽略方向后可达）
+- **强连通分量数**：2个（考虑方向后可达）
+- **最大弱连通分量占比**：50%
+- **最大强连通分量占比**：50%
+- **核心分量数**：2个
+- **内部道路数**：8条（无入口/出口边界道路）
+
+## 结论与建议
+
+路网**结构合法且可执行**，但**连通性存在分割**：
+- 路网被分成两个独立的连通区域，每个区域各占50%的道路
+- 没有发现意外的断头路或孤立路段
+- 若这是完整路网，建议检查两个分量之间是否应有连接但未建模
+- 若这是某区域的子路网，该分割可能是预期的
+
+需要我进一步查询两个连通分量的具体组成道路，或查看路网的可视化图吗？</pre><details><summary>展开浏览器中的可见文字</summary><pre>路网检查已完成。以下是人民路.net.xml的合法性与连通性分析结果：
+
+检查结果概览
+检查项	状态	说明
+结构合法性	✅ 通过	路网XML结构完整
+SUMO加载	✅ 通过	可被SUMO正常加载
+通行权限	✅ 通过	8条边均可供小客车通行
+连通性	⚠️ 需审查	存在多个独立连通分量
+路网统计
+节点数：4个
+道路边数：8条
+信号灯路口数：1个
+连通性详情（小客车）
+弱连通分量数：2个（忽略方向后可达）
+强连通分量数：2个（考虑方向后可达）
+最大弱连通分量占比：50%
+最大强连通分量占比：50%
+核心分量数：2个
+内部道路数：8条（无入口/出口边界道路）
+结论与建议
+
+路网结构合法且可执行，但连通性存在分割：
+
+路网被分成两个独立的连通区域，每个区域各占50%的道路
+没有发现意外的断头路或孤立路段
+若这是完整路网，建议检查两个分量之间是否应有连接但未建模
+若这是某区域的子路网，该分割可能是预期的
+
+需要我进一步查询两个连通分量的具体组成道路，或查看路网的可视化图吗？</pre></details><details><summary>展开前端处理记录和媒体类型</summary><pre>[
+  {
+    &quot;elapsed_ms&quot;: 35640,
+    &quot;current&quot;: null,
+    &quot;steps&quot;: [
+      {
+        &quot;title&quot;: &quot;阅读路网查询指南&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;选择任务&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;路网查询&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;参数已就绪&quot;
+      },
+      {
+        &quot;title&quot;: &quot;查询资源&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      }
+    ]
+  },
+  []
+]</pre></details><details><summary>发送中截图</summary><a href="../auditV2/nq-validate-full-1pending.jpg"><img loading="lazy" src="../auditV2/nq-validate-full-1pending.jpg" alt="发送中"></a></details><details><summary>回复截图</summary><a href="../auditV2/nq-validate-full-1reply.jpg"><img loading="lazy" src="../auditV2/nq-validate-full-1reply.jpg" alt="回复"></a></details><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.59,
+    &quot;id&quot;: &quot;lc_run--01a29d32-c854-70f6-af3c-d670dd45b7e7-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;read_file&quot;,
+        &quot;args&quot;: {
+          &quot;file_path&quot;: &quot;/skills/network-query-skill/SKILL.md&quot;
+        },
+        &quot;id&quot;: &quot;call_cb937e6f386a42ecbd1e2edf&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 6436,
+      &quot;output_tokens&quot;: 34,
+      &quot;total_tokens&quot;: 6470,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 5.09,
+    &quot;id&quot;: &quot;lc_run--01a29d32-d673-7426-8ada-64b52b596414-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;select_task&quot;,
+        &quot;args&quot;: {
+          &quot;name&quot;: &quot;network-query-skill&quot;,
+          &quot;operation&quot;: &quot;validate&quot;,
+          &quot;intent&quot;: &quot;new&quot;
+        },
+        &quot;id&quot;: &quot;call_73ab053486a84ab8b601578c&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 8441,
+      &quot;output_tokens&quot;: 52,
+      &quot;total_tokens&quot;: 8493,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.61,
+    &quot;id&quot;: &quot;lc_run--01a29d32-ea74-7728-b583-1e0e3b1ec323-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_cd85973d18104efa8aa46b47&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9520,
+      &quot;output_tokens&quot;: 14,
+      &quot;total_tokens&quot;: 9534,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 6.33,
+    &quot;id&quot;: &quot;lc_run--01a29d32-fb3c-7264-b2d9-de9620a5bc62-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;run_query&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_3cae5a7e596d419ba22feb0c&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9652,
+      &quot;output_tokens&quot;: 7,
+      &quot;total_tokens&quot;: 9659,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 11.5,
+    &quot;id&quot;: &quot;lc_run--01a29d33-164c-74be-b20d-78d469a61244-0&quot;,
+    &quot;text&quot;: &quot;路网检查已完成。以下是**人民路.net.xml**的合法性与连通性分析结果：\n\n## 检查结果概览\n\n| 检查项 | 状态 | 说明 |\n|--------|------|------|\n| **结构合法性** | ✅ 通过 | 路网XML结构完整 |\n| **SUMO加载** | ✅ 通过 | 可被SUMO正常加载 |\n| **通行权限** | ✅ 通过 | 8条边均可供小客车通行 |\n| **连通性** | ⚠️ 需审查 | 存在多个独立连通分量 |\n\n## 路网统计\n\n- **节点数**：4个\n- **道路边数**：8条\n- **信号灯路口数**：1个\n\n## 连通性详情（小客车）\n\n- **弱连通分量数**：2个（忽略方向后可达）\n- **强连通分量数**：2个（考虑方向后可达）\n- **最大弱连通分量占比**：50%\n- **最大强连通分量占比**：50%\n- **核心分量数**：2个\n- **内部道路数**：8条（无入口/出口边界道路）\n\n## 结论与建议\n\n路网**结构合法且可执行**，但**连通性存在分割**：\n- 路网被分成两个独立的连通区域，每个区域各占50%的道路\n- 没有发现意外的断头路或孤立路段\n- 若这是完整路网，建议检查两个分量之间是否应有连接但未建模\n- 若这是某区域的子路网，该分割可能是预期的\n\n需要我进一步查询两个连通分量的具体组成道路，或查看路网的可视化图吗？&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10150,
+      &quot;output_tokens&quot;: 364,
+      &quot;total_tokens&quot;: 10514,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 3.98,
+    &quot;id&quot;: &quot;lc_run--01a29d33-4338-7652-bf3b-048f285d4916-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_c19999d352be4826847a544e&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 1827,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 1885,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  }
+]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  {},
+  [],
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;select_task&quot;,
+    &quot;before&quot;: {},
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;1502465d459d48b59d83189c93ee71ff&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;1502465d459d48b59d83189c93ee71ff&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;1502465d459d48b59d83189c93ee71ff&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;8e4efa57-6bfa-5a6e-ad29-42cc09b79aac&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;8e4efa57-6bfa-5a6e-ad29-42cc09b79aac&quot;,
+          &quot;人民路.net.xml&quot;,
+          &quot;人民路.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: true,
+      &quot;operation&quot;: &quot;validate&quot;,
+      &quot;next_action&quot;: &quot;run_query&quot;
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;run_query&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;1502465d459d48b59d83189c93ee71ff&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;8e4efa57-6bfa-5a6e-ad29-42cc09b79aac&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;8e4efa57-6bfa-5a6e-ad29-42cc09b79aac&quot;,
+          &quot;人民路.net.xml&quot;,
+          &quot;人民路.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;1502465d459d48b59d83189c93ee71ff&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;validate&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;validate&quot;,
+        &quot;network_id&quot;: &quot;8e4efa57-6bfa-5a6e-ad29-42cc09b79aac&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;8e4efa57-6bfa-5a6e-ad29-42cc09b79aac&quot;,
+          &quot;人民路.net.xml&quot;,
+          &quot;人民路.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;tool&quot;: &quot;validate&quot;,
+      &quot;result&quot;: &quot;{\&quot;status\&quot;: \&quot;review_required\&quot;, \&quot;scope\&quot;: \&quot;structural and executable network checks; no real-world fidelity claim\&quot;, \&quot;statistics\&quot;: {\&quot;nodes\&quot;: 4, \&quot;edges\&quot;: 8, \&quot;tls_count\&quot;: 1}, \&quot;structure\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;}, \&quot;permissions\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;, \&quot;usable_edges\&quot;: {\&quot;passenger\&quot;: 8}}, \&quot;connectivity\&quot;: {\&quot;status\&quot;: \&quot;review_required\&quot;, \&quot;classes\&quot;: {\&quot;passenger\&quot;: {\&quot;status\&quot;: \&quot;review_required\&quot;, \&quot;weak_components\&quot;: 2, \&quot;strong_components\&quot;: 2, \&quot;largest_weak_fraction\&quot;: 0.5, \&quot;largest_strong_fraction\&quot;: 0.5, \&quot;core_components\&quot;: 2, \&quot;entries\&quot;: 0, \&quot;exits\&quot;: 0, \&quot;interior\&quot;: 8, \&quot;unexpected_count\&quot;: 0, \&quot;unexpected_endpoints\&quot;: [], \&quot;off_corridor\&quot;: 0, \&quot;affected_edges\&quot;: []}}}, \&quot;sumo_load\&quot;: {\&quot;status\&quot;: \&quot;pass\&quot;, \&quot;command\&quot;: [\&quot;D:\\\\SUMO\\\\bin\\\\sumo.exe\&quot;, \&quot;--net-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmplgzahx2j\\\\uploads\\\\6a870db52c781df70d14b54f85d34fe6bd7f368c05249a9e431e079f9555b281\\\\8e4efa57-6bfa-5a6e-ad29-42cc09b79aac\\\\人民路.net.xml\&quot;, \&quot;--begin\&quot;, \&quot;0\&quot;, \&quot;--end\&quot;, \&quot;0\&quot;, \&quot;--no-step-log\&quot;, \&quot;true\&quot;, \&quot;--xml-validation\&quot;, \&quot;never\&quot;], \&quot;log\&quot;: \&quot;\&quot;}, \&quot;routeability\&quot;: {\&quot;status\&quot;: \&quot;advisory\&quot;, \&quot;timeout\&quot;: false, \&quot;command\&quot;: [\&quot;D:\\\\SUMO\\\\bin\\\\duarouter.exe\&quot;, \&quot;--net-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\tmplgzahx2j\\\\uploads\\\\6a870db52c781df70d14b54f85d34fe6bd7f368c05249a9e431e079f9555b281\\\\8e4efa57-6bfa-5a6e-ad29-42cc09b79aac\\\\人民路.net.xml\&quot;, \&quot;--route-files\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-jan3ngli\\\\duarouter.trips.xml\&quot;, \&quot;--output-file\&quot;, \&quot;C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\sumo-validation-jan3ngli\\\\duarouter.rou.xml\&quot;, \&quot;--seed\&quot;, \&quot;42\&quot;, \&quot;--ignore-errors\&quot;, \&quot;false\&quot;, \&quot;--repair\&quot;, \&quot;false\&quot;, \&quot;--no-step-log\&quot;, \&quot;true\&quot;, \&quot;--xml-validation\&quot;, \&quot;never\&quot;], \&quot;log\&quot;: \&quot;Error: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;west&#x27; found.\\nError: Mandatory edge &#x27;west&#x27; not reachable by vehicle &#x27;probe_1&#x27;.\\nError: The vehicle &#x27;probe_1&#x27; has no valid route.\\nError: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;east&#x27; found.\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_2&#x27;.\\nError: The vehicle &#x27;probe_2&#x27; has no valid route.\\nError: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;north&#x27; found.\\nError: Mandatory edge &#x27;north&#x27; not reachable by vehicle &#x27;probe_4&#x27;.\\nError: The vehicle &#x27;probe_4&#x27; has no valid route.\\nError: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;south&#x27; found.\\nError: Mandatory edge &#x27;south&#x27; not reachable by vehicle &#x27;probe_5&#x27;.\\nError: The vehicle &#x27;probe_5&#x27; has no valid route.\\nError: No connection between edge &#x27;north_reverse&#x27; and edge &#x27;east&#x27; found.\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_6&#x27;.\\nError: The vehicle &#x27;probe_6&#x27; has no valid route.\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;east&#x27; found.\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_8&#x27;.\\nError: The vehicle &#x27;probe_8&#x27; has no valid route.\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;west&#x27; found.\\nError: Mandatory edge &#x27;west&#x27; not reachable by vehicle &#x27;probe_9&#x27;.\\nError: The vehicle &#x27;probe_9&#x27; has no valid route.\\nError: No connection between edge &#x27;west_reverse&#x27; and edge &#x27;north&#x27; found.\\nError: Mandatory edge &#x27;north&#x27; not reachable by vehicle &#x27;probe_10&#x27;.\\nError: The vehicle &#x27;probe_10&#x27; has no valid route.\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;north&#x27; found.\\nError: Mandatory edge &#x27;north&#x27; not reachable by vehicle &#x27;probe_14&#x27;.\\nError: The vehicle &#x27;probe_14&#x27; has no valid route.\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;south&#x27; found.\\nError: Mandatory edge &#x27;south&#x27; not reachable by vehicle &#x27;probe_16&#x27;.\\nError: The vehicle &#x27;probe_16&#x27; has no valid route.\\nError: No connection between edge &#x27;west_reverse&#x27; and edge &#x27;east&#x27; found.\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_22&#x27;.\\nError: The vehicle &#x27;probe_22&#x27; has no valid route.\\nQuitting (on error).\\n\&quot;, \&quot;error\&quot;: \&quot;duarouter.exe 退出码 1：Error: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;west&#x27; found.\\r\\nError: Mandatory edge &#x27;west&#x27; not reachable by vehicle &#x27;probe_1&#x27;.\\r\\nError: The vehicle &#x27;probe_1&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;east&#x27; found.\\r\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_2&#x27;.\\r\\nError: The vehicle &#x27;probe_2&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;north&#x27; found.\\r\\nError: Mandatory edge &#x27;north&#x27; not reachable by vehicle &#x27;probe_4&#x27;.\\r\\nError: The vehicle &#x27;probe_4&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;east_reverse&#x27; and edge &#x27;south&#x27; found.\\r\\nError: Mandatory edge &#x27;south&#x27; not reachable by vehicle &#x27;probe_5&#x27;.\\r\\nError: The vehicle &#x27;probe_5&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;north_reverse&#x27; and edge &#x27;east&#x27; found.\\r\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_6&#x27;.\\r\\nError: The vehicle &#x27;probe_6&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;east&#x27; found.\\r\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_8&#x27;.\\r\\nError: The vehicle &#x27;probe_8&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;west&#x27; found.\\r\\nError: Mandatory edge &#x27;west&#x27; not reachable by vehicle &#x27;probe_9&#x27;.\\r\\nError: The vehicle &#x27;probe_9&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;west_reverse&#x27; and edge &#x27;north&#x27; found.\\r\\nError: Mandatory edge &#x27;north&#x27; not reachable by vehicle &#x27;probe_10&#x27;.\\r\\nError: The vehicle &#x27;probe_10&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;north&#x27; found.\\r\\nError: Mandatory edge &#x27;north&#x27; not reachable by vehicle &#x27;probe_14&#x27;.\\r\\nError: The vehicle &#x27;probe_14&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;south_reverse&#x27; and edge &#x27;south&#x27; found.\\r\\nError: Mandatory edge &#x27;south&#x27; not reachable by vehicle &#x27;probe_16&#x27;.\\r\\nError: The vehicle &#x27;probe_16&#x27; has no valid route.\\r\\nError: No connection between edge &#x27;west_reverse&#x27; and edge &#x27;east&#x27; found.\\r\\nError: Mandatory edge &#x27;east&#x27; not reachable by vehicle &#x27;probe_22&#x27;.\\r\\nError: The vehicle &#x27;probe_22&#x27; has no valid route.\\r\\nQuitting (on error).\\r\\n\&quot;, \&quot;submitted\&quot;: 24, \&quot;tested\&quot;: 24, \&quot;routed\&quot;: 13, \&quot;failed\&quot;: 11, \&quot;invalid_endpoint\&quot;: 0, \&quot;unreachable\&quot;: 11, \&quot;timeout_count\&quot;: 0, \&quot;tool_error\&quot;: 0, \&quot;unresolved\&quot;: 0, \&quot;batch_completed\&quot;: false, \&quot;count_semantics\&quot;: \&quot;submitted counts unique trips; tested = routed + unreachable + invalid_endpoint; failed = unreachable + invalid_endpoint; unresolved includes tool_error, timeout and unattempted trips. Retries do not add trips.\&quot;, \&quot;strict\&quot;: true, \&quot;seed\&quot;: 42, \&quot;probes\&quot;: [{\&quot;id\&quot;: \&quot;probe_1\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;east_reverse\&quot;, \&quot;destination\&quot;: \&quot;west\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_2\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;east_reverse\&quot;, \&quot;destination\&quot;: \&quot;east\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_3\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south_reverse\&quot;, \&quot;destination\&quot;: \&quot;west_reverse\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_4\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;east_reverse\&quot;, \&quot;destination\&quot;: \&quot;north\&quot;, \&quot;category\&quot;: \&quot;internal\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_5\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;east_reverse\&quot;, \&quot;destination\&quot;: \&quot;south\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_6\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;north_reverse\&quot;, \&quot;destination\&quot;: \&quot;east\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_7\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;north_reverse\&quot;, \&quot;destination\&quot;: \&quot;south_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_8\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south_reverse\&quot;, \&quot;destination\&quot;: \&quot;east\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_9\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south_reverse\&quot;, \&quot;destination\&quot;: \&quot;west\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_10\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;west_reverse\&quot;, \&quot;destination\&quot;: \&quot;north\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_11\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;west_reverse\&quot;, \&quot;destination\&quot;: \&quot;east_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_12\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;north\&quot;, \&quot;destination\&quot;: \&quot;west\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_13\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;east_reverse\&quot;, \&quot;destination\&quot;: \&quot;south_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_14\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south_reverse\&quot;, \&quot;destination\&quot;: \&quot;north\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_15\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;west_reverse\&quot;, \&quot;destination\&quot;: \&quot;south_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_16\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south_reverse\&quot;, \&quot;destination\&quot;: \&quot;south\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_17\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south_reverse\&quot;, \&quot;destination\&quot;: \&quot;north_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_18\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south_reverse\&quot;, \&quot;destination\&quot;: \&quot;east_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_19\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;east\&quot;, \&quot;destination\&quot;: \&quot;south\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_20\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south\&quot;, \&quot;destination\&quot;: \&quot;west\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_21\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;west_reverse\&quot;, \&quot;destination\&quot;: \&quot;north_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_22\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;west_reverse\&quot;, \&quot;destination\&quot;: \&quot;east\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;unreachable\&quot;}, {\&quot;id\&quot;: \&quot;probe_23\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;south\&quot;, \&quot;destination\&quot;: \&quot;north\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}, {\&quot;id\&quot;: \&quot;probe_24\&quot;, \&quot;vehicle_class\&quot;: \&quot;passenger\&quot;, \&quot;origin\&quot;: \&quot;east_reverse\&quot;, \&quot;destination\&quot;: \&quot;west_reverse\&quot;, \&quot;category\&quot;: \&quot;additional\&quot;, \&quot;status\&quot;: \&quot;routed\&quot;}], \&quot;retries\&quot;: []}}&quot;,
+      &quot;totals&quot;: {},
+      &quot;chart&quot;: false,
+      &quot;map&quot;: false
+    }
+  }
+]</pre></details></article></body></html>

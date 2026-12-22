@@ -6,6 +6,7 @@ from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.sumo.traffic_io import _xml_root, inspect_input
 from backend.infrastructure.logging import logger
 from .parsing import upload_limit
+from .analysis import candidates as csv_roles, csv_view, temporal_extent
 
 
 def inspect_demand(data, name):
@@ -27,11 +28,19 @@ def inspect_demand(data, name):
 
 
 class TrafficInputs:
-    def create_input(self, owner_id, session_id, task_id, role, data, filename, *, origin=None):
+    def create_input(self, owner_id, session_id, task_id, role, data, filename, *, origin=None, proposed=None):
         if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', session_id):
             raise ValueError('车流输入需要有效会话')
         name = self._name(filename)
-        summary = inspect_demand(data, name) if role == 'source_demand' else inspect_input(data, name, role)
+        body, mapping = data, {}
+        if name.lower().endswith('.csv'):
+            body, mapping, columns = csv_view(data, proposed=proposed)
+        summary = inspect_demand(data, name) if role == 'source_demand' else inspect_input(body, name, role)
+        if summary['format'] == 'csv':
+            summary.update(temporal_extent(body, summary['columns']))
+        if mapping:
+            summary.update(mapping=mapping, execution_sha256=hashlib.sha256(body).hexdigest())
+            logger.info('[字段映射] 已核对 {} 列，保留原始文件。', len(mapping))
         owner = self._owner(owner_id)
         id_ = uuid.uuid4().hex
         descriptor = {
@@ -51,8 +60,8 @@ class TrafficInputs:
             'descriptor': descriptor,
             'sha256': hashlib.sha256(data).hexdigest(),
         }
+        descriptor['sha256'] = metadata['sha256']
         if role == 'source_demand':
-            descriptor['sha256'] = metadata['sha256']
             if origin:
                 metadata['_local_origin'] = str(origin)
         directory = self.root / owner
@@ -63,6 +72,8 @@ class TrafficInputs:
         stage.mkdir(mode=0o700)
         try:
             self._write(stage / 'original', data)
+            if mapping:
+                self._write(stage / 'mapped.csv', body)
             self._write(
                 stage / 'metadata.json',
                 json.dumps(metadata, ensure_ascii=False, allow_nan=False).encode('utf-8'),
@@ -123,6 +134,17 @@ class TrafficInputs:
         self.get_input(owner_id, id_, session_id, verify_origin=verify_origin)
         return self.root / self._owner(owner_id) / id_ / 'original'
 
+    def execution_path(self, owner_id, id_, session_id):
+        descriptor = self.get_input(owner_id, id_, session_id)
+        directory = self.root / self._owner(owner_id) / id_
+        if not descriptor.get('mapping'):
+            return directory / 'original'
+        path = directory / 'mapped.csv'
+        if (path.is_symlink() or not path.is_file() or path.resolve() != path
+                or file_sha256(path) != descriptor['execution_sha256']):
+            raise ValueError('映射数据已变化，请重新提供原文件。')
+        return path
+
     def list_inputs(self, owner_id, session_id):
         return self._list_owned(owner_id, session_id, self.get_input)
 
@@ -141,12 +163,12 @@ class TrafficInputs:
         return result
 
 
-def partition_inputs(parts, allowed, requested):
+def partition_inputs(parts, allowed, *, proposals=None):
     """Keep unambiguous files, without arbitrarily picking one of two duplicates."""
     accepted, duplicates, errors = {}, set(), []
     for part in parts:
         try:
-            role, = identify_roles([part], allowed, requested)
+            role, = identify_roles([part], allowed, proposals=proposals)
         except ValueError as exc:
             errors.append(f'{part[1]}（{exc}）')
             continue
@@ -160,43 +182,37 @@ def partition_inputs(parts, allowed, requested):
     return accepted, errors
 
 
-def identify_roles(parts, allowed, requested):
+XML_ROLES = {
+    'zones': {'taz'},
+    'od_matrix': {'tazRelation'},
+    'turns': {'edgeRelation', 'toEdge'},
+    'detectors': {'detectorDefinition'},
+    'route_pool': {'route', 'routeDistribution'},
+}
+
+
+def identify_roles(parts, allowed, *, proposals=None):
     """Identify an unordered group by its content. Never guess ambiguous roles."""
-    markers = {
-        'edge_od': [{'origin_edge', 'destination_edge'}],
-        'od_data': [{'origin_lon', 'destination_lon'}, {'O_lon', 'D_lon'}],
-        'od_matrix': [{'origin_zone', 'destination_zone'}],
-        'inflows': [{'source_edge'}],
-        'turns': [{'from_edge', 'to_edge', 'probability'}],
-        'gps': [{'vehicle_id', 'timestamp'}],
-        'detectors': [{'detector_id', 'lane_id', 'pos_m'}],
-        'counts': [{'count'}, {'Detector', 'Time', 'qPKW'}],
-    }
-    xml = {
-        'zones': {'taz'},
-        'od_matrix': {'tazRelation'},
-        'turns': {'edgeRelation', 'toEdge'},
-        'detectors': {'detectorDefinition'},
-        'route_pool': {'route', 'routeDistribution'},
-    }
     roles = []
     for body, title in parts:
+        validated = body
         if not body.strip():
             raise ValueError('文件内容为空。')
         if body.lstrip(b'\xef\xbb\xbf \t\r\n').startswith(b'<'):
             tags = {e.tag for e in _xml_root(body, '输入文件').iter()}
-            candidates = [k for k, v in xml.items() if tags & v]
+            candidates = [k for k, v in XML_ROLES.items() if tags & v]
         elif title.lower().endswith(('.geojson', '.json', '.zip')):
             candidates = ['zones']
         else:
-            columns = set(inspect_input(body, title, requested).get('columns', ()))
-            candidates = [k for k, patterns in markers.items() if any(p <= columns for p in patterns)]
+            proposed = (proposals or {}).get(hashlib.sha256(body).hexdigest())
+            validated, _, columns = csv_view(body, proposed=proposed)
+            candidates = csv_roles(columns)
         eligible = set(candidates).intersection(allowed)
         if len(eligible) != 1:
             raise ValueError(f'文件 {title} 的内容与所需角色不匹配或用途不明确，请核对文件后分别上传。')
         role = eligible.pop()
         if role in roles:
             raise ValueError('同一角色只能提供一份文件，请检查重复文件。')
-        inspect_input(body, title, role)
+        inspect_input(validated, title, role)
         roles.append(role)
     return roles

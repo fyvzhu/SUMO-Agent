@@ -1,5 +1,6 @@
 """Owned artifact resolution for query and versioned edit operations."""
 import asyncio
+from backend.skill_runtime.registry import default_registry
 import hashlib
 from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.sumo.network_query import NetworkCatalog
@@ -42,14 +43,14 @@ class NetworkOperations:
         if not routes and request.demand_id:
             raise ValueError('仅车流路线预览允许指定车流。')
         if request.operation == 'edit_target' or request.task_id or request.plan_fingerprint:
-            from backend.repository.dialogue_state_repository import DialogueStateRepository
+            from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
             async with self.session_factory() as session:state=await DialogueStateRepository(session).load(owner_id)
             if session_id:state.select_session(session_id)
             task=state.active_task
-            if (not session_id or not task or task.task_id!=request.task_id or task.step_id!='confirm'
+            if (not session_id or not task or task.task_id!=request.task_id or task.status!='waiting_approval'
                     or task.summary_fingerprint!=request.plan_fingerprint or task.slots.get('network_id')!=network_id):
                 raise JobConflictError('修改计划已更新或结束，请使用最新确认消息，或查看已完成的实际对比。')
-            from backend.task.flow.visualization import edit_preview
+            from backend.agent.tools.edit_preview import edit_preview
             expected = edit_preview(state)
             if (not expected or request.operation != expected['operation']
                     or request.expected_source_sha256 != expected['expected_source_sha256']
@@ -145,12 +146,12 @@ class NetworkOperations:
             if other is None:
                 raise ValueError('找不到要对比的路网，或你无权访问。')
             data['other_file'] = str(other)
-        result = await self.skill_runtime.invoke('network-query-skill', data)
+        result = await self.skill_runtime.invoke(default_registry().for_query('network_query').name, data)
         return result.metadata['result']
 
     async def verify_source(self, owner, network_id, session_id):
         import json
-        from backend.model.network_record import NetworkRecord
+        from backend.persistence.models.network_record import NetworkRecord
         from backend.simulation.resources import owner_key
         from backend.service.path_inputs import checked_input
         async with self.session_factory() as session:

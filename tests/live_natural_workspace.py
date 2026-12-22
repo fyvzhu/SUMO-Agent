@@ -1,6 +1,6 @@
 """Exercise the user's running Vite/Uvicorn via a new, uniquely named test owner."""
+from dialogue_view import browser_reply, response_text, confirmed_preview
 import asyncio
-import hashlib
 import json
 import time
 from pathlib import Path
@@ -45,15 +45,21 @@ async def main(scenario=None):
                 await page.get_by_role('button',name='发送',exact=True).click()
             answer=await response.value
             assert answer.status==200,(answer.status,await answer.text())
-            body=await answer.json()
+            body=await browser_reply(answer)
             assert body['session_id']==sid
             REPORT['turns'].append({'text':text,'answer':body})
             save()
-            words='\n'.join(m.get('text') or '' for m in body['messages'])
+            words=response_text(body)
             print(text[:55],words[:92].replace('\n',' '),flush=True)
             await expect(field).to_be_enabled(timeout=20000)
             assert not await page.locator('.flow-controls button, .confirm-submit, .directory-form').count()
             return words
+
+        def confirmed(path=None):
+            answer=REPORT['turns'][-1]['answer']
+            assert confirmed_preview(answer),answer
+            directory=answer['messages'][-1]['interaction'].get('directory')
+            assert directory == (str(path) if path else None), answer
 
         async def complete():
             await say('确认')
@@ -67,9 +73,8 @@ async def main(scenario=None):
                 assert time.monotonic()-start<120
                 await asyncio.sleep(.5)
             assert job['status']=='SUCCESS',job.get('error')
-            assert '保存位置：' in job['notification']
-            directory=Path(job['notification'].split('保存位置：')[1].splitlines()[0])
-            await expect(page.get_by_role('log')).to_contain_text(job['notification'].splitlines()[0],timeout=15000)
+            directory=Path(job['directory'])
+            await expect(page.locator('[data-interaction="job_result"] .agent-markdown').last).to_be_visible(timeout=190000)
             resource=(await client.get('/api/networks/'+job['network_id'],params=identity)).json()
             filename=resource['filename']
             assert (directory/filename).exists(),(directory,filename)
@@ -81,8 +86,8 @@ async def main(scenario=None):
             if scenario:
                 await scenario(page,say,complete)
             else:
-                msg=await say('请生成3×3的简化路网，相邻路口距离200米，每方向2车道')
-                assert msg.count('如需指定输出目录')==1 and '请确认路网生成参数' in msg and '如需更改输出目录' not in msg
+                msg=await say('请生成3×3的简化路网，相邻路口距离200米，每方向2车道，默认目录')
+                confirmed()
                 await page.screenshot(path=str(HERE/'confirmation.png'))
                 src=await complete()
                 assert src.parent.parent.name.startswith('session_001_')
@@ -92,39 +97,40 @@ async def main(scenario=None):
                 local.parent.mkdir(parents=True)
                 local.write_bytes(original)
                 msg=await say('请查询 '+str(local)+' 的路网概况')
-                assert '路网概况' in msg and '如需指定' not in msg
-                msg=await say(f'请将路网 {local} 的 Edge ID {edge} 限速改为30公里每小时')
-                assert '新限速：30 km/h' in msg and 'speed_kmh' not in msg,msg
-                assert '请确认路网修改' in msg and '如需指定输出目录' in msg and '原路网所在目录' not in msg,msg
+                assert msg and not confirmed_preview(REPORT['turns'][-1]['answer'])
+                msg=await say(f'请将路网 {local} 的 Edge ID {edge} 限速改为30公里每小时，默认目录')
+                assert '30' in msg and edge in msg, msg
+                confirmed()
                 chosen=HERE/'指定 输出'
-                assert str(chosen) in await say(str(chosen))
-                assert 'session_001_' in await say('使用默认目录')
+                await say(str(chosen))
+                confirmed(chosen)
+                await say('使用默认目录')
+                confirmed()
                 edit=await complete()
                 assert edit.parent.parent==src.parent.parent and edit.parent!=src.parent and edit.parent!=local.parent and local.read_bytes()==original and edit!=local
                 assert not chosen.exists()
                 msg=await say(f'使用 {edit} 生成随机车流，车辆总数3辆，时段0到60秒，输出到 {chosen}')
-                assert '请确认车流生成参数' in msg and str(chosen) in msg and '如需指定' not in msg,msg
+                confirmed(chosen)
                 await say('取消')
                 assert not chosen.exists()
                 msg=await say(f'请修改 {src} 的 Edge ID {edge} 限速为25公里每小时，输出到 {chosen}')
-                assert '请确认路网修改' in msg and '如需指定' not in msg and str(chosen) in msg,msg
+                confirmed(chosen)
                 edit2=await complete()
                 assert edit2.parent==chosen and src.read_bytes()==original
                 msg=await say('请上传本地路网查询路网概况')
-                assert '文件路径' in msg,msg
-                await expect(page.locator('.upload-button:enabled')).to_have_count(1,timeout=10000)
-                async with page.expect_response(lambda r:r.url.endswith('/api/uploads'),timeout=30000) as upload:
+                await expect(page.locator('.add-file:enabled')).to_have_count(1,timeout=10000)
+                async with page.expect_response(lambda r:r.url.endswith('/api/uploads'),timeout=190000) as upload:
                     await page.locator('input[type=file]:enabled').set_input_files(str(src))
                 r=await upload.value
-                assert r.status==200 and '路网概况' in await r.text()
+                assert r.status==200 and (await r.json())['resource_id']
+                await say('查询这份附件的路网概况')
                 REPORT['upload_query']=True
                 card=page.locator('.sidebar-card').filter(has_text=edit.name)
                 await expect(card).to_have_count(1,timeout=10000)
-                async with page.expect_response(lambda r:r.url.endswith('/api/chat')) as sent:
-                    await card.get_by_role('button',name='发送路网').click()
-                assert (await sent.value).status==200
-                msg=await say('用刚才发送的路网生成随机车流，车辆总数3辆，时段0到60秒')
-                assert '请确认车流生成参数' in msg and edit.name in msg,msg
+                await card.get_by_role('button',name='添加路网').click()
+                await expect(page.locator('.pending-files')).to_contain_text(edit.name)
+                msg=await say('用刚才发送的路网生成随机车流，车辆总数3辆，时段0到60秒，默认目录')
+                confirmed(chosen)
                 route=await complete()
                 assert route.parent.parent==src.parent.parent
                 await page.locator('#tab-demand').click()

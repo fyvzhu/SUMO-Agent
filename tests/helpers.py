@@ -16,10 +16,10 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 
-from backend.model.base import Base
-from backend.model.dialogue_state_record import DialogueStateRecord
-from backend.model.job_record import JobRecord
-from backend.model.network_record import NetworkRecord
+from backend.persistence.models.base import Base
+from backend.persistence.models.dialogue_state_record import DialogueStateRecord
+from backend.persistence.models.job_record import JobRecord
+from backend.persistence.models.network_record import NetworkRecord
 from backend.simulation import NetworkJobManager
 
 

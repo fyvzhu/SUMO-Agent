@@ -1,19 +1,31 @@
-"""
-jinja2:模版引擎（计算逻辑和表现分开）
-
-
-
-"""
-
+"""Compile only trusted, bundled instructions. Conversation data is never a template."""
+from functools import lru_cache
 from pathlib import Path
 
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-def load_prompt(prompt_file_name: str) -> str:
-    """
-    根据任务类型的提示词文件名字 读取对应文件的内容
-    :param prompt_file_name:
-    :return:
-    """
-    prompt_file_path = Path(__file__).resolve().parents[0] / "jinja2" / f"{prompt_file_name}.jinja2"
 
-    return prompt_file_path.read_text(encoding="utf-8")
+_templates = Environment(
+    loader=FileSystemLoader(Path(__file__).parent / "jinja2"),
+    undefined=StrictUndefined,
+    autoescape=False,
+)
+
+
+@lru_cache(maxsize=1)
+def system_prompt() -> str:
+    return _templates.get_template("system.jinja2").render()
+
+
+def context_prompt(facts: str, *, has_task: bool, read: bool, final: bool) -> str:
+    return _templates.get_template("context.jinja2").render(facts=facts, has_task=has_task, read=read, final=final)
+
+
+@lru_cache(maxsize=1)
+def review_prompt() -> str:
+    return _templates.get_template("verification/review.jinja2").render()
+
+
+@lru_cache(maxsize=1)
+def replanning_prompt() -> str:
+    return _templates.get_template("verification/replanning.jinja2").render()

@@ -1,5 +1,6 @@
 """Real model, Vite, MySQL, SUMO and Edge session/isolation/layout verification."""
-import asyncio,json,os,sys,time
+from dialogue_view import response_text, confirmed_preview, event_seen
+import asyncio,json,os,time
 from pathlib import Path
 from uuid import uuid4
 import httpx
@@ -20,12 +21,11 @@ async def main():
             r=await client.post('/api/chat',json={'user_id':owner,'session_id':sid,'message_id':mid or uuid4().hex,'text':text})
             r.raise_for_status();data=r.json();report['steps'].append({'session_id':sid,'text':text,'reply':data})
             target.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');return data
-        def texts(reply):return '\n'.join(m.get('text') or '' for m in reply['messages'])
         a=await create()
         reply=await chat(a,'我想下载路网')
-        assert '接下来我将为您完成路网生成任务' in texts(reply) and '放一放' not in texts(reply),texts(reply)
-        reply=await chat(a,'生成3×3的简化路网，道路长度100米，每个方向2条车道')
-        assert '请确认路网生成参数' in texts(reply),texts(reply)
+        assert reply['messages'][-1]['text'] and not reply['messages'][-1].get('upload'),reply
+        reply=await chat(a,'生成3×3的简化路网，道路长度100米，每个方向2条车道，默认目录')
+        assert confirmed_preview(reply),response_text(reply)
         mid=uuid4().hex;reply=await chat(a,'确认',mid)
         obj=next(m['object'] for m in reply['messages'] if m.get('object'))
         assert await chat(a,'确认',mid)==reply
@@ -40,24 +40,22 @@ async def main():
         assert paths,'Output session directory missing'
         report['session_output_path']=str(paths[0].relative_to(Path(os.environ['OUTPUT_ROOT'])))
         reply=await chat(a,'我想下载路网')
-        reply=await chat(a,'我想查询路网')
-        assert '先把路网生成放一放' in texts(reply),texts(reply)
-        assert '请选择需要查询的内容' in texts(reply),texts(reply)
-        reply=await chat(a,'1')
-        assert '路网概况' in texts(reply) and '继续刚才的路网生成' in texts(reply),texts(reply)
+        reply=await chat(a,'查询路网 '+job['network_id']+' 的路网概况')
+        assert event_seen(reply,'interrupted') and event_seen(reply,'resumed'),reply
+        assert '路网概况' in response_text(reply),reply
         report['pause_query_resume_generation']=True
         b=await create();reply=await chat(b,'我想下载路网')
-        assert '放一放' not in texts(reply) and '接下来我将为您完成路网生成任务' in texts(reply),texts(reply)
+        assert reply['messages'][-1]['text'] and not reply['messages'][-1].get('upload'),reply
         r=await client.get('/api/networks',params={'user_id':owner,'session_id':b});r.raise_for_status();assert not r.json()['networks']
         reply=await chat(b,'我想进行路网查询')
-        assert '当前没有可用路网' in texts(reply),texts(reply)
-        reply=await chat(a,'我想查询路网信息')
-        assert '请选择需要查询的内容' in texts(reply),texts(reply)
-        await chat(a,'1')
+        assert reply['messages'][-1]['text'] and not reply['messages'][-1].get('object'),reply
+        reply=await chat(a,'我想查询路网信息 '+job['network_id']+' 的概况')
+        assert '路网概况' in response_text(reply),reply
         report['query_phrasings_route']=True
         for phrase in ('我想修改路网','我想进行路网修改'):
-            reply=await chat(a,phrase)
-            assert '请选择路网修改操作' in texts(reply),texts(reply)
+            reply=await chat(a,phrase+' '+job['network_id'])
+            assert reply['messages'][-1]['interaction']['kind']=='choice',reply
+            await chat(a,'取消')
         report['edit_phrasings_route']=True
         history=await client.get('/api/chat/history',params={'user_id':owner,'session_id':b})
         assert '3×3' not in history.text
@@ -78,7 +76,7 @@ async def main():
             await expect(page.locator('.message-text')).to_have_count(0)
             await page.locator('#message-input').fill('我想下载路网')
             await page.get_by_role('button',name='发送',exact=True).click()
-            await expect(page.get_by_role('log')).to_contain_text('接下来我将为您完成路网生成任务',timeout=150000)
+            await expect(page.locator('.agent-markdown').last).to_be_visible(timeout=150000)
             assert '放一放' not in await page.get_by_role('log').inner_text()
             sizes=await page.evaluate('''() => ({font:getComputedStyle(document.querySelector('.message-text')).fontSize,
                 title:getComputedStyle(document.querySelector('h1')).fontSize,
@@ -89,20 +87,21 @@ async def main():
             async def send(text):
                 await page.locator('#message-input').fill(text)
                 await page.get_by_role('button',name='发送',exact=True).click()
-            await send('生成3×3的简化路网，道路长度100米，每个方向2条车道')
-            await expect(page.locator('.bot-section').last).to_contain_text('请确认路网生成参数',timeout=90000)
+            await send('生成3×3的简化路网，道路长度100米，每个方向2条车道，默认目录')
+            await expect(page.locator('[data-interaction="confirm"] .agent-markdown').last).to_be_visible(timeout=190000)
             chosen=ROOT/'tests/results/flow_refactor'/('browser-'+uuid4().hex)
             await send(str(chosen))
             await expect(page.locator('.bot-section').last).to_contain_text(str(chosen))
             await send('使用默认目录')
-            await expect(page.locator('.bot-section').last).to_contain_text('自动创建 outputs/')
+            await expect(page.locator('.bot-section').last).not_to_contain_text(str(chosen))
             await send('取消')
             await expect(page.locator('.bot-section').last).to_contain_text('取消')
             assert not chosen.exists()
             await send('我想上传本地路网，查询路网概况')
-            await expect(page.locator('.upload-button')).to_be_enabled(timeout=60000)
+            await expect(page.locator('.add-file')).to_be_enabled(timeout=60000)
             await page.locator('input[type=file]').set_input_files(str(paths[0]))
-            await expect(page.get_by_role('log')).to_contain_text('路网概况',timeout=30000)
+            await send('请查询这份附件的路网概况')
+            await expect(page.locator('.agent-markdown').last).to_contain_text('路网',timeout=180000)
             await expect(page.locator('.sidebar')).to_contain_text(paths[0].name,timeout=10000)
             report['directory_apply_reset_cancel']=True
             report['uploaded_network_query']=True

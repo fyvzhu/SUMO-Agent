@@ -8,8 +8,8 @@ from pathlib import Path, PureWindowsPath
 from sqlalchemy import select, func
 
 from backend.infrastructure.artifacts import file_sha256
-from backend.model.network_record import NetworkRecord
-from backend.model.job_record import JobRecord
+from backend.persistence.models.network_record import NetworkRecord
+from backend.persistence.models.job_record import JobRecord
 
 ZONE_ARTIFACTS = ('taz', 'zones_geojson', 'zones_shp', 'zone_ids')
 ARTIFACT_KINDS = frozenset({"network", "osm", "poly", "metadata", "log", "routes", *ZONE_ARTIFACTS})
@@ -39,56 +39,24 @@ def safe_text(value, root: Path, limit: int | None = 2000) -> str:
 
 def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
     chart = None
-    from backend.infrastructure.sumo.errors import failure_message
-    notification = {
-        'SUCCESS': '路网已生成，已通过必要校验。',
-        'FAILED': failure_message(row.error),
-        'CANCELED': '路网生成任务已取消。',
-    }.get(row.status)
-    parameters=json.loads(row.parameters_json)
-    if row.status=='SUCCESS' and row.progress=='completed_background_unavailable':
-        notification='路网已生成并通过必要校验，但背景文件转换失败。道路文件仍可下载，具体原因已记录在生成日志中。'
-    if parameters.get('network_type')=='traffic':
-        notification={'SUCCESS':'车流已生成并通过必要校验。',
-            'FAILED':'车流生成失败，未加入仿真资源。详细原因已记录在后端日志中。','CANCELED':'车流生成任务已取消。'}.get(row.status)
-        if parameters.get('method') == 'detector' and row.status == 'FAILED':
+    parameters = json.loads(row.parameters_json)
+    diagnosis = {}
+    if row.status == 'FAILED':
+        from backend.infrastructure.sumo.errors import failure_message
+        diagnosis['stage'] = failure_message(row.error)
+        if parameters.get('method') == 'detector':
             missing = re.fullmatch(r'ValueError: 候选路线池未覆盖 (\d+) 条正流量道路（([\w.#、+\-]{1,250})），请补充候选路线。', row.error or '')
             if missing:
-                notification = (f'车流生成失败，候选路线未经过 {missing[1]} 条有流量的道路'
-                                f'（例如 {missing[2]}）。请核对道路编号，或提供覆盖这些道路的候选路线文件（.rou.xml）。')
-            elif (row.error or '').startswith('ValueError: 候选路线池未覆盖'):
-                notification = '车流生成失败，候选路线未覆盖所有有流量的道路。请核对道路编号，或提供覆盖这些道路的候选路线文件（.rou.xml）。'
-        if row.status=='SUCCESS' and row.progress=='completed_empty_demand':
-            notification='本次有效需求为0辆，已保存并通过加载校验。可在右侧查看，或调整车流程度、数量及生成时长。'
-        if row.status=='SUCCESS' and row.progress=='completed_target_unmet':
-            notification='车流已生成，但实测未达到请求的负载等级。实际进入量、速度、排队和完成量可在右侧车流资源中查看。'
-        if parameters.get('method') == 'edit':
-            notification = {'SUCCESS':'车流已修改并通过必要校验，原文件已保留。',
-                            'FAILED':'车流修改失败，未发布新版本。请核对源文件与修改要求。',
-                            'CANCELED':'车流修改任务已取消。'}.get(row.status)
-            if row.status == 'SUCCESS' and edit_result:
-                notification += '\n' + edit_result['text']
-                if 'before_mix' in edit_result and 'after_mix' in edit_result:
-                    chart = {'kind':'mix','title':'计划车型构成对比','before_mix':edit_result['before_mix'],
-                             'after_mix':edit_result['after_mix']}
-    if parameters.get('network_type') == 'edited':
-        if row.status == 'SUCCESS':
-            notification = '路网已修改并通过必要校验，原始路网文件已保留。'
-        elif row.status == 'CANCELED':
-            notification = '路网修改任务已取消。'
-    if row.status == 'SUCCESS' and parameters.get('network_type') != 'traffic':
-        if quality == 'advisory':
-            notification += '部分道路或抽样路径通行受限，使用前请核对所需路线。'
-        elif quality == 'review_required':
-            notification += '路网连通性或路径探测需复核，详情见校验报告。'
-    if row.status == 'SUCCESS' and directory:
-        notification += f'\n保存位置：{directory}\n您可以在右侧仿真资源栏查看和下载相关文件。'
+                diagnosis.update(uncovered=int(missing[1]), examples=missing[2], format='.rou.xml')
+    if row.status == 'SUCCESS' and edit_result and 'before_mix' in edit_result and 'after_mix' in edit_result:
+        chart = {'kind':'mix','title':'计划车型构成对比','before_mix':edit_result['before_mix'],
+                 'after_mix':edit_result['after_mix']}
     return {
         "id": row.id, "job_id": row.id, "network_id": row.network_id,
         "request_id": row.request_id, "status": row.status, "progress": row.progress,
-        "parameters": json.loads(row.parameters_json), "error": row.error,
+        "parameters": parameters, "error": row.error,
         'session_id':json.loads(row.parameters_json).get('session_id'),
-        'notification': notification,
+        'quality': quality, 'directory': directory, 'diagnosis':diagnosis,
         **({'chart':chart} if chart else {}),
         **{key: getattr(row, key).isoformat() if getattr(row, key) else None
            for key in ("created_at", "updated_at", "started_at", "finished_at")},

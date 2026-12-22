@@ -52,7 +52,10 @@ class SkillRuntime:
                      cancel_event: asyncio.Event | None = None,
                      progress: Callable[[str], Awaitable[None]] | None = None,
                      manifest_name: str = "manifest.json", allow_existing_output: bool = False) -> SkillResult:
+        from .registry import GuideSpec
         spec = self.registry.get(skill_name)
+        if isinstance(spec, GuideSpec):
+            raise ValueError("指导与编排技能只能由规划器读取")
         logger.debug('[技能调用] 开始加载并校验 {}', skill_name)
         manifest = load_manifest(self.skill_root, skill_name, self.registry)
         parsed = spec.parameter_model.model_validate(parameters)

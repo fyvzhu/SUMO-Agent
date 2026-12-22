@@ -2,8 +2,8 @@
 
 `UploadStore(root).create(user_id, data, filename, task_id)` validates bytes and
 stores an immutable original with canonical JSON metadata. `get(user_id,
-upload_id, task_id=None, zone_ids=None)` returns a safe descriptor and can narrow
-the bounding rectangle to selected zones. Pass the persistent task identity when
+upload_id, task_id=None, *, session_id=None)` returns a safe descriptor with
+the full file extent. Pass the persistent task identity when
 creating and reading task-bound uploads. No descriptor contains a storage path.
 
 Supported inputs:
@@ -22,9 +22,8 @@ Supported inputs:
 
 Zone IDs come from case-insensitive `zone_id`, `taz_id`, `taz`, `zone`, `id`
 properties, then a GeoJSON Feature's `id`. String and integer IDs are accepted.
-Repeated zone IDs combine their extents. Only identified features participate in
-a selected zone extent; the default extent includes every feature. Descriptors
-always retain all available zone IDs, even when their bbox represents a subset.
+Zone IDs are read-only metadata. All features contribute to the combined
+bounding rectangle, including those with repeated or missing IDs.
 
 Every resulting extent must pass the application's shared WGS84 bbox validator,
 without an application area cap. Extents are rectangles; these parsers
@@ -39,3 +38,15 @@ Limits: 10 MiB uploaded bytes, 50 MiB ZIP uncompressed bytes, 32 ZIP entries,
 publication. Storage uses a SHA-256 owner directory and UUID upload directory;
 filenames are display labels only. Originals and metadata are flushed before
 atomic publication, and original SHA-256 integrity is checked on reads.
+
+## File evidence and execution
+
+The current message owns the temporary analysis cache. A repeated path read
+within that message must match the initial SHA-256. CSV headers are mapped
+before validation. Both the browser and local paths use the same registration
+service. A read-only inspection does not register or bind the file.
+
+For traffic inputs, `input_path` returns the original bytes for download.
+`execution_path` verifies the original and, when applicable, the hash of
+`mapped.csv` before returning the worker input. The confirmed summary shows
+column renames. All downstream domain checks still run on the actual input.

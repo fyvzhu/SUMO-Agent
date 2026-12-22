@@ -41,12 +41,14 @@ if __name__=='__main__':
     url,name=asyncio.run(allocate())
     os.environ['TEST_DATABASE_URL']=url
     print('Dedicated database allocated: '+name,flush=True)
-    suite=unittest.defaultTestLoader.discover(str(ROOT/'tests'),pattern='test_*.py')
+    suite = (unittest.defaultTestLoader.loadTestsFromNames(sys.argv[1:]) if sys.argv[1:]
+             else unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_*.py'))
     result=unittest.TextTestRunner(verbosity=2).run(suite)
     report={'database':name,'tests':result.testsRun,'passed':result.testsRun-len(result.failures)-len(result.errors)-len(result.skipped),
             'failures':len(result.failures),'errors':len(result.errors),'skipped':len(result.skipped),'successful':result.wasSuccessful()}
     latest = ROOT/'tests/results/latest'
     latest.mkdir(parents=True, exist_ok=True)
-    (latest/'network_v2_mysql_result.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+    if not sys.argv[1:]:
+        (latest/'network_v2_mysql_result.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     print(json.dumps(report),flush=True)
     raise SystemExit(not result.wasSuccessful())

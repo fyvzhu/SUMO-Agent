@@ -55,7 +55,7 @@ async def experiment(runtime, source, work, label):
                     count = len(ET.parse(path).findall('vehicle'))
                     m = await measure(params,path,root/'load',runtime,planned=count)
                 else:
-                    result = await runtime.invoke('traffic-random-generation-skill',data,root/'job')
+                    result = await runtime.invoke('traffic-generation-skill',data,root/'job')
                     path = result.artifacts['routes']
                     m = result.metadata['validation']['load_metrics']
                 paths = [r.get('edges').split() for r in ET.parse(path).iter('route')]

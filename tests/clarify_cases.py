@@ -14,7 +14,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 os.environ.update(LOG_DIR=str(RUN/'log'), LOCAL_INPUT_ROOTS=str(DATA),
                   TRAFFIC_CACHE_ROOT=str(RUN/'cache'))
 from backend.skill_runtime.registry import default_registry
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS, ROLE_LABELS, REQUIRED_ROLES
+from backend.skill_runtime.traffic_models import TRAFFIC_SKILL, ROLE_LABELS, REQUIRED_ROLES
 SKILLS = ROOT/'backend/sumo_skills'
 REG = default_registry()
 NQ,NE,V,TQ,TE,S,R = [x+'-skill' for x in ('network-query','network-edit','network-visualization','traffic-query','traffic-edit','simplified-network-generation','real-network-generation')]
@@ -39,7 +39,7 @@ async def fixtures():
         for method in ('geo_od','taz_od','turn_ratio','detector','gps'):
             for value in t.params(method)['input_files'].values():
                 shutil.copy(value,DATA)
-        shutil.copy(SKILLS/TRAFFIC_SKILLS['od_pair']/'assets/edge_od.csv',DATA)
+        shutil.copy(SKILLS/TRAFFIC_SKILL/'assets/edge_od.csv',DATA)
         conn = next(e for e in ET.parse(n.source).findall('connection') if e.get('from')=='east' and e.get('to')!='east_reverse')
         info = [t.a,t.b,t.route[1].getID(),conn.get('to'),int(conn.get('fromLane')),int(conn.get('toLane'))]
         print(info)

@@ -12,7 +12,7 @@ from backend.infrastructure.sumo.admin_zones import prepare_zones
 from backend.infrastructure.sumo.environment import find_binary
 from backend.skill_runtime.models import SkillResult
 from backend.skill_runtime.runtime import SkillRuntime
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
+from backend.skill_runtime.traffic_models import TRAFFIC_SKILL
 from backend.uploads.parsing import parse_upload
 
 
@@ -62,7 +62,7 @@ async def verify(name, directory, replay=False):
         params=dict(method='taz_od',source_file=str(net),source_sha256=hashlib.sha256(net.read_bytes()).hexdigest(),
                     input_files={'zones':str(path),'od_matrix':str(matrix)},begin=0,end=600,seed=42)
         run=directory/kind
-        demand=await runtime.invoke(TRAFFIC_SKILLS['taz_od'],params,run)
+        demand=await runtime.invoke(TRAFFIC_SKILL,params,run)
         routes=demand.artifacts['routes']
         paths=[v.find('route').get('edges').split() for v in ET.parse(routes).findall('vehicle')]
         assert Counter((mapping[p[0]],mapping[p[-1]]) for p in paths)==pairs

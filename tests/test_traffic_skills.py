@@ -3,7 +3,7 @@ import csv,hashlib,tempfile,unittest,xml.etree.ElementTree as ET
 from pathlib import Path
 from helpers import ROOT
 from backend.skill_runtime.runtime import SkillRuntime
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
+from backend.skill_runtime.traffic_models import TRAFFIC_SKILL, METHOD_LABELS
 
 class TrafficSkillTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -48,9 +48,11 @@ class TrafficSkillTests(unittest.IsolatedAsyncioTestCase):
         return data
 
     async def test_all_seven_methods_native_and_source_is_immutable(self):
-        for method,skill in TRAFFIC_SKILLS.items():
+        for method in METHOD_LABELS:
             with self.subTest(method=method):
-                result=await self.runtime.invoke(skill,self.params(method),self.root/method)
+                result=await self.runtime.invoke(TRAFFIC_SKILL,self.params(method),self.root/method)
+                self.assertEqual(result.metadata['skill'], TRAFFIC_SKILL)
+                self.assertEqual(result.metadata['method'], method)
                 self.assertTrue(result.metadata['validated']);self.assertGreater(result.metadata['vehicle_count'],0)
                 self.assertTrue(result.artifacts['routes'].is_file())
                 self.assertEqual(self.original,self.source.read_bytes())
@@ -62,7 +64,7 @@ class TrafficSkillTests(unittest.IsolatedAsyncioTestCase):
             data.pop('vehicle_count')
             via = self.route[1].getID()
             data.update(begin=30,end=130,via_edge_ids=[via],**{field:quantity})
-            result=await self.runtime.invoke(TRAFFIC_SKILLS['od_pair'],data,self.root/field)
+            result=await self.runtime.invoke(TRAFFIC_SKILL,data,self.root/field)
             vehicles=ET.parse(result.artifacts['routes']).findall('vehicle')
             self.assertEqual(expected,len(vehicles))
             self.assertEqual('sumo_flow',result.metadata['arrival_process'])
@@ -74,34 +76,36 @@ class TrafficSkillTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(via,edges)
             self.assertNotIn('calibration',result.metadata)
 
-    async def test_random_count_is_poisson_mean_and_od_count_remains_exact(self):
+    async def test_random_count_is_exact_and_od_count_remains_exact(self):
         data={**self.params('random'),'vehicle_count':None,'traffic_level':'heavy','end':3600}
-        a=await self.runtime.invoke(TRAFFIC_SKILLS['random'],data,self.root/'random-a')
-        b=await self.runtime.invoke(TRAFFIC_SKILLS['random'],data,self.root/'random-b')
+        a=await self.runtime.invoke(TRAFFIC_SKILL,data,self.root/'random-a')
+        b=await self.runtime.invoke(TRAFFIC_SKILL,data,self.root/'random-b')
         def departures(result):return [v.get('depart') for v in ET.parse(result.artifacts['routes']).getroot().findall('vehicle')]
         self.assertEqual(departures(a),departures(b));self.assertEqual('poisson',a.metadata['arrival_process'])
         self.assertTrue(a.metadata['validation']['boundary_only'])
         options=self.params('random')
-        sample=await self.runtime.invoke(TRAFFIC_SKILLS['random'],options,self.root/'expected')
+        sample=await self.runtime.invoke(TRAFFIC_SKILL,options,self.root/'expected')
         self.assertEqual(8,sample.metadata['validation']['expected_vehicles'])
-        self.assertEqual('poisson',sample.metadata['arrival_process'])
+        self.assertEqual('conditional_poisson',sample.metadata['arrival_process'])
+        self.assertEqual(8,len(departures(sample)))
         hourly={**options,'rate_vph':8*3600/(options['end']-options.get('begin',0)),'vehicle_count':None}
-        same=await self.runtime.invoke(TRAFFIC_SKILLS['random'],hourly,self.root/'hourly')
-        self.assertEqual(departures(sample),departures(same))
-        fixed=await self.runtime.invoke(TRAFFIC_SKILLS['od_pair'],self.params('od_pair'),self.root/'exact')
+        same=await self.runtime.invoke(TRAFFIC_SKILL,hourly,self.root/'hourly')
+        self.assertEqual('poisson',same.metadata['arrival_process'])
+        self.assertNotEqual(departures(sample),departures(same))
+        fixed=await self.runtime.invoke(TRAFFIC_SKILL,self.params('od_pair'),self.root/'exact')
         self.assertEqual(5,fixed.metadata['vehicle_count'])
         for level in ('light','medium','heavy'):
-            sample=await self.runtime.invoke(TRAFFIC_SKILLS['random'],{**data,'traffic_level':level,'end':60},self.root/('level-'+level))
+            sample=await self.runtime.invoke(TRAFFIC_SKILL,{**data,'traffic_level':level,'end':60},self.root/('level-'+level))
             self.assertTrue(sample.metadata['validated'])
             self.assertGreaterEqual(sample.metadata['vehicle_count'],0)
 
     async def test_example_edge_od_completes_in_sumo(self):
         import subprocess
         from backend.infrastructure.sumo.environment import find_binary
-        example = ROOT/'backend/sumo_skills/traffic-od-pair-generation-skill/assets/edge_od.csv'
+        example = ROOT/'backend/sumo_skills/traffic-generation-skill/assets/edge_od.csv'
         params = dict(source_file=str(self.source),source_sha256=self.sha,method='od_pair',
                       input_files={'edge_od':str(example)})
-        result = await self.runtime.invoke(TRAFFIC_SKILLS['od_pair'],params,self.root/'example')
+        result = await self.runtime.invoke(TRAFFIC_SKILL,params,self.root/'example')
         info = self.root/'arrivals.xml'
         subprocess.run([find_binary('sumo',self.runtime.sumo_home),'-n',str(self.source),
             '-r',str(result.artifacts['routes']),'--tripinfo-output',str(info),'--end','900',
@@ -116,7 +120,7 @@ class TrafficSkillTests(unittest.IsolatedAsyncioTestCase):
         rows = [[self.a,self.b,120,180,4,''],[self.route[1].getID(),self.b,0,60,'',120]]
         path = self.csv('edges.csv', fields, rows)
         params = dict(source_file=str(self.source),source_sha256=self.sha,method='od_pair',input_files={'edge_od':path})
-        result = await self.runtime.invoke(TRAFFIC_SKILLS['od_pair'],params,self.root/'batch')
+        result = await self.runtime.invoke(TRAFFIC_SKILL,params,self.root/'batch')
         vehicles=ET.parse(result.artifacts['routes']).findall('vehicle')
         self.assertEqual(len(vehicles),6)
         self.assertEqual(6,len({v.get('id') for v in vehicles}))
@@ -127,7 +131,7 @@ class TrafficSkillTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(120<=float(v.get('depart'))<180 for v in vehicles[2:]))
         self.csv('edges.csv', fields, rows+[[self.b,self.a,0,60,1,'']])
         with self.assertRaisesRegex(ValueError,'第4行.*不可达'):
-            await self.runtime.invoke(TRAFFIC_SKILLS['od_pair'],params,self.root/'bad-batch')
+            await self.runtime.invoke(TRAFFIC_SKILL,params,self.root/'bad-batch')
 
     async def test_explicit_od_cannot_be_replaced_by_another_route(self):
         from backend.infrastructure.sumo.network_topology import demand_boundaries
@@ -138,10 +142,10 @@ class TrafficSkillTests(unittest.IsolatedAsyncioTestCase):
         # Start on an outbound road while providing the exact vehicle count.
         params = dict(self.params('od_pair'),origin=self.b,destination=self.a)
         with self.assertRaisesRegex(ValueError, '不可达'):
-            await self.runtime.invoke(TRAFFIC_SKILLS['od_pair'],params,self.root/'invalid-od')
+            await self.runtime.invoke(TRAFFIC_SKILL,params,self.root/'invalid-od')
 
     async def test_bad_version_and_bad_data_never_publish_success(self):
         with self.assertRaises(ValueError):
-            await self.runtime.invoke(TRAFFIC_SKILLS['random'],{**self.params('random'),'source_sha256':'0'*64},self.root/'bad-sha')
+            await self.runtime.invoke(TRAFFIC_SKILL,{**self.params('random'),'source_sha256':'0'*64},self.root/'bad-sha')
         data=self.params('geo_od');Path(data['input_files']['od_data']).write_text('origin_lon,origin_lat\n0,0\n')
-        with self.assertRaises(ValueError):await self.runtime.invoke(TRAFFIC_SKILLS['geo_od'],data,self.root/'bad-input')
+        with self.assertRaises(ValueError):await self.runtime.invoke(TRAFFIC_SKILL,data,self.root/'bad-input')

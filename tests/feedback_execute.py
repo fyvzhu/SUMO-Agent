@@ -7,7 +7,7 @@ from xml.etree import ElementTree as XML
 from pydantic import ValidationError
 
 FIELDS = set("""nx ny road_length_m lanes area_mode location center_lon center_lat radius_km
-bbox operation road_name edge_ids junction_id road_names lane_ids speed_kmh num_lanes allow
+bbox operation method road_name edge_ids junction_id road_names lane_ids speed_kmh num_lanes allow
 disallow keep_edge_ids connections crop_edge_ids new_edge junction_ids traffic_level vehicle_count
 rate_vph origin destination via_edge_ids crs engine begin end vehicle_class seed interval road
 vehicle_id approach direction count factor vehicle_mix percentage""".split())
@@ -34,8 +34,10 @@ def resources(obj, refs):
     if tool in ('q.compare','draw.diff'):
         needed.add('other_file')
     allowed = needed.copy()
-    if s in TRAFFIC_SKILLS.values():
+    if s == TRAFFIC_SKILL:
         method = tool.split('.')[-1]
+        if obj['params'].get('method') != method:
+            raise ValueError('车流方法与所选操作不一致')
         needed.update(REQUIRED_ROLES[method])
         allowed.update(allowed_roles(method))
     files, errors = {}, []

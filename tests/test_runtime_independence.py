@@ -42,30 +42,25 @@ for item in pkgutil.walk_packages(backend.__path__,'backend.'):
     if getattr(module,'__file__',None):
         assert Path(module.__file__).resolve().is_relative_to(root),item.name
     modules.append(item.name)
-from backend.engine.builder import build_dialogue_engine
-from backend.plan.turn_plan import TurnPlan
+from backend.agent.dialogue import DialogueEngine
+from backend.agent.skill_discovery import skill_files
+from backend.agent.contracts import tools
+from backend.agent.turn import Turn
 from backend.domain.state import DialogueState
 from backend.domain.messages import MessageType,UserMessage
 from backend.skill_runtime.loader import load_manifest
 from backend.skill_runtime.runtime import SkillRuntime
 from backend.config.config import settings
-class Planner:
-    async def predict(self,state,**kwargs):
-        command=({'command':'start_flow','flow':'real_network_generation'} if state.active_task is None else
-                 {'command':'set_slots','slots':{'area_mode':'bbox'}})
-        commands=[command]
-        if state.active_task is None:
-            commands.append({'command':'set_slots','slots':{'network_type':'real'}})
-        return TurnPlan.from_dict({'task':{'commands':commands},'chitchat':None})
 async def main():
-    engine=build_dialogue_engine(planner=Planner())
+    engine=DialogueEngine()
     state=DialogueState('standalone')
-    menu=await engine.handle_dialogue(state,UserMessage('standalone','one',MessageType.TEXT,text='real network'))
-    assert state.active_task.step_id=='mode'
-    prompt=await engine.handle_dialogue(state,UserMessage('standalone','two',MessageType.TEXT,text='bbox'))
-    assert state.active_task.step_id=='collect_bbox'
-    from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS
-    for name in ('real-network-generation-skill','simplified-network-generation-skill','network-query-skill','network-edit-skill','network-visualization-skill',*TRAFFIC_SKILLS.values()):
+    state.start_session()
+    state.begin_turn(UserMessage('standalone','one',MessageType.TEXT,text='real network'))
+    turn=Turn(engine,state)
+    assert 'inspect_file' in tools(turn) and 'submit_task' not in tools(turn)
+    assert '/skills/traffic-generation-skill/SKILL.md' in skill_files()
+    from backend.skill_runtime.traffic_models import TRAFFIC_SKILL
+    for name in ('real-network-generation-skill','simplified-network-generation-skill','network-query-skill','network-edit-skill','network-visualization-skill',TRAFFIC_SKILL):
         assert load_manifest(settings.skill_root,name).name==name
     result=await SkillRuntime(settings.skill_root,timeout_seconds=30).invoke(
         'simplified-network-generation-skill',{'nx':3,'ny':3,'road_length_m':100,'lanes':1},root/'grid-output')
@@ -79,9 +74,9 @@ async def main():
     query=await runtime.invoke('network-query-skill',{'source_file':str(source),'operation':'search_roads'})
     edge=query.metadata['result']['matches'][0]['edge_id']
     import hashlib
-    demand=await runtime.invoke('traffic-random-generation-skill',{'method':'random','source_file':str(source),
+    demand=await runtime.invoke('traffic-generation-skill',{'method':'random','source_file':str(source),
         'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'vehicle_count':4},root/'traffic-output')
-    assert demand.metadata['validated'] and demand.metadata['arrival_process']=='poisson'
+    assert demand.metadata['validated'] and demand.metadata['arrival_process']=='conditional_poisson' and demand.metadata['vehicle_count']==4
     assert demand.metadata['validation']['expected_vehicles']==4
     assert demand.metadata['vehicle_count']==demand.metadata['validation']['load_metrics']['planned']>0
     edited=await runtime.invoke('network-edit-skill',{'source_file':str(source),

@@ -1,9 +1,21 @@
 ---
 name: network-query-skill
-description: 只读查询 SUMO 路网概况、中文道路名与别名、路口、车道、连接及网络差异；提供有来源依据的精确 ID 和歧义候选。
+description: 读取已有路网，返回统计、道路、路口、车道、连接、版本差异或可视化。仅限需要了解已有路网信息，不提供路网生成或文件下载。
 metadata:
   version: "1.0.0"
 ---
+
+## 本轮决策依据
+
+仅表达查询意愿时先列出查询操作，缺路网也能说明支持的查询。收到单份路网后核验 source_network。只有 compare 需要第二份不同版本。已知查询内容、来源和参数就执行只读查询。
+
+## 从用户问题定位查询
+
+- “这张网有多少条道路”用 summary，先核实用户指的版本；“下载这张网”是取回文件，不要为了返回文件而创建查询。
+- “中山路限速多少”先在指定版本定位道路，再查看详情。出现多组同名道路时，给出可区分的方向或位置，请用户选定。
+- “新旧版本差了什么”核对两个不同资源并区分比较方向。只报告实际差异，不由车道数推断拥堵。
+
+例如用户只给路名而已有唯一明确源网时，先用可用工具查名称，不要要求用户自己查内部编号。
 
 ## 执行契约
 
@@ -68,8 +80,18 @@ python backend/sumo_skills/network-query-skill/scripts/query.py --source source.
 
 source JSON：`{"net_path":"/trusted/network.net.xml","osm_path":"/trusted/source.osm.xml"}`。
 查询 JSON：`{"operation":"roads","road_name":"中山路","limit":20,"offset":0}`。
-operation 可为 `summary`、`roads`、`road_details`、`junctions`、`lanes`、`connections`、`compare`。
+operation 可为 `summary`、`search_roads`、`road_details`、`search_junctions`、`lane_details`、`connections`、`compare`、`visualize`、`validate`。
 本机 compare 使用 `{"operation":"compare","other_source":{"net_path":"/trusted/other.net.xml"}}`。
 成功 stdout 输出 JSON，错误 stderr 输出 JSON 并返回非零状态。不创建文件。
 
 实现依据与限制见 [道路名称与来源说明](references/road-names.md)。
+
+## 判断依据与异常恢复
+
+查询前核实当前会话的源路网。比较时需要两个不同的路网，用户没有说清比较对象时只问缺少的角色。同名道路先查候选，具体道路与车道必须来自当前版本。只引用本轮或仍然有效的查询证据，查不到时说明缺口。
+
+## 复核依据与纠错边界
+
+- 单路口连接必须保留 junction_id。不要用全网总数描述某一个路口。多条连接可能共享同一对 Edge，按外部车道发起的连接记录统计，不把内部 via 后续连接重复计数。
+- 精确编号填 edge_ids 或 lane_ids；保留 #、负号和车道后缀。中文道路名称用 road_name，禁止截掉前缀扩大匹配。道路与车道歧义时先查目录。
+- 参数齐全用 run_query，无需确认。空结果应核实检索范围；不要擅自改成模糊搜索。

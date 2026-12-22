@@ -9,7 +9,10 @@ DIALOG.mkdir(exist_ok=True)
 def catalog():
     rows=[]
     seen=set()
+    from backend.skill_runtime.registry import SkillSpec
     for name,spec in REG._specs.items():
+        if not isinstance(spec, SkillSpec):
+            continue
         doc=(SKILLS/name/'SKILL.md').read_text(encoding='utf-8-sig')
         desc=re.search(r'^description: (.+)',doc,re.M)[1]
         model=spec.parameter_model
@@ -24,8 +27,8 @@ def catalog():
                 fields.append(key+('='+ '/'.join(opts) if opts else '[]' if 'list[' in a else ''))
             row+=' 参数('+model.__name__+')：'+','.join(fields)
         else: row+=' 参数同'+model.__name__
-        for m,s in TRAFFIC_SKILLS.items():
-            if s==name:row+=' 辅助文件：'+','.join(REQUIRED_ROLES[m])
+        if name == TRAFFIC_SKILL:
+            row+=' method 与对应文件：'+str(REQUIRED_ROLES)
         rows.append(row)
     return '\n'.join(rows)
 

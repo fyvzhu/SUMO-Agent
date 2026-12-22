@@ -343,6 +343,18 @@ class NetworkCatalog:
             for entry in evidence:
                 self._name_index[_normal(entry['name'])].add(edge_id)
 
+    def exact_search_name(self, text, proposed):
+        """Recover one verbatim search operand only if the catalog recognizes it."""
+        operands = re.findall(
+            r'(?:查找|搜索|检索|查询)\s*[“「"\x60]?([^，,。！？、\n”」"\x60]+)(?=[，,。！？\n”」"\x60]|$)', text)
+        exact = {word.strip() for word in operands if _normal(word) in self._name_index}
+        if len(exact) != 1:
+            return None
+        name, = exact
+        if proposed and _normal(proposed) not in _normal(name):
+            return None
+        return name
+
     def _resolve_name(self, road_name: str) -> tuple[set[str], bool]:
         if not isinstance(road_name, str) or not road_name.strip():
             raise ValueError('road_name must be a nonempty string')
@@ -477,6 +489,10 @@ class NetworkCatalog:
         records = []
         for connection in self._connections:
             source, target = connection.get('from'), connection.get('to')
+            # An internal via lane can have its own continuation connection.
+            # Count a directed turn once, at the external source lane.
+            if source not in self.edges:
+                continue
             if selected is not None and not selected.intersection((source, target)):
                 continue
             source_edge, target_edge = self.all_edges.get(source), self.all_edges.get(target)

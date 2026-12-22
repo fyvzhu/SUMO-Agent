@@ -1,4 +1,4 @@
-"""Contracts shared by the two demand flows and their registered, trusted skills."""
+"""Contracts shared by the two demand tasks and their registered, trusted skills."""
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, StrictInt, StrictFloat, model_validator

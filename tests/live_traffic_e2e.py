@@ -1,4 +1,5 @@
 """Real model + Vite + MySQL + native SUMO, seven methods and uploaded input roles."""
+from dialogue_view import response_text, confirmed_preview
 import asyncio,hashlib,json,time
 from pathlib import Path
 from uuid import uuid4
@@ -6,7 +7,7 @@ from unittest.mock import AsyncMock,patch
 import httpx
 from playwright.async_api import async_playwright,expect
 from helpers import ROOT
-from backend.skill_runtime.traffic_models import TRAFFIC_SKILLS,METHOD_LABELS
+from backend.skill_runtime.traffic_models import METHOD_LABELS
 from test_traffic_skills import TrafficSkillTests
 
 BASE='http://127.0.0.1:5176'
@@ -14,9 +15,9 @@ EDGE='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 
 async def seed(url,name):
     from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
-    from backend.model.base import Base
+    from backend.persistence.models.base import Base
     from backend.domain.state import DialogueState
-    from backend.repository.dialogue_state_repository import DialogueStateRepository
+    from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
     from backend.simulation.jobs import NetworkJobManager
     from backend.skill_runtime.runtime import SkillRuntime
     from backend.infrastructure.sumo import real_network as rn
@@ -28,7 +29,7 @@ async def seed(url,name):
     manager=NetworkJobManager(sessions,ROOT/'outputs/diagnostics'/name,runtime);await manager.start()
     fixture=TrafficSkillTests();await fixture.asyncSetUp();cases=[]
     try:
-        for method in TRAFFIC_SKILLS:
+        for method in METHOD_LABELS:
             owner='traffic-'+method+'-'+uuid4().hex[:8];state=DialogueState(owner);sid=state.new_session().session_id
             async with sessions() as session:await DialogueStateRepository(session).save(state)
             real=method in {'geo_od','gps'}
@@ -67,7 +68,7 @@ async def main():
             for case in cases:
                 owner,sid=case['owner'],case['session_id'];identity={'user_id':owner,'session_id':sid};row={'method':case['method'],'steps':[]};report['cases'].append(row)
                 async def chat(text=None,obj=None):
-                    response=await client.post('/api/chat',json={**identity,'message_id':uuid4().hex,**({'text':text} if text else {'object':obj})})
+                    response=await client.post('/api/chat',json={**identity,'message_id':uuid4().hex,**({'text':text} if text else {'attachments':[{'resource_id':obj['id'],'type':obj['type']}]})})
                     response.raise_for_status();value=response.json();row['steps'].append(value);save();return value
                 async def wait_job(response):
                     job=next(m['object'] for m in response['messages'] if (m.get('object') or {}).get('type')=='job')
@@ -83,27 +84,30 @@ async def main():
                 await chat(obj={'type':'network','id':case['network_id']})
                 method=case['method'];params=case['parameters'];inputs={}
                 if method=='random':
-                    response=await chat('我想生成随机车流')
-                    assert any('程度' in m.get('text','') for m in response['messages']),response
+                    response=await chat('我想生成随机车流，默认目录')
+                    assert response['messages'][-1]['interaction']['kind']=='choice',response
                     response=await chat('中')
-                    assert any('3600' in m.get('text','') and '泊松' in m.get('text','') for m in response['messages']),response
+                    assert '3600' in response_text(response) and '泊松' in response_text(response),response
                 elif method=='od_pair':
                     response=await chat('我想按指定起终点生成车流')
                     assert not any((m.get('object') or {}).get('type')=='job' for m in response['messages'])
-                    response=await chat(f"起点 Edge ID {params['origin']}，终点 Edge ID {params['destination']}，总共5辆，生成时段0到60秒。")
+                    response=await chat(f"起点 Edge ID {params['origin']}，终点 Edge ID {params['destination']}，总共5辆，生成时段0到60秒，默认目录。")
                 else:
-                    response=await chat('我想使用'+METHOD_LABELS[method]+'生成车流，生成时段0到60秒。')
-                    for _ in range(5):
-                        controls=[m['upload'] for m in response['messages'] if m.get('upload')]
-                        if not controls:break
-                        control=controls[-1];role=control['role'];assert role in case['files'],(method,role,response)
-                        item=case['files'][role]
-                        upload=await client.post('/api/uploads',data={**identity,'task_id':control['task_id'],'message_id':uuid4().hex},
+                    refs=[]
+                    for item in case['files'].values():
+                        upload=await client.post('/api/uploads',data=identity,
                             files={'file':(item['name'],item['text'].encode('utf-8'),'application/octet-stream')})
-                        upload.raise_for_status();response=upload.json();row['steps'].append(response);save()
-                        listing=await client.get('/api/traffic-inputs',params=identity)
-                        for record in listing.json()['inputs']:inputs[record['role']]=record['id']
-                assert any('请确认车流生成参数' in m.get('text','') for m in response['messages']),response
+                        upload.raise_for_status()
+                        refs.append(dict(type='file',resource_id=upload.json()['resource_id']))
+                    result=await client.post('/api/chat',json={**identity,'message_id':uuid4().hex,
+                        'text':'我想使用'+METHOD_LABELS[method]+'生成车流，生成时段0到60秒，默认目录。','attachments':refs})
+                    result.raise_for_status()
+                    response=result.json()
+                    row['steps'].append(response)
+                    save()
+                    listing=await client.get('/api/traffic-inputs',params=identity)
+                    for record in listing.json()['inputs']:inputs[record['role']]=record['id']
+                assert confirmed_preview(response),response
                 first=await wait_job(await chat('确认'));row['clarified_job']=first['status'];save()
                 # Same conversation/source, explicit known fields and registered resources.
                 complete={k:v for k,v in params.items() if k not in {'crs'} or method in {'geo_od','gps'}}
@@ -111,8 +115,8 @@ async def main():
                 if method=='detector':complete['inputs']={**inputs,'route_pool':first['network_id']}
                 if method=='random':complete={'method':'random','traffic_level':'heavy','begin':0,'end':60}
                 complete['network_id']=case['network_id']
-                second_response=await chat('请按这些完整参数生成车流：'+json.dumps(complete,ensure_ascii=False))
-                assert any('请确认车流生成参数' in m.get('text','') for m in second_response['messages']),second_response
+                second_response=await chat('使用默认目录，请按这些完整参数生成车流：'+json.dumps(complete,ensure_ascii=False))
+                assert confirmed_preview(second_response),second_response
                 second=await wait_job(await chat('确认'));row['complete_job']=second['status'];save()
                 networks=(await client.get('/api/networks',params=identity)).json()['networks'];assert len(networks)==1
                 traffic=(await client.get('/api/traffic',params=identity)).json()['traffic'];assert len(traffic)==2

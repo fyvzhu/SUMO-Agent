@@ -1,0 +1,81 @@
+<?xml version='1.0' encoding='utf-8'?>
+<net xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.20" junctionCornerDetail="5" limitTurnSpeed="5.50" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/net_file.xsd">
+
+    <location netOffset="0.00,0.00" convBoundary="0.00,0.00,100.00,100.00" origBoundary="0.00,0.00,100.00,100.00" projParameter="!" />
+
+    <edge id=":n0_0" function="internal">
+        <lane id=":n0_0_0" index="0" speed="6.08" length="7.74" shape="-4.80,0.00 -4.50,-2.10 -3.60,-3.60 -2.10,-4.50 0.00,-4.80" />
+        <lane id=":n0_0_1" index="1" speed="3.90" length="2.58" shape="-1.60,0.00 -1.50,-0.70 -1.20,-1.20 -0.70,-1.50 0.00,-1.60" />
+    </edge>
+    <edge id=":n1_0" function="internal">
+        <lane id=":n1_0_0" index="0" speed="6.08" length="7.74" shape="100.00,-4.80 102.10,-4.50 103.60,-3.60 104.50,-2.10 104.80,0.00" />
+        <lane id=":n1_0_1" index="1" speed="3.90" length="2.58" shape="100.00,-1.60 100.70,-1.50 101.20,-1.20 101.50,-0.70 101.60,0.00" />
+    </edge>
+    <edge id=":n2_0" function="internal">
+        <lane id=":n2_0_0" index="0" speed="6.08" length="7.74" shape="104.80,100.00 104.50,102.10 103.60,103.60 102.10,104.50 100.00,104.80" />
+        <lane id=":n2_0_1" index="1" speed="3.90" length="2.58" shape="101.60,100.00 101.50,100.70 101.20,101.20 100.70,101.50 100.00,101.60" />
+    </edge>
+    <edge id=":n3_0" function="internal">
+        <lane id=":n3_0_0" index="0" speed="6.08" length="7.74" shape="0.00,104.80 -2.10,104.50 -3.60,103.60 -4.50,102.10 -4.80,100.00" />
+        <lane id=":n3_0_1" index="1" speed="3.90" length="2.58" shape="0.00,101.60 -0.70,101.50 -1.20,101.20 -1.50,100.70 -1.60,100.00" />
+    </edge>
+
+    <edge id="east" from="n0" to="n1" name="人民路-east" priority="-1">
+        <lane id="east_0" index="0" speed="13.89" length="100.00" shape="0.00,-4.80 100.00,-4.80" />
+        <lane id="east_1" index="1" speed="13.89" length="100.00" shape="0.00,-1.60 100.00,-1.60" />
+    </edge>
+    <edge id="north" from="n1" to="n2" name="人民路-north" priority="-1">
+        <lane id="north_0" index="0" speed="13.89" length="100.00" shape="104.80,0.00 104.80,100.00" />
+        <lane id="north_1" index="1" speed="13.89" length="100.00" shape="101.60,0.00 101.60,100.00" />
+    </edge>
+    <edge id="south" from="n3" to="n0" name="人民路-south" priority="-1">
+        <lane id="south_0" index="0" speed="13.89" length="100.00" shape="-4.80,100.00 -4.80,0.00" />
+        <lane id="south_1" index="1" speed="13.89" length="100.00" shape="-1.60,100.00 -1.60,0.00" />
+    </edge>
+    <edge id="west" from="n2" to="n3" name="人民路-west" priority="-1">
+        <lane id="west_0" index="0" speed="13.89" length="100.00" shape="100.00,104.80 0.00,104.80" />
+        <lane id="west_1" index="1" speed="13.89" length="100.00" shape="100.00,101.60 0.00,101.60" />
+    </edge>
+
+    <tlLogic id="n1" type="static" programID="0" offset="0">
+        <phase duration="82" state="GG" />
+        <phase duration="3" state="yy" />
+        <phase duration="5" state="rr" />
+    </tlLogic>
+
+    <junction id="n0" type="priority" x="0.00" y="0.00" incLanes="south_0 south_1" intLanes=":n0_0_0 :n0_0_1" shape="-6.40,0.00 0.00,0.00 0.00,-6.40 -3.56,-5.69 -4.80,-4.80 -5.69,-3.56 -6.22,-1.96">
+        <request index="0" response="00" foes="00" cont="0" />
+        <request index="1" response="00" foes="00" cont="0" />
+    </junction>
+    <junction id="n1" type="traffic_light" x="100.00" y="0.00" incLanes="east_0 east_1" intLanes=":n1_0_0 :n1_0_1" shape="100.00,0.00 106.40,0.00 105.69,-3.56 104.80,-4.80 103.56,-5.69 101.96,-6.22 100.00,-6.40">
+        <request index="0" response="00" foes="00" cont="0" />
+        <request index="1" response="00" foes="00" cont="0" />
+    </junction>
+    <junction id="n2" type="priority" x="100.00" y="100.00" incLanes="north_0 north_1" intLanes=":n2_0_0 :n2_0_1" shape="106.40,100.00 100.00,100.00 100.00,106.40 103.56,105.69 104.80,104.80 105.69,103.56 106.22,101.96">
+        <request index="0" response="00" foes="00" cont="0" />
+        <request index="1" response="00" foes="00" cont="0" />
+    </junction>
+    <junction id="n3" type="priority" x="0.00" y="100.00" incLanes="west_0 west_1" intLanes=":n3_0_0 :n3_0_1" shape="0.00,106.40 0.00,100.00 -6.40,100.00 -5.69,103.56 -4.80,104.80 -3.56,105.69 -1.96,106.22">
+        <request index="0" response="00" foes="00" cont="0" />
+        <request index="1" response="00" foes="00" cont="0" />
+    </junction>
+
+    <connection from="east" to="north" fromLane="0" toLane="0" via=":n1_0_0" tl="n1" linkIndex="0" dir="l" state="O" />
+    <connection from="east" to="north" fromLane="1" toLane="1" via=":n1_0_1" tl="n1" linkIndex="1" dir="l" state="O" />
+    <connection from="north" to="west" fromLane="0" toLane="0" via=":n2_0_0" dir="l" state="M" />
+    <connection from="north" to="west" fromLane="1" toLane="1" via=":n2_0_1" dir="l" state="M" />
+    <connection from="south" to="east" fromLane="0" toLane="0" via=":n0_0_0" dir="l" state="M" />
+    <connection from="south" to="east" fromLane="1" toLane="1" via=":n0_0_1" dir="l" state="M" />
+    <connection from="west" to="south" fromLane="0" toLane="0" via=":n3_0_0" dir="l" state="M" />
+    <connection from="west" to="south" fromLane="1" toLane="1" via=":n3_0_1" dir="l" state="M" />
+
+    <connection from=":n0_0" to="east" fromLane="0" toLane="0" dir="l" state="M" />
+    <connection from=":n0_0" to="east" fromLane="1" toLane="1" dir="l" state="M" />
+    <connection from=":n1_0" to="north" fromLane="0" toLane="0" dir="l" state="M" />
+    <connection from=":n1_0" to="north" fromLane="1" toLane="1" dir="l" state="M" />
+    <connection from=":n2_0" to="west" fromLane="0" toLane="0" dir="l" state="M" />
+    <connection from=":n2_0" to="west" fromLane="1" toLane="1" dir="l" state="M" />
+    <connection from=":n3_0" to="south" fromLane="0" toLane="0" dir="l" state="M" />
+    <connection from=":n3_0" to="south" fromLane="1" toLane="1" dir="l" state="M" />
+
+</net>

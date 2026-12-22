@@ -41,7 +41,7 @@ def matrix():
     for k,q,p in [('network','画完整路网底图',{}),('edges','画图高亮道路 east',dict(edge_ids=['east'])),('junctions','画图高亮路口 n1',dict(junction_ids=['n1'])),('connections','绘制道路 east 的连接图',dict(edge_ids=['east'])),('diff','绘制两个版本的路网差异对比图',{})]:
         add('可视化',V,k,q,files=diff if k=='diff' else net,**p)
     def tg(key,q,d='',network='网格.net.xml',files=None,end=60,**args):
-        add('车流生成',TRAFFIC_SKILLS[key.split('.')[0]],key,q+'，仿真时段0到%d秒'%end,d,dict(source_file=network,**(files or {})),begin=0,end=end,**args)
+        add('车流生成',TRAFFIC_SKILL,key,q+'，仿真时段0到%d秒'%end,d,dict(source_file=network,**(files or {})),method=key.split('.')[0],begin=0,end=end,**args)
     for level,label in zip(['light','medium','heavy'],['轻','中','重']):
         tg('random.'+level,'生成随机车流',label+'度',traffic_level=level,end=3600)
     tg('random.count','生成随机车流','期望8辆',vehicle_count=8)

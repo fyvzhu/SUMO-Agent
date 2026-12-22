@@ -13,9 +13,9 @@ from run_places_isolated import ready,stop,allocate,ROOT
 
 async def seed(url,name):
     from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
-    from backend.model.base import Base
-    from backend.model.network_record import NetworkRecord
-    from backend.model.dialogue_state_record import DialogueStateRecord
+    from backend.persistence.models.base import Base
+    from backend.persistence.models.network_record import NetworkRecord
+    from backend.persistence.models.dialogue_state_record import DialogueStateRecord
     from backend.skill_runtime.runtime import SkillRuntime
     from backend.simulation.jobs import NetworkJobManager
     engine=create_async_engine(url)
@@ -29,7 +29,7 @@ async def seed(url,name):
         for operation in ('set_speed','delete_edges','set_lane_count','set_permissions','set_oneway','set_connections','crop','add_edge'):
             owner='live-ops-'+operation+'-'+uuid4().hex[:7]
             from backend.domain.state import DialogueState
-            from backend.repository.dialogue_state_repository import DialogueStateRepository
+            from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
             state=DialogueState(owner);sid=state.new_session().session_id
             async with sessions() as session:await DialogueStateRepository(session).save(state)
             job=await manager.submit_network(owner,{'network_type':'simplified','nx':3,'ny':3,'road_length_m':100,'lanes':2},uuid4().hex,session_id=sid)

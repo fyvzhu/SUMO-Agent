@@ -55,6 +55,29 @@ class NetworkProcessingTests(unittest.IsolatedAsyncioTestCase):
     async def condition(self, **kwargs):
         return await processing.condition_network(self.path, ['passenger'], backup_root=self.backups, **kwargs)
 
+    async def test_final_history_retries_windows_sharing_violation_after_validation(self):
+        await self.build()
+        original = processing.os.replace
+        attempts = []
+
+        def locked(source, target):
+            target = Path(target)
+            if target.parent == self.backups and target.suffix == '.json' and target.exists():
+                attempts.append(json.loads(target.read_text(encoding='utf-8'))['status'])
+                if len(attempts) == 1:
+                    error = PermissionError('sharing violation')
+                    error.winerror = 5
+                    raise error
+            original(source, target)
+
+        with patch.object(processing.os, 'replace', locked):
+            result = await self.condition()
+        self.assertEqual(attempts, ['processing', 'processing'])
+        saved = json.loads(Path(result['history_file']).read_text(encoding='utf-8'))
+        self.assertEqual(saved['validation']['sumo_load']['status'], 'pass')
+        self.assertEqual(saved['final_sha256'], digest(self.path))
+        self.assertFalse(list(self.backups.glob('*.tmp')))
+
     async def test_disconnected_largest_core_native_validation_and_persistent_backup(self):
         await self.build(disconnected=True)
         original = self.path.read_bytes()

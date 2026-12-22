@@ -55,11 +55,13 @@ class UserMessage:
     object: FocusedObject | None = None  # 对象类型的消息
     session_id: str | None = None
     interaction_id: str | None = None
+    attachments: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "user_id": self.user_id,
             "message_id": self.message_id,
+            "attachments": self.attachments,
             "type": self.type.value,
             "text": self.text,
             "object": self.object.to_dict() if self.object else None,
@@ -72,7 +74,7 @@ class UserMessage:
     def from_dict(cls, data: Dict[str, Any]) -> "UserMessage":
         return cls(
             user_id=data['user_id'],
-            message_id=data['message_id'],
+            message_id=data['message_id'], attachments=data.get('attachments', []),
             type=MessageType(data['type']),
             text=data.get('text'),
             object=FocusedObject.from_dict(data['object']) if data.get('object') else None
@@ -84,16 +86,15 @@ class UserMessage:
 class BotMessage:
     text: str | None = None  # 主要回复消息的内容
     object: FocusedObject | None = None  # 扩展字段
-    upload: dict | None = None
     visualization: dict | None = None
     chart: dict | None = None
     interaction: dict | None = None
+    progress: dict | None = None
 
     def to_dict(self) -> Dict[str, Any]:
         result = {"text": self.text, "object": self.object.to_dict() if self.object else None}
+        if self.progress: result['progress'] = self.progress
         if self.interaction:result['interaction']=self.interaction
-        if self.upload is not None:
-            result['upload'] = dict(self.upload)
         if self.chart is not None:result['chart']=self.chart
         if self.visualization is not None:result['visualization']=dict(self.visualization)
         return result
@@ -103,8 +104,7 @@ class BotMessage:
         return cls(
             text=data.get('text'),
             object=FocusedObject.from_dict(data['object']) if data.get('object') else None,
-            interaction=data.get('interaction'),
-            upload=data.get('upload'),
+            interaction=data.get('interaction'), progress=data.get('progress'),
             visualization=data.get('visualization'), chart=data.get('chart'),
         )
 
@@ -124,7 +124,8 @@ class ChatHistoryMessage:
     role: Literal["user", "bot"]
     text: str | None = None
     object: FocusedObject | None = None
-    upload: dict | None = None
+    attachments: list[dict] = field(default_factory=list)
     visualization: dict | None = None
     chart: dict | None = None
     interaction: dict | None = None
+    progress: dict | None = None

@@ -1,0 +1,85 @@
+[
+  {
+    "input": "我想生成车流",
+    "attached": "",
+    "reply": "生成车流支持以下七种方式，请说明您想采用哪一种：\n\n1. **随机车流**：在路网中随机分配车辆起终点，需指定车辆数或流率。\n2. **指定起终点（Edge ID）**：基于道路编号或名称定义出行起终点，可设置途经道路。\n3. **经纬度 OD 数据**：使用坐标对表示每趟出行的起点和终点位置。\n4. **交通分区 OD 矩阵**：按交通分区编号统计区间出行量。\n5. **交叉口转向比例**：根据路口各进口道的转向比例生成车流。\n6. **道路检测器流量**：利用检测器观测的车流量还原车流。\n7. **GPS 轨迹**：基于车辆连续位置记录还原实际行驶路径。",
+    "trace": {
+      "elapsed_ms": 39328,
+      "current": null,
+      "steps": [
+        {
+          "title": "阅读车流生成指南",
+          "status": "done",
+          "detail": ""
+        },
+        {
+          "title": "选择任务",
+          "status": "done",
+          "detail": "车流生成"
+        },
+        {
+          "title": "核验任务条件",
+          "status": "attention",
+          "detail": "待明确车流生成方式 · 7 项可选"
+        }
+      ]
+    },
+    "skill": "traffic-generation-skill",
+    "op": null,
+    "slot": "method",
+    "choices": [
+      "随机车流",
+      "指定起终点（Edge ID）",
+      "经纬度 OD 数据",
+      "交通分区 OD 矩阵",
+      "交叉口转向比例",
+      "道路检测器流量",
+      "GPS 轨迹"
+    ],
+    "linked": false,
+    "demand": false,
+    "expanded": 3
+  },
+  {
+    "input": "我想生成随机车流",
+    "attached": "路网",
+    "reply": "随机车流需要指定车辆数量或流率。您希望生成什么程度的车流？\n\n1. **轻**：低密度车流，适用于非高峰时段或低流量场景。\n2. **中**：中等密度车流，适用于一般交通状况。\n3. **重**：高密度车流，适用于高峰时段或拥堵场景。\n\n或者，您也可以直接指定具体的车辆数量（如\"500 辆车\"）或流率（如\"800 辆/小时\"）。",
+    "trace": {
+      "elapsed_ms": 26110,
+      "current": null,
+      "steps": [
+        {
+          "title": "记录参数",
+          "status": "failed",
+          "detail": "操作未通过校验"
+        },
+        {
+          "title": "选择任务",
+          "status": "done",
+          "detail": "随机车流"
+        },
+        {
+          "title": "核对文件用途并绑定",
+          "status": "done",
+          "detail": ""
+        },
+        {
+          "title": "核验任务条件",
+          "status": "attention",
+          "detail": "待明确任务信息 · 3 项可选"
+        }
+      ]
+    },
+    "skill": "traffic-generation-skill",
+    "op": "random",
+    "slot": null,
+    "choices": [
+      "轻",
+      "中",
+      "重"
+    ],
+    "linked": true,
+    "demand": false,
+    "expanded": 4
+  }
+]

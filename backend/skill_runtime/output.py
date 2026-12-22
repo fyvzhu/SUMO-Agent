@@ -2,6 +2,10 @@
 import asyncio
 import json
 import re
+import os
+from tempfile import TemporaryDirectory
+
+from backend.infrastructure.logging import logger
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -16,6 +20,8 @@ class OutputRun:
         if allow_existing_output and manifest_name == 'manifest.json':
             raise ValueError('Custom output requires a unique timestamped manifest')
         self.directory = Path(directory).resolve()
+        self._work = None
+        self._outputs = []
         self.manifest_name = manifest_name
         self.manifest_path = self.directory / manifest_name
         self.stamp = (manifest_name[9:-5] if manifest_name != 'manifest.json' else
@@ -55,9 +61,37 @@ class OutputRun:
             self.content = content
         write_manifest(self.directory, self.content, self.manifest_name)
 
+    @property
+    def work(self):
+        # All intermediate filenames are local to this attempt, even in a shared custom folder.
+        if self._work is None:
+            self._work = TemporaryDirectory(prefix='.sumo-', dir=self.directory)
+        return Path(self._work.name)
+
+    def _cleanup(self):
+        if self._work:
+            self._work.cleanup()
+            self._work = None
+        self.marker.unlink(missing_ok=True)
+
     def finish(self, content):
-        self.save(content)
-        self.marker.unlink()
+        linked = []
+        try:
+            for source in self._outputs:
+                if source.is_symlink() or not source.is_file() or not source.stat().st_size:
+                    raise ValueError('候选产物缺失或为空')
+                target = self.directory / source.name
+                # Same volume, atomic no-clobber publication. A concurrent file wins.
+                os.link(source, target)
+                linked.append((source, target))
+            self.save(content)
+        except BaseException:
+            for source, target in linked:
+                if target.exists() and source.samefile(target):
+                    target.unlink()
+            raise
+        self._cleanup()
+        logger.info('[发布] 业务核验通过，已发布 {} 份生成文件', len(linked))
 
     def fail(self, exc):
         if getattr(exc, 'report', None) is not None:
@@ -65,13 +99,20 @@ class OutputRun:
             self.content['quality_status'] = exc.report.get('status', 'fail')
         self.content.update(status='CANCELED' if isinstance(exc, asyncio.CancelledError) else 'FAILED',
             error=f'{type(exc).__name__}: {exc}', finished_at=datetime.now(timezone.utc).isoformat())
-        self.save()
+        try:
+            self.save()
+        finally:
+            self._cleanup()
 
     def reserve(self, suffix, prefix):
-        path = self.directory / f'{prefix}_{self.stamp}{suffix}'
+        name = f'{prefix}_{self.stamp}{suffix}'
+        if Path(name).name != name or (self.directory / name).exists():
+            raise ValueError('禁止覆盖已有产物')
+        path = self.work / name
         try:
             with path.open('xb'):
                 pass
         except FileExistsError as exc:
             raise ValueError('禁止覆盖已有产物') from exc
+        self._outputs.append(path)
         return path

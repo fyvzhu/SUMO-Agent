@@ -34,4 +34,4 @@ class TrafficReportingTests(unittest.TestCase):
         row = SimpleNamespace(id='job',network_id='n',request_id='r',status='SUCCESS',
             progress='completed_target_unmet',parameters_json='{"network_type":"traffic","session_id":"a"}',
             error=None,created_at=None,updated_at=None,started_at=None,finished_at=None)
-        self.assertIn('未达到',job_view(row)['notification'])
+        self.assertEqual('completed_target_unmet',job_view(row)['progress'])

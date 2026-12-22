@@ -6,7 +6,6 @@ export const RESOURCE_TYPES = [
 ]
 export const resourceLabel = (type) => RESOURCE_TYPES.find((item) => item.type === type)?.label ?? ({ job: '任务' }[type] || '资源')
 export const resourceTitle = (item) => item.filename || item.title || item.name || item.parameters?.network_name || `${resourceLabel(item.type)} ${item.id}`
-export const JOB_STATUSES = { PENDING: '等待中', RUNNING: '执行中', SUCCESS: '已完成', FAILED: '失败', CANCELED: '已取消' }
 
 const areaLabels = {
   place_area: '地点名称', coordinate_radius: '中心坐标＋半径', bbox: '边界框',

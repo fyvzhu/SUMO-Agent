@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { groupResources } from '../resources.js'
 import ResourceFiles from './ResourceFiles.vue'
 import ResourceCard from './ResourceCard.vue'
-const props = defineProps({ resources: Array, categories: Array, jobs: Array, busy: Boolean, loading: Boolean, error: String, downloading: String, disabled: Boolean })
+const props = defineProps({ resources: Array, categories: Array, busy: Boolean, loading: Boolean, error: String, downloading: String, disabled: Boolean })
 defineEmits(['send', 'download', 'preview','bundle'])
 const activeType = ref('network')
 const category = computed(() => props.categories.find((item) => item.type === activeType.value) ?? props.categories[0])

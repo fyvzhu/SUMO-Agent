@@ -2,22 +2,22 @@
 
 面向本地单用户的对话式 SUMO 路网生成应用。仓库根目录为 `SUMO Agent`，后端源码扁平放在 `backend/`，统一使用 Python 包名 `backend.*`；Vue 前端位于 `frontend/`，不再依赖电商服务。
 
-当前支持真实路网和双向网格路网生成、路网查询与修改、车流生成与查询修改、消息下方文件上传、任务状态和取消、资源查看与下载。正式仿真运行、信号控制、指标计算和数字人暂未开放。
+当前支持真实路网和双向网格路网生成、路网查询与修改、车流生成与查询修改、文字与多附件联合发送、任务状态和取消、资源查看与下载。正式仿真运行、信号控制、指标计算和数字人暂未开放。
 
 ## 输入与执行链路
 
 真实路网提供六种区域输入模式，最终坐标统一为 WGS84：
 
-对话先选择路网类型，再选择真实路网获取方式，随后只追问所选方式的参数。选择菜单不显示上传按钮；多边形、OD 或交通分区的文件收集消息下方才显示“上传相关文件”，并限制为该模式支持的格式。用户已明确提供的类型、方式或完整参数会直接沿用，不重复询问。
+Agent 根据当前目标、附件和会话判断类型与范围。参数完整时直接校验，缺少信息时再澄清。文件可在提出需求前、同一条消息中或追问后提供。
 
 | `area_mode` | 必需参数 | 示例 |
 | --- | --- | --- |
 | `place_area` | `location` | 城市、区县等名称，先解析并确认范围，不收半径 |
 | `coordinate_radius` | `center_lon`, `center_lat`, `radius_km` | 经度 116.397、纬度 39.908、半径 1 km |
 | `bbox` | `bbox=[west,south,east,north]` | `[116.39,39.90,116.41,39.92]` |
-| `polygon` | 上传 Polygon/MultiPolygon GeoJSON | 文件按钮在助手消息下方 |
+| `polygon` | 上传 Polygon/MultiPolygon GeoJSON | 点击输入框左侧的加号添加文件 |
 | `od_extent` | 上传含 `O_lon,O_lat,D_lon,D_lat` 的 CSV | 全部起终点覆盖范围并增加缓冲 |
-| `taz_extent` | 上传分区 GeoJSON 或完整 Shapefile ZIP | 支持分区编号选择；ZIP 需含同名 shp/shx/dbf/prj |
+| `taz_extent` | 上传分区 GeoJSON 或完整 Shapefile ZIP | 使用文件内全部分区的联合外包矩形；ZIP 需含同名 shp/shx/dbf/prj |
 
 真实路网下载后，系统尝试从同一份 OSM 提取完整的行政区边界。在同一行政层级至少有两个具备可达起终点的分区时，路网的“资源文件”会提供 TAZ XML、GeoJSON、Shapefile ZIP 和分区编号表。分区可能仅覆盖部分道路，具体范围见生成记录。缺少分区不影响路网和背景发布。简化路网不会触发这项处理。
 
@@ -27,23 +27,66 @@
 
 可选参数：`vehicle_classes` 默认 `["passenger"]`，支持 `passenger/bus/truck/bicycle/pedestrian`；`tls_type` 为 `static`（默认）或 `actuated`；`include_pedestrians` 默认 `False`；`network_name` 可省略，指定时只允许字母、数字、下划线和连字符，并排除 Windows 保留设备名。
 
-LangChain 通过结构化工具调用和 Pydantic 校验识别本轮意图，服务端根据 `routes/commands` 构造 `TurnPlan`。保留 `task` 和 `chitchat` 两条处理路径。任务沿用现有会话、挂起与恢复、文件选择及后台作业管理，无需单独配置 LangGraph。
+### Agent 怎样决定下一步
 
-- 六类常规任务由主 Agent 处理。Flow 提供参数约束和当前缺项，Agent 可选择追问顺序、检查路网、查询车流或预估绕行效果。菜单、文件收集和最终确认均由服务端控制。用户确认前不能提交生成或修改任务。
-- 联合查询按需启用多角色协作。例如“综合分析这份车流的车辆总数、车型和 OD 分布”。规划角色用已绑定的资源选择补充查询，服务端检查依赖关系并调用只读 Skill，分析角色起草结论，核验角色对照目标和工具结果审查。证据有缺口时可以补查，无法核实时保留原始结果并提示。各角色使用同一模型配置，分别调用。
-- [任务决策](backend/plan/agent.py) 每次最多规划 3 轮、额外调用 4 次工具，附加处理限时 45 秒。[工具范围](backend/plan/tools.py) 由当前会话绑定资源和参数决定。此阶段支持已有路网与车流能力的组合查询，尚未提供施工影响、排放或信号算法对比仿真。
+从[对话入口](backend/agent/dialogue.py)进入[模型上下文构建](backend/agent/context_builder.py)和[工具循环](backend/agent/runtime.py)。[统一注册表](backend/skill_runtime/registry.py)将六类任务关联到参数范围、资源角色和执行实现。模型通过[技能发现](backend/agent/skill_discovery.py)了解可用能力，后台作业按同一份注册信息分派。校验工具只检查任务条件，明确的查询工具执行只读操作。详细调用关系见[架构说明](项目代码编写思路.md)。
 
-执行链：`Action → MySQL 持久 Job → 本进程 async worker → 受控 SkillRuntime → netconvert 或 netgenerate → 共用验证`。两个独立技能是 `real-network-generation-skill` 和 `simplified-network-generation-skill`。加载器读取 `SKILL.md` 的 YAML frontmatter，独立 `skill.yaml` 已移除；执行函数仍由受控注册表映射，元数据不能导入任意代码。`scripts/` 提供 CLI 入口，`references/` 和 `assets/` 按需存放说明与输入示例。
+[主 Agent](backend/agent/harness.py) 使用 Deep Agents 的 create_deep_agent。LangGraph 负责模型与工具的循环，每轮最多 24 次工具尝试、2 次重规划，图的递归上限为 256，总超时 180 秒。[系统指令](backend/prompts/jinja2/system.jinja2) 按职责组合决策、澄清、操作复核、表达与[情境示例](backend/prompts/jinja2/examples/examples.jinja2)。[每轮上下文](backend/prompts/jinja2/context.jinja2) 单独注入会话事实。每轮使用独立内存检查点，结束时把最近 8 轮公开消息和任务计划随会话保存到 MySQL。中途退出时不能从尚未保存的模型步骤继续。已提交作业由后台独立跟踪。
+
+只说下载路网时，先明确真实路网或简化路网。已明确真实路网或车流生成且没有进一步线索时，提示模型逐项说明六种范围或七种车流生成方式。已有足够信息时跳过该问题。模型自主组织正文，编号按实际展示且能唯一对应的选项核对。
+
+[操作复核](backend/agent/verification/reviewer.py) 在指定的查询和修改操作前核对语义冲突。服务端负责资源权限、约束、版本及确认。复核服务不可用时阻止高风险修改。查询和提交后的草稿按回执核实，修改文字不能重复提交作业。[纠错策略](backend/agent/recovery/policy.py) 记录失败原因，检测重复操作与交替失败，重规划保留已完成步骤。重试预算耗尽时停止工具调用。
+
+路网和车流生成在独立临时目录中写入中间文件。通过专业校验后才在输出目录按文件独占发布，目录所在卷需要支持硬链接。失败保留诊断清单。
+
+浏览器向 `POST /api/chat` 发送 `Accept: text/event-stream`。处理期间的 `progress` 事件只包含耗时、当前操作和已核验的步骤摘要。对话保存后，`final` 返回完整回复，流内异常通过 `error` 报告。断线后以同一消息编号重试。仅需最终结果时可请求 JSON，使用同一个 Agent。点开消息上方的用时可查看处理记录，刷新后从历史恢复。未调用工具的对话不生成步骤。摘要不包含模型内部推理、文件内容或工具原始参数。
+
+虚拟文件系统只挂载注册表列出的 Skill 文档、参考资料和文本示例。Agent 可以读取说明、管理计划和调用当前开放的 SUMO 工具。禁止在模型中直接执行脚本、遍历本机目录或改写工作区。
+
+1. 模型根据会话和技能目录决定直接回答、澄清或阅读技能。阅读候选技能不会切换任务。选定操作后，[工具清单](backend/agent/contracts.py) 才会披露对应参数。
+2. 模型可以记录计划、检查文件、查询已绑定资源、修改任务草稿或按任务编号挂起和恢复。每次调用后都会收到新的事实。程序负责资源归属、版本、参数和目录校验。
+3. 模型用 Markdown 提出确认请求。服务端核对下一轮明确授权、任务实例、参数、文件版本和输出方式。恢复草稿、换文件、改参数或目录后需要重新校验。只读查询不要求执行授权。
+4. [发布层](backend/agent/runtime.py) 采用模型最后一条自然语言消息。前端渲染 Markdown，单独显示附件、路径、图表和地图。模型不可用时返回系统错误状态。可以在 Loguru 日志中用事件编号和正文 SHA-256 追溯消息。
+5. 后台作业先核验并登记产物。网页轮询发现终态后调用 `POST /api/chat/resume-job`，后端按用户和会话核对提交记录，再由模型根据结果生成一次报告，保存在提交轮次下。关闭页面时报告会延迟到下次加载。失败作业可恢复为需要重新确认的草稿。前置作业完成时，已挂起的依赖任务可以接收匹配产物，不覆盖当前其他任务。
+
+### 升级旧会话
+
+旧版未完成任务包含 `flow_id`。切换版本前用 `python -m scripts.migrate_agent_tasks` 只读检查。需要迁移时应先停止对库的写入，备份路径须位于受保护的目录且文件尚不存在。由数据库维护者执行 `python -m scripts.migrate_agent_tasks --apply --backup <绝对路径>`，完成后再运行只读检查，预期 changed 为 0。脚本保留历史消息和业务输入，撤销旧的确认与上传令牌，不会提交任务。备份含会话原文，请勿提交到 Git。
+
+写入任务经用户确认后按以下路径执行。`提交工具 → MySQL 持久 Job → 本进程 async worker → 受控 SkillRuntime → netconvert 或 netgenerate → 共用验证`。两个独立技能是 `real-network-generation-skill` 和 `simplified-network-generation-skill`。加载器读取 `SKILL.md` 的 YAML frontmatter，独立 `skill.yaml` 已移除；执行函数仍由受控注册表映射，元数据不能导入任意代码。`scripts/` 提供 CLI 入口，`references/` 和 `assets/` 按需存放说明与输入示例。
 
 `network-visualization-skill` 提供只读路网图、精确目标高亮和实际修改前后差异；网页支持缩放、移动、点击道路、车道/连接图层和 PNG 导出。修改确认消息绑定会话、任务、计划及源文件版本。真实路网默认下载包含道路与建筑、水域等要素的OSM，用同一份OSM依次生成NET/POLY并验证共同加载，不询问是否生成背景。不使用背景缓存或第二次背景下载；任务等待本地背景转换，失败时保留合格道路并明确提示。后续查看/仿真时可选择是否显示背景。查看包不自动加载车流。
 
 Loguru 同时输出终端stdout与 `backend/log/app.log`（UTF-8，默认10 MB轮转、保留7天）。进程、请求、任务和会话编号可关联长链路，下载/转换成功及失败记录包含真实原因和调用位置。配置见 `.env.example` 的 `LOG_*`、`BACKGROUND_TIMEOUT_SECONDS`、`REAL_NETWORK_TIMEOUT_SECONDS`。测试使用独立日志目录，避免与服务争用轮转文件；仅经SUMO加载检查的背景可发布。
 
-新增 `traffic_generation` Flow 与七个独立 `traffic-*-generation-skill`：随机车流、指定起终点（Edge ID）、经纬度 OD、分区 OD、转向比例、检测器计数、GPS 轨迹。随机默认选择路网和轻/中/重，固定边界采样、泊松发车、0–3600 秒、passenger、seed42；随机车流仅用泊松发车，指定数量作为时段内期望值，实际数量可能波动。单组 Edge OD 需提供起点、终点、车辆总数或小时流率（二选一），默认时段 0–3600 秒，可选途经道路。多组 Edge OD 可上传 [CSV 示例](backend/sumo_skills/traffic-od-pair-generation-skill/assets/edge_od.csv)，每行独立指定时段及总数或小时流率。输入在收集消息下上传或从右侧发送，绑定用户、会话和源路网版本。产物在右侧“车流”查看/下载。routeSampler 需要 NumPy，新增安装记录见根目录 new_requirements.txt；其他已存在依赖不重复安装。具体字段和例子见 [使用教程](md文档/教程.md)。
+[车流生成 Skill](backend/sumo_skills/traffic-generation-skill/SKILL.md) 支持七种方法，包括随机车流、指定起终点（Edge ID）、经纬度 OD、分区 OD、转向比例、检测器计数、GPS 轨迹。随机默认选择路网和轻/中/重，固定边界采样、泊松发车、0–3600 秒、passenger、seed42；指定总数时采用条件泊松过程，在时段内精确生成该数量并逐车校验。仅指定流率或拥堵等级时，实际数量会波动。单组 Edge OD 需提供起点、终点、车辆总数或小时流率（二选一），默认时段 0–3600 秒，可选途经道路。多组 Edge OD 可上传 [CSV 示例](backend/sumo_skills/traffic-generation-skill/assets/edge_od.csv)，每行独立指定时段及总数或小时流率。输入通过加号上传或从右侧添加，绑定用户、会话和源路网版本。产物在右侧“车流”查看/下载。routeSampler 需要 NumPy，新增安装记录见根目录 new_requirements.txt；其他已存在依赖不重复安装。具体字段和例子见 [使用教程](md文档/教程.md)。
+
+方法未定时，Agent 可先保存路网、仿真时段等共用信息，澄清后再选择具体方法。[方法说明](backend/sumo_skills/traffic-generation-skill/references)按需读取。旧版分方法的车流任务可通过上文的一次性迁移脚本检查并迁移，不改历史产物。
+
+命令行使用同一份注册和执行代码。参数 JSON 需指定 `method`、实际源路网路径 `source_file` 与匹配的 `source_sha256`。文件驱动的方法还需按角色提供 `input_files`。先替换 [示例](backend/sumo_skills/traffic-generation-skill/assets) 中的路径、摘要和道路标识。
+
+```shell
+python backend/sumo_skills/traffic-generation-skill/scripts/generate.py --parameters params.json --output-dir new-output
+```
+
+### 业务编排与文件分析
+
+[注册表](backend/skill_runtime/registry.py) 区分可执行技能和只读指南。两份指南均由同一个 Agent 按需读取，不提供独立执行入口。
+
+| 指南 | 适用场景 |
+|---|---|
+| [任务编排](backend/sumo_skills/task-orchestration-skill/SKILL.md) | 同一需求要求先生成路网再生成车流。保存车流目标，等待前置路网成功后恢复，两个阶段分别确认。 |
+| [文件分析](backend/sumo_skills/file-analysis-skill/SKILL.md) | 检查表头、用途、文件版本和关联编号，区分已接收、已绑定和已通过业务预检。 |
+
+[只读文件工具](backend/agent/tools/files.py) 可以列出当前会话资源、检查文件摘要、比较同一角色的最近两次绑定以及预检车流输入。模型每类最多读取 50 份资源。任务为每个角色保留最近 8 次绑定记录和版本号，文件仍由工作区管理。未绑定路网时只能核对可独立验证的数据，投影、匹配和路线检查以执行阶段的实际结果为准。
+
+点击输入框左侧的加号或把文件拖到输入框。浏览器逐个调用 POST /api/uploads，提交 user_id、session_id 和 file，取得 resource_id。暂存只检查文件结构，既不新建对话轮次也不授权任务。右侧资源可直接加入草稿，移除不会删除原件。点击发送时，POST /api/chat 随消息提交 attachments 数组，每项仅含 type 和 resource_id。可只发文字、只发附件或一起发送。模型可先检查附件，待用途明确后再绑定。绑定时核对用户、会话、文件摘要及角色。附件不能同时作为执行授权。
+
+[字段映射](backend/agent/tools/column_mapping.py) 只使用候选表头和说明。优先使用支持的标准列与同义列，必要时由模型针对允许的字段提出受控建议。校验拒绝冲突和越界映射。模型可依据文件证据说明字段对应关系，执行时复核文件完整性。CSV 原件始终可下载。映射仅改变列名，无法代替单位换算、坐标投影和数据校验。
 
 ### 查询和修改已有车流
 
-可从本会话右侧发送已生成的车流，系统会关联其源路网。也可以在收集消息下上传路网 `.net.xml` 和车流 `.rou.xml`，或直接发送允许访问的文件路径。两份文件可以一起或分次提供。若不匹配，按提示更换其中一份即可。
+可从本会话右侧发送已生成的车流，系统会关联其源路网。也可以通过输入框加号上传路网 `.net.xml` 和车流 `.rou.xml`，或直接发送允许访问的文件路径。两份文件可以一起或分次提供。若不匹配，按提示更换其中一份即可。
 
 - `traffic_query` 调用 `traffic-query-skill`。支持基本信息、车型分布、发车时间分布、OD 分布、道路车流、车辆路径、路口转向比例。可直接问“每 15 分钟统计一次发车量”或“有多少辆车计划经过 A1B1”。聊天里自动附上可用的图表。道路按车辆去重，转向按经过次数计数。图表显示计划需求，实际拥堵与到达时间需要仿真输出。
 - `traffic_edit` 调用 `traffic-edit-skill`。支持按数量增减车辆、按指定起终点增减车流、整体或指定道路缩放、重新分配车型、按比例绕行。普通增加复用已有路线和时刻，可选车型。指定 OD 增减需明确起终点、数量、开始和结束时间及车型。新增按条件泊松发车，固定数量，在指定时段内随机分布。减少从符合条件的已有车辆中无放回抽取，可明确选择全部车型。确认摘要后才生成新版本。
@@ -61,7 +104,7 @@ Loguru 同时输出终端stdout与 `backend/log/app.log`（UTF-8，默认10 MB�
 
 默认产物目录为 `outputs/<安全用户标识>__<归属摘要>/session_001_<会话创建时间>/output_<任务时间>/`。相同请求重放沿用原任务。真实路网产物包含 OSM、NET 和成功转换的 POLY。简化路网及其派生编辑不下载背景。成功任务的清单移入内部工作区，仍可由资源栏下载。原件和已有版本不会覆盖。
 
-生成或修改路网、车流均默认使用当前会话的新时间目录，上传文件、发送资源或输入路径均遵循相同规则。确认消息显示输出位置。可在确认前直接回复文件夹路径（例如 D:\SUMO），或回复“使用默认目录”。改目录后需要重新确认。只读查询不分配输出目录。
+生成或修改路网、车流时，用户必须选择输出位置。选择“默认目录”会在当前会话下创建新的时间目录。选择“自定义目录”后需要提供后端可写的文件夹绝对路径（例如 D:\SUMO）。也可以在最初的需求中直接说明目录。确认摘要展示实际选择，改目录后须重新核对并确认。只读查询无需选择目录。
 
 每位用户最多同时保留 100 个会话。编号从 `session_001` 开始递增，删除会话后保留原文件，也保留已分配的最大编号。例如已有 `session_010`，删除 `session_001` 后新建的会话为 `session_011`。升级前的会话与输出文件夹保留原名。左侧按最近活动排序，编号旁显示创建时间，悬停可查看完整时间。会话及资源归属使用内部 UUID。
 
@@ -75,9 +118,9 @@ Windows 本机默认打开 NetEdit 实时预览。后台为当前会话创建独
 
 文件收集支持浏览器上传、从右侧发送可复用的文件、直接输入后端可读的绝对路径。默认共享输入目录为 `workspace/inputs`，也可通过 `LOCAL_INPUT_ROOTS` 配置多个用分号分隔的绝对目录。请只开放用于共享的仿真数据目录。配置生效后，这些目录中的受支持文件可被本服务的所有用户按路径导入。已登记的生成文件仍按所属用户和会话校验。其他位置的文件请用上传按钮。
 
-查询路网、修改路网和生成车流时，可以从当前会话右侧发送路网，或在文件收集消息下点击“上传相关文件”提供独立的 .net.xml。已有路网时，可在任务中回复“更换路网”。对比查询会分别收集两个不同的路网。上传的路网通过校验后可在当前会话复用。
+查询路网、修改路网和生成车流时，可以从当前会话右侧添加路网，或点击输入框左侧的加号提供独立的 .net.xml。已有路网时，可在任务中回复“更换路网”。对比查询会分别收集两个不同的路网。上传的路网通过校验后可在当前会话复用。
 
-分区 OD、转向比例等任务支持在车流文件收集时一次选择多份文件，系统按内容识别用途。每次最多 4 份，总计不超过 64 MiB，单份普通输入最多 10 MiB，单份路网最多 64 MiB。不同来源的资源都按用户与会话校验。查询、预览、下载和任务相关接口须传递对应的 session_id。
+分区 OD、转向比例等任务支持在车流文件收集时一次选择多份文件，系统按内容识别用途。每条消息最多 12 份，总计不超过 64 MiB，单份普通输入最多 10 MiB，单份 .net.xml 或 .rou.xml 最多 64 MiB。不同来源的资源都按用户与会话校验。查询、预览、下载和任务相关接口须传递对应的 session_id。
 
 页面采用左侧会话管理、中间聊天、右侧仿真资源三栏布局。左栏支持新建、选择和删除会话，标题下显示会话短编号；删除同步到后端，保留生成文件和任务记录。聊天历史、当前任务、挂起任务、已选路网及资源列表按会话隔离。HTTP 接口 `GET /api/sessions?user_id=...` 列出会话，`POST /api/sessions` 接收 `{ "user_id": "U0001" }` 创建会话，`DELETE /api/sessions/{session_id}?user_id=...` 删除自己的会话；前端为聊天、历史、资源和上传携带当前 `session_id`。API、领域模型、持久JSON和数据库列统一使用 `user_id`，不接受旧身份别名；所有后台生成必须显式绑定会话。当前流程结束后，执行器恢复同一会话最近挂起的任务，并重新核验生成或修改确认。
 
@@ -171,11 +214,14 @@ npm run dev
 
 ## 测试与使用边界
 
-正式应用不依赖 `tests/`：后端启动、Flow 和 Skill 加载、路网生成与前端构建均不需要该目录，发布时可以不包含它。测试代码单向调用正式代码；运行依赖使用根 `requirements.txt` 和前端 `package.json` 安装。隔离回归会在不含 `tests/` 的临时源码副本中检查后端导入、Flow/Skill 加载、实际网格生成，并在提供专用测试库时验证应用启动和健康检查。
+正式应用不依赖 `tests/`：后端启动、Agent 和 Skill 加载、路网生成与前端构建均不需要该目录，发布时可以不包含它。测试代码单向调用正式代码；运行依赖使用根 `requirements.txt` 和前端 `package.json` 安装。隔离回归会在不含 `tests/` 的临时源码副本中检查后端导入、Agent/Skill 加载、实际网格生成，并在提供专用测试库时验证应用启动和健康检查。
 
 完整回归使用 `.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py`，分配唯一的 `sumo_agent_test_*` 新库，不回退业务库。测试仅清理本次登记的数据；迁移专项只删除自己创建的唯一子库。另运行 `node --test tests/frontend_upload_regression.mjs` 与 `npm --prefix frontend run build`。直接 discover 未配置隔离库时会跳过数据库项，不能称完整验证。可复用命令与联调入口见 [测试说明](tests/README.md)。
 
-真实 OSM 和 LLM 验证应显式单独运行，分别需要外网/SUMO 与模型服务/密钥；离线验证不会证明这些服务可用。
+浏览器和模型可单独验证。以下两个命令分别创建独立测试库，需在本机已配置 Docker、MySQL 和 SUMO。
+
+- 用 `.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py live_composer` 验证常驻附件入口、侧栏引用、文字与文件联合发送以及刷新回显。需先启动 Vite，本机安装 Edge 和 Playwright。测试将浏览器请求转给隔离的 FastAPI 应用，模型使用可控输出。
+- 用 `.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py live_deep_agent` 验证真实模型的工具调用、目录选择、授权、简化路网生成、重新上传查询以及先发文件再说明需求。会消耗模型 API 配额。真实区域下载还需单独验证外网可用性。
 
 `user_id` 仅做本地资源归属隔离，不是认证凭据，不能防止他人伪造身份。本项目应保持本机访问；尚未提供多用户鉴权、分布式 worker 或多进程任务协调。Job 持久化不等于跨进程任务可无损续跑，不要使用多个 Uvicorn worker。
 
@@ -183,7 +229,7 @@ npm run dev
 
 ### 在终端跟踪一次任务
 
-启动后端后，终端默认显示中文业务阶段。参数不全时看 `[参数澄清]`，等待确认时看 `[任务确认]`。确认后从 `[任务提交]` 开始按 `job=` 后的 8 位编号跟踪后台执行。提交前使用 `req=` 后的请求短编号。每次对话请求有自己的编号。
+启动后端后，终端默认显示中文业务阶段。通过 `[Agent]` 查看模型选择的工具及回复来源，授权检查见 `[用户确认]`。确认后从 `[任务提交]` 开始按 `job=` 后的 8 位编号跟踪后台执行。提交前使用 `req=` 后的请求短编号。每次对话请求有自己的编号。
 
 在 `backend/log/app.log` 中搜索短编号，可找到完整请求、任务和会话编号，以及 PID、代码位置、具体工具用途和脱敏异常栈。并发任务的短编号可能重复，排查时结合完整编号和时间。文件默认按 10 MB 轮转、保留 7 天。将 `LOG_LEVEL` 调为 `DEBUG` 可在终端临时展开调试记录，文件级别由 `LOG_FILE_LEVEL` 独立控制。修改环境变量后需要重启后端。
 
@@ -211,7 +257,7 @@ npm run dev
 
 ## 源码与资料
 
-目录布局如下，原后端业务源码已直接放入 `backend/`，没有内层同名业务包：
+以下目录展示主调用路径和部分路网技能。
 
 ```text
 SUMO Agent/
@@ -219,23 +265,26 @@ SUMO Agent/
 │   ├── main.py                  # 固定 127.0.0.1:8000 的可选启动包装
 │   ├── api/                     # backend.api，HTTP API
 │   ├── config/config.py         # 读取仓库根 .env
-│   ├── domain/ engine/ plan/    # 领域状态与对话计划
-│   ├── task/ flow_config/       # Action 与 YAML 工作流
-│   ├── skill_runtime/           # 通用执行、模型、加载与注册
+│   ├── service/                 # 会话、文件和资源服务
+│   ├── agent/                   # 对话入口、上下文构建与模型调用循环
+│   │   └── tools/               # 文件检查、业务校验、查询与任务提交
+│   ├── domain/                  # 会话与任务状态、更新规则、执行授权
+│   ├── prompts/                 # 模型指令和示例
+│   ├── skill_runtime/           # Skill 注册、任务定义、参数约束与执行
 │   ├── sumo_skills/             # 具体 SUMO 技能包
-│   │   └── real-network-generation-skill/
-│   │       ├── SKILL.md         # 技能说明
-│   │       ├── references/      # 区域模式说明
-│   │       └── scripts/         # 具体技能脚本
+│   │   ├── real-network-generation-skill/
+│   │   │   ├── SKILL.md         # 技能说明
+│   │   │   ├── references/      # 区域模式说明
+│   │   │   └── scripts/         # 具体技能脚本
 │   │   └── simplified-network-generation-skill/ # 固定双向网格技能
-│   ├── uploads/                 # 区域文件解析与任务归属
-│   ├── infrastructure/sumo/    # 网络下载与转换
-│   ├── simulation/ model/      # 持久任务、调度与数据模型
-
+│   ├── uploads/                 # 会话附件暂存、文件解析与业务导入
+│   ├── infrastructure/sumo/     # 路网和车流处理
+│   ├── simulation/              # 后台作业调度与执行
+│   └── persistence/             # 数据库模型与数据访问
 ├── frontend/                    # Vue/Vite 前端
 ├── tests/                       # 离线单测与可选 MySQL 集成测试
 ├── outputs/                     # 按用户/会话/时间运行目录保存新产物
-├── workspace/                   # 兼容读取旧产物
+├── workspace/                   # 上传原件与运行工作区
 ├── docker-compose.yml           # 仅 MySQL
 ├── mysql/initdb/001_init_sumo_agent.sql # 新空卷初始化表结构，与 ORM 一致
 ├── .env.example                 # 后端与 Compose 共用配置模板
@@ -247,6 +296,6 @@ SUMO Agent/
 
 `参考代码/`、`笔记/` 保留为本地研究资料，和 `tests/`、`outputs/`、`workspace/`、真实 `.env*` 一起由 `.gitignore` 忽略，`.env.example` 例外。忽略规则不会删除文件，也不会自动取消已跟踪文件。
 
-结构化路由参考 [LangGraph typed router](https://github.com/langchain-ai/langgraph/blob/main/examples/rag/langgraph_adaptive_rag.ipynb) 与 [LangChain schema validation](https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/structured_output.py)。当前兼容模型服务已实测支持 function calling，不支持原生 json_schema；运行配置必须使用支持结构化工具调用的模型。模型返回自由文本、错误字段或多个规划调用时，校验并有限重试，失败时不执行任务。
+模型服务需支持 function calling、动态工具清单和结构化输出。业务控制入口见 [Agent 工具](backend/agent/turn.py) 与 [执行注册](backend/skill_runtime/registry.py)。
 
 源码归属及各参考项目许可证仍待逐项核实，本仓库不据此声明新的开源许可证。OSM 数据须遵守 OpenStreetMap 署名与 ODbL 要求，见 [OpenStreetMap copyright](https://www.openstreetmap.org/copyright)；参考资料的许可不能自动视为本项目源码许可。

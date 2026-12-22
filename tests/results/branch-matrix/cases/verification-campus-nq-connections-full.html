@@ -1,0 +1,409 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUMO Agent 对话实测</title><style>
+body{font:16px/1.65 system-ui,'Microsoft YaHei',sans-serif;background:#f4f7fa;color:#132d44;max-width:1200px;margin:auto;padding:24px}
+h1{margin-bottom:4px;font-size:29px}h2{font-size:22px}small,code{color:#536679;display:block}a{color:#036480;text-decoration:none}a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;background:white}td,th{border:1px solid #dbe4e9;padding:9px;text-align:left}
+th{background:#16354b;color:white;position:sticky;top:0}td:first-child{width:24%}td{width:19%;vertical-align:top}
+.good,.bad,.partial{display:block;font-weight:600}.good{color:#007153}.bad{color:#ab303d}.partial{color:#9d5000}
+pre{font:14px/1.65 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f9;padding:13px}
+section,article{padding:15px 23px;border:1px solid #d8e3eb;background:white;border-radius:10px;margin:15px 0}summary{cursor:pointer;color:#006a7f}
+img{width:100%;height:auto}strong{color:#055f57}nav a{margin-right:12px}details{margin:10px 0}
+@media(max-width:760px){body{padding:7px;font-size:13px}td,th{padding:4px;overflow-wrap:anywhere}table{table-layout:fixed}section,article{padding:8px}}
+</style><body><a href="../verification.html#campus-nq-connections-full">← 返回矩阵</a><h1>路网查询 · 连接关系 · 完整参数</h1><code>nq-connections-full</code><nav><a href="#campAudit">campAudit</a><a href="#campRetest">campRetest</a></nav><h2 id="campAudit">campAudit · 未通过</h2><span class="bad">采集超时或异常</span><a href="../campAudit/nq-connections-full.json">完整 JSON 记录</a> · 0 次模型返回 · 1 轮输入<pre>s .file-chip&#x27;)).to_have_count(len(attachments),timeout=65000)
+  File &quot;D:\SUMO Agent\.venv\Lib\site-packages\playwright\async_api\_generated.py&quot;, line 15314, in to_have_count
+    await self._impl_obj.to_have_count(
+  File &quot;D:\SUMO Agent\.venv\Lib\site-packages\playwright\_impl\assertions.py&quot;, line 474, in to_have_count
+    await self._expect_impl(
+  File &quot;D:\SUMO Agent\.venv\Lib\site-packages\playwright\_impl\assertions.py&quot;, line 122, in _expect_impl
+    _record_soft_or_raise(
+  File &quot;D:\SUMO Agent\.venv\Lib\site-packages\playwright\_impl\_assertions.py&quot;, line 50, in _record_soft_or_raise
+    raise error
+AssertionError: Locator expected to have count &#x27;1&#x27;
+Actual value: 0 
+Call log:
+  - Expect &quot;to_have_count&quot; locator(&quot;.pending-files .file-chip&quot;) with timeout 65000ms
+  - waiting for locator(&quot;.pending-files .file-chip&quot;)
+    131 × locator resolved to 0 elements
+        - unexpected value &quot;0&quot;
+
+</pre><a href="../campAudit/nq-connections-full-1error.jpg">异常截图</a><article><strong>用户 · 第 1 轮</strong><pre>我要查询路口的车道连接关系。请查附件路网中路口 ID 12684994583 的所有连接</pre><small>ng-place_area-full.net.xml</small><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  null,
+  null
+]</pre></details></article><h2 id="campRetest">campRetest · 通过</h2><span class="good"></span><a href="../campRetest/nq-connections-full.json">完整 JSON 记录</a> · 8 次模型返回 · 1 轮输入<article><strong>用户 · 第 1 轮</strong><pre>我要查询路口的车道连接关系。请查附件路网中路口 ID 12684994583 的所有连接</pre><small>ng-place_area-full.net.xml</small><h3>聊天正文</h3><pre>已查询到路口 **12684994583** 的所有车道连接关系，共 **2 条连接**：
+
+| 起点车道 | 终点车道 | 方向 | 状态 | 信号灯 |
+|---------|---------|------|------|--------|
+| 1322773462#0:0 | 1322773462#1:0 | 直行 (s) | O | 12684994583 |
+| 1322773462#0:1 | 1322773462#1:1 | 直行 (s) | O | 12684994583 |
+
+**说明：**
+- 该路口有 2 条车道连接，均从道路 `1322773462#0` 连接到 `1322773462#1`
+- 两条连接都是**直行**方向（dir: s）
+- 状态均为 **O**（表示开放通行）
+- 每条连接对应一个车道索引（0 和 1），即双向各一条车道的直行连接</pre><details><summary>展开浏览器中的可见文字</summary><pre>已查询到路口 12684994583 的所有车道连接关系，共 2 条连接：
+
+起点车道	终点车道	方向	状态	信号灯
+1322773462#0:0	1322773462#1:0	直行 (s)	O	12684994583
+1322773462#0:1	1322773462#1:1	直行 (s)	O	12684994583
+
+说明：
+
+该路口有 2 条车道连接，均从道路 1322773462#0 连接到 1322773462#1
+两条连接都是直行方向（dir: s）
+状态均为 O（表示开放通行）
+每条连接对应一个车道索引（0 和 1），即双向各一条车道的直行连接</pre></details><details><summary>展开前端处理记录和媒体类型</summary><pre>[
+  {
+    &quot;elapsed_ms&quot;: 27672,
+    &quot;current&quot;: null,
+    &quot;steps&quot;: [
+      {
+        &quot;title&quot;: &quot;阅读路网查询指南&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;选择任务&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;路网查询&quot;
+      },
+      {
+        &quot;title&quot;: &quot;记录参数&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      },
+      {
+        &quot;title&quot;: &quot;核验任务条件&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;参数已就绪&quot;
+      },
+      {
+        &quot;title&quot;: &quot;查询资源&quot;,
+        &quot;status&quot;: &quot;done&quot;,
+        &quot;detail&quot;: &quot;&quot;
+      }
+    ]
+  },
+  []
+]</pre></details><details><summary>发送中截图</summary><a href="../campRetest/nq-connections-full-1pending.jpg"><img loading="lazy" src="../campRetest/nq-connections-full-1pending.jpg" alt="发送中"></a></details><details><summary>回复截图</summary><a href="../campRetest/nq-connections-full-1reply.jpg"><img loading="lazy" src="../campRetest/nq-connections-full-1reply.jpg" alt="回复"></a></details><details><summary>模型公开原文与工具调用（按返回顺序）</summary><pre>[
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 4.16,
+    &quot;id&quot;: &quot;lc_run--01a29d3c-d19e-7515-aab1-612f15d2c058-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;read_file&quot;,
+        &quot;args&quot;: {
+          &quot;file_path&quot;: &quot;/skills/network-query-skill/SKILL.md&quot;
+        },
+        &quot;id&quot;: &quot;call_395ee7a47b004eb9985c7f16&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 6527,
+      &quot;output_tokens&quot;: 34,
+      &quot;total_tokens&quot;: 6561,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.56,
+    &quot;id&quot;: &quot;lc_run--01a29d3c-e231-73b8-a6fb-3526907ac839-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;select_task&quot;,
+        &quot;args&quot;: {
+          &quot;intent&quot;: &quot;new&quot;,
+          &quot;name&quot;: &quot;network-query-skill&quot;,
+          &quot;operation&quot;: &quot;connections&quot;
+        },
+        &quot;id&quot;: &quot;call_e33e3f6c1823448f9449c7b0&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 8598,
+      &quot;output_tokens&quot;: 52,
+      &quot;total_tokens&quot;: 8650,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 2.44,
+    &quot;id&quot;: &quot;lc_run--01a29d3c-ec5b-769c-8f5c-100ce53ebc7e-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;update_task&quot;,
+        &quot;args&quot;: {
+          &quot;junction_id&quot;: &quot;12684994583&quot;
+        },
+        &quot;id&quot;: &quot;call_1b35cb283f454d6d826d4665&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 9982,
+      &quot;output_tokens&quot;: 37,
+      &quot;total_tokens&quot;: 10019,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 1.56,
+    &quot;id&quot;: &quot;lc_run--01a29d3c-f5f8-773f-bd88-ad77dbfed1e6-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;validate_task&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_c219b5479404425598d67889&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10519,
+      &quot;output_tokens&quot;: 14,
+      &quot;total_tokens&quot;: 10533,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 1.42,
+    &quot;id&quot;: &quot;lc_run--01a29d3d-0a56-70ed-b159-a6e14f745250-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;run_query&quot;,
+        &quot;args&quot;: {},
+        &quot;id&quot;: &quot;call_af5da02f069c4e309b4c040a&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 10673,
+      &quot;output_tokens&quot;: 7,
+      &quot;total_tokens&quot;: 10680,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 1.62,
+    &quot;id&quot;: &quot;lc_run--01a29d3d-1187-7784-bb13-72456d102b31-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_5520d2855af8493faf98994b&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 1966,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 2024,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 7.45,
+    &quot;id&quot;: &quot;lc_run--01a29d3d-193c-75fd-b095-c6326a72d53c-0&quot;,
+    &quot;text&quot;: &quot;已查询到路口 **12684994583** 的所有车道连接关系，共 **2 条连接**：\n\n| 起点车道 | 终点车道 | 方向 | 状态 | 信号灯 |\n|---------|---------|------|------|--------|\n| 1322773462#0:0 | 1322773462#1:0 | 直行 (s) | O | 12684994583 |\n| 1322773462#0:1 | 1322773462#1:1 | 直行 (s) | O | 12684994583 |\n\n**说明：**\n- 该路口有 2 条车道连接，均从道路 `1322773462#0` 连接到 `1322773462#1`\n- 两条连接都是**直行**方向（dir: s）\n- 状态均为 **O**（表示开放通行）\n- 每条连接对应一个车道索引（0 和 1），即双向各一条车道的直行连接&quot;,
+    &quot;tools&quot;: [],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 11172,
+      &quot;output_tokens&quot;: 274,
+      &quot;total_tokens&quot;: 11446,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;time&quot;: 1.77,
+    &quot;id&quot;: &quot;lc_run--01a29d3d-3666-76e4-af8c-80799bf41a86-0&quot;,
+    &quot;text&quot;: &quot;&quot;,
+    &quot;tools&quot;: [
+      {
+        &quot;name&quot;: &quot;Review&quot;,
+        &quot;args&quot;: {
+          &quot;verdict&quot;: &quot;accept&quot;,
+          &quot;affected_fields&quot;: [],
+          &quot;evidence&quot;: [],
+          &quot;recommended_action&quot;: &quot;accept&quot;
+        },
+        &quot;id&quot;: &quot;call_9919a86132894a74952be007&quot;,
+        &quot;type&quot;: &quot;tool_call&quot;
+      }
+    ],
+    &quot;usage&quot;: {
+      &quot;input_tokens&quot;: 1805,
+      &quot;output_tokens&quot;: 58,
+      &quot;total_tokens&quot;: 1863,
+      &quot;input_token_details&quot;: {},
+      &quot;output_token_details&quot;: {}
+    },
+    &quot;model&quot;: &quot;qwen3.5-plus&quot;
+  }
+]</pre></details><details><summary>任务快照、挂起栈和工具执行结果</summary><pre>[
+  {},
+  [],
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;select_task&quot;,
+    &quot;before&quot;: {},
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;1a5aaf96aaaa4cf2ab30f3dafe2c6ea3&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;update_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;1a5aaf96aaaa4cf2ab30f3dafe2c6ea3&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;1a5aaf96aaaa4cf2ab30f3dafe2c6ea3&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;12684994583&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;validate_task&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;1a5aaf96aaaa4cf2ab30f3dafe2c6ea3&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;12684994583&quot;
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;1a5aaf96aaaa4cf2ab30f3dafe2c6ea3&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;12684994583&quot;,
+        &quot;network_id&quot;: &quot;faecebd7-792c-5c2b-a99d-b1980a25dd01&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;faecebd7-792c-5c2b-a99d-b1980a25dd01&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;ready&quot;: true,
+      &quot;operation&quot;: &quot;connections&quot;,
+      &quot;next_action&quot;: &quot;run_query&quot;
+    }
+  },
+  {
+    &quot;turn&quot;: 1,
+    &quot;name&quot;: &quot;run_query&quot;,
+    &quot;before&quot;: {
+      &quot;id&quot;: &quot;1a5aaf96aaaa4cf2ab30f3dafe2c6ea3&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;12684994583&quot;,
+        &quot;network_id&quot;: &quot;faecebd7-792c-5c2b-a99d-b1980a25dd01&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;faecebd7-792c-5c2b-a99d-b1980a25dd01&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;after&quot;: {
+      &quot;id&quot;: &quot;1a5aaf96aaaa4cf2ab30f3dafe2c6ea3&quot;,
+      &quot;skill&quot;: &quot;network-query-skill&quot;,
+      &quot;op&quot;: &quot;connections&quot;,
+      &quot;status&quot;: &quot;active&quot;,
+      &quot;slots&quot;: {
+        &quot;query_action&quot;: &quot;connections&quot;,
+        &quot;junction_id&quot;: &quot;12684994583&quot;,
+        &quot;network_id&quot;: &quot;faecebd7-792c-5c2b-a99d-b1980a25dd01&quot;,
+        &quot;_network_aliases&quot;: [
+          &quot;faecebd7-792c-5c2b-a99d-b1980a25dd01&quot;,
+          &quot;ng-place_area-full.net.xml&quot;,
+          &quot;ng-place_area-full.net.xml&quot;
+        ]
+      },
+      &quot;slot&quot;: null,
+      &quot;output&quot;: null
+    },
+    &quot;result&quot;: {
+      &quot;tool&quot;: &quot;connections&quot;,
+      &quot;result&quot;: &quot;{\&quot;matches\&quot;: [{\&quot;from\&quot;: \&quot;1322773462#0\&quot;, \&quot;to\&quot;: \&quot;1322773462#1\&quot;, \&quot;fromLane\&quot;: \&quot;0\&quot;, \&quot;toLane\&quot;: \&quot;0\&quot;, \&quot;via\&quot;: \&quot;:12684994583_0_0\&quot;, \&quot;tl\&quot;: \&quot;12684994583\&quot;, \&quot;linkIndex\&quot;: \&quot;0\&quot;, \&quot;dir\&quot;: \&quot;s\&quot;, \&quot;state\&quot;: \&quot;O\&quot;}, {\&quot;from\&quot;: \&quot;1322773462#0\&quot;, \&quot;to\&quot;: \&quot;1322773462#1\&quot;, \&quot;fromLane\&quot;: \&quot;1\&quot;, \&quot;toLane\&quot;: \&quot;1\&quot;, \&quot;via\&quot;: \&quot;:12684994583_0_1\&quot;, \&quot;tl\&quot;: \&quot;12684994583\&quot;, \&quot;linkIndex\&quot;: \&quot;1\&quot;, \&quot;dir\&quot;: \&quot;s\&quot;, \&quot;state\&quot;: \&quot;O\&quot;}], \&quot;total\&quot;: 2}&quot;,
+      &quot;totals&quot;: {
+        &quot;connection_count&quot;: 2
+      },
+      &quot;chart&quot;: false,
+      &quot;map&quot;: false
+    }
+  }
+]</pre></details></article></body></html>

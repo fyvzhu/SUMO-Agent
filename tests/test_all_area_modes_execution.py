@@ -61,7 +61,7 @@ class AllAreaModesExecutionTests(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertEqual(BBOX, manifest['bbox'])
                 self.assertEqual(parameters.get('upload_id'), manifest['parameters']['upload_id'])
-                self.assertEqual(parameters.get('zone_ids'), manifest['parameters']['zone_ids'])
+                self.assertNotIn('zone_ids', manifest['parameters'])
                 self.assertTrue(all(not str(r.url).startswith(rn.NOMINATIM) for r in requests))
             self.assertTrue(any(r.method == 'POST' or r.url.path == '/api/0.6/map' for r in requests))
 
@@ -81,9 +81,43 @@ class AllAreaModesExecutionTests(unittest.IsolatedAsyncioTestCase):
     async def test_od_extent_executes_resolved_bbox_with_offline_http(self):
         await self.execute_mode({'area_mode': 'od_extent', 'bbox': BBOX, 'upload_id': 'od-fixture'})
 
-    async def test_taz_extent_executes_selected_zone_bbox_with_offline_http(self):
-        await self.execute_mode({'area_mode': 'taz_extent', 'bbox': BBOX,
-                                 'upload_id': 'taz-fixture', 'zone_ids': ['zone-A', 'zone-B']})
+    async def test_taz_extent_executes_all_uploaded_zones_with_offline_http(self):
+        from types import SimpleNamespace
+        from backend.domain.task_context import TaskContext
+        from backend.domain.state import DialogueState
+        from backend.service.resource_service import bind
+        from backend.agent.tools.network_generation import PrepareNetworkGeneration
+        from backend.uploads import UploadStore
+
+        def zone(name, x, y, right, top):
+            ring = [[x, y], [right, y], [right, top], [x, top], [x, y]]
+            return {'type': 'Feature', 'properties': {'zone_id': name},
+                    'geometry': {'type': 'Polygon', 'coordinates': [ring]}}
+
+        data = json.dumps({'type': 'FeatureCollection', 'features': [
+            zone('west', 116.399, 39.899, 116.400, 39.900),
+            zone('east', 116.401, 39.901, 116.402, 39.902),
+        ]}).encode()
+        with tempfile.TemporaryDirectory() as temporary:
+            store = UploadStore(Path(temporary))
+            manager = SimpleNamespace(upload_store=store)
+            state = DialogueState('owner')
+            state.start_session()
+            task = TaskContext('real_network_generation',
+                               slots={'network_type': 'real', 'area_mode': 'taz_extent'})
+            state.start_active_task(task)
+            record = store.create(state.user_id, data, 'zones.geojson', task.task_id,
+                                  session_id=state.current_session_id)
+            bind(state, record, 'taz_extent', 'taz_extent')
+            await PrepareNetworkGeneration(manager).run(state)
+            self.assertEqual('taz_extent',task.payload['area_mode'])
+            self.assertEqual(BBOX, task.payload['bbox'])
+            self.assertEqual(record['id'], task.payload['upload_id'])
+            self.assertNotIn('zone_ids', task.payload)
+            # The job worker consumes the routing field before invoking the skill.
+            parameters = task.payload.copy()
+            self.assertEqual('real', parameters.pop('network_type'))
+            await self.execute_mode(parameters)
 
 
 if __name__ == '__main__':

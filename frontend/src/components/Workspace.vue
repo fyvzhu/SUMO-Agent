@@ -5,10 +5,11 @@ import ResourcePanel from './ResourcePanel.vue'
 import SessionPanel from './SessionPanel.vue'
 import NetworkViewer from './NetworkViewer.vue'
 import { RESOURCE_TYPES, resourceTitle, trafficRoutePreview } from '../resources.js'
-import { resumeJob, downloadArtifact,downloadTrafficInput,getTraffic,getTrafficInputs, getHistory, getJobs, getNetworks, jobId, networkId, postChat, uploadFile, getSessions, createSession, deleteSession,visualizeNetwork,downloadViewBundle } from '../api.js'
+import { resumeJob, downloadArtifact,downloadTrafficInput,getTraffic,getTrafficInputs, getHistory, getJobs, getNetworks, postChat, uploadFile, getSessions, createSession, deleteSession,visualizeNetwork,downloadViewBundle } from '../api.js'
 const userId = ref('local-user')
 const messages = ref([]), networks = ref([]), jobs = ref([]), draft = ref('')
 const traffic=ref([]),trafficInputs=ref([])
+const progress = ref(null)
 const busy = ref(false), loading = ref(false), refreshing = ref(false)
 const sessions=ref([]),selectedSession=ref(''),sessionLoading=ref(false),sessionError=ref('')
 const chatError = ref(''), resourceError = ref(''), failed = ref(null), downloading = ref('')
@@ -29,37 +30,33 @@ async function viewBundle(resource,style){
   catch(error){if(current(version) && error.name!=='AbortError')resourceError.value=error.message}
 }
 const resources = computed(() => [
-  ...networks.value.map(network => ({ ...network, id: networkId(network), type: 'network' })),
+  ...networks.value.map(network => ({ ...network, type: 'network' })),
   ...traffic.value.map(item => ({ ...item, type: 'demand' })),
   ...trafficInputs.value,
 ])
 const activeInteractionId = ref('')
-const activePrompt = computed(() => messages.value.findLast(m =>
-  activeInteractionId.value && m.interaction?.id === activeInteractionId.value))
+const attachments = ref([])
+const attachmentError = ref('')
+function clearAttachments() {
+  attachments.value = []
+  attachmentError.value = ''
+}
 let epoch = 0, controller, pollTimer, refreshSequence = 0
 const current = (version) => version === epoch && !controller?.signal.aborted
-const normalize = (message, index) => ({ ...message, id: message.id || `history-${index}`, role: message.role === 'user' ? 'user' : message.role === 'divider' ? 'divider' : 'assistant' })
+const normalize = (message, index) => ({ ...message, id: message.id || `history-${index}`, role: message.role === 'user' ? 'user' : 'assistant' })
 function syncJobNotifications() {
-  // Job SQL rows persist the result; reconstruct notifications on history reload
-  // without storing transient polling messages or inventing user turns.
-  const byId = new Map(jobs.value.map(job => [jobId(job), job]))
-  const existing = new Set(messages.value.map(message => message.id))
-  // Insert immediately after the submitting message so a reload never buries a newer reply.
-  for (let index = 0; index < messages.value.length; index++) {
-    const message = messages.value[index]
-    if (message.object?.type !== 'job') continue
-    const id = message.object.id, job = byId.get(id)
-    if (!job) continue
-    message.object.attributes = { ...message.object.attributes, status: job.status }
-    const notificationId = `job-result-${id}`
-    if (message.role !== 'assistant' || existing.has(notificationId) || !job.notification ||
-        !['SUCCESS', 'FAILED', 'CANCELED'].includes(job.status)) continue
-    existing.add(notificationId)
-    const params=job.parameters??{}
-    const visualization=job.status!=='SUCCESS' ? null : params.network_type==='edited'
+  const byId = new Map(jobs.value.map(job => [job.id, job]))
+  for (const message of messages.value) {
+    if (message.object?.type === 'job') {
+      const job = byId.get(message.object.id)
+      if (job) message.object.attributes = { ...message.object.attributes, status: job.status }
+    }
+    const job = byId.get(message.interaction?.job_id)
+    if (job?.status !== 'SUCCESS') continue
+    const params = job.parameters ?? {}
+    message.visualization = params.network_type === 'edited'
       ? {network_id:job.network_id,other_network_id:params.parent_network_id,operation:'diff',stage:'actual',title:'查看实际修改前后对比'}
       : trafficRoutePreview(job.network_id,params)
-    messages.value.splice(index + 1, 0, { id: notificationId, role: 'assistant', text: job.notification, visualization, chart: job.chart })
   }
 }
 function context() { return { version: epoch, sender: userId.value.trim(), signal: controller.signal,session:selectedSession.value } }
@@ -82,12 +79,16 @@ async function refresh() {
   else if(results[3].reason.name!=='AbortError')errors.push(`输入：${results[3].reason.message}`)
   resourceError.value = errors.join('；')
   syncJobNotifications()
-  const pending = activePrompt.value?.interaction
-  const completed = pending?.kind === 'job' && jobs.value.some(job =>
-    jobId(job) === pending.job_id && ['SUCCESS','FAILED','CANCELED'].includes(job.status))
-  if (completed && !busy.value && !loading.value) {
+  const delivered = new Set(messages.value.map(m => m.interaction?.job_id))
+  const submitted = new Set(messages.value.filter(m => m.role === 'assistant' && m.object?.type === 'job').map(m => m.object.id))
+  const completed = jobs.value.filter(job => submitted.has(job.id) && !delivered.has(job.id) &&
+    ['SUCCESS','FAILED','CANCELED'].includes(job.status))
+  if (completed.length && !busy.value && !loading.value) {
     try {
-      await resumeJob(sender,session,pending.job_id,signal)
+      for (const job of completed) {
+        if (!current(version)) return
+        await resumeJob(sender,session,job.id,signal)
+      }
       if (current(version) && !busy.value) await history()
     } catch (error) {
       if (current(version) && error.name !== 'AbortError') resourceError.value=error.message
@@ -107,29 +108,36 @@ async function history() {
   } catch (error) { if (current(version) && error.name !== 'AbortError') chatError.value = error.message }
   finally { if (current(version)) loading.value = false }
 }
-async function send(payload, retry = false) {
+async function send(payload) {
   if (busy.value || loading.value || sessionLoading.value || !userId.value.trim() || !selectedSession.value) return
   const { version, sender, signal,session } = context()
-  const rawDraft = draft.value
-  const attempt = retry && failed.value ? failed.value : { id: crypto.randomUUID(), payload }
-  if (attempt.payload.text && !attempt.file) draft.value = ''
-  let userMessage = retry ? messages.value.find((message) => message.id === attempt.id) : null
+  if (attachments.value.some(item => !item.resource_id)) return
+  const attempt = failed.value || {
+    id: crypto.randomUUID(),
+    payload: { ...payload, interaction_id: attachments.value.length && activeInteractionId.value || undefined,
+      attachments: attachments.value.map(({ type, resource_id }) => ({ type, resource_id })) },
+    files: attachments.value.map(({ name, resource_id }) => ({ name, resource_id })),
+  }
+  let userMessage = failed.value ? messages.value.find((message) => message.id === attempt.id) : null
   if (!userMessage) {
-    messages.value.push({ id: attempt.id, role: 'user', ...attempt.payload })
+    messages.value.push({ id: attempt.id, role: 'user', ...attempt.payload, attachments: attempt.files })
     userMessage = messages.value.at(-1)
   }
   userMessage.pending = true; userMessage.failed = false
   busy.value = true; chatError.value = ''; failed.value = null
+  const submittedDraft = draft.value
+  draft.value = ''
   try {
-    const result = attempt.file
-      ? await uploadFile(sender, attempt.upload.task_id, attempt.id, attempt.file, signal,session)
-      : await postChat(sender, attempt.id, attempt.payload, signal,session)
+    const result = await postChat(sender, attempt.id, attempt.payload, signal, session, update => {
+      if (current(version)) progress.value = update
+    })
     if (!current(version)) return
     if(result.session_id && result.session_id!==session) {
       selectSession(result.session_id)
       void updateSessions()
       return
     }
+    clearAttachments()
     activeInteractionId.value = result.active_interaction_id || ''
     messages.value.push(...(result.messages ?? []).map((message) => ({ ...message, id: crypto.randomUUID(), role: 'assistant' })))
     syncJobNotifications()
@@ -138,20 +146,49 @@ async function send(payload, retry = false) {
     void updateSessions()
   } catch (error) {
     if (current(version) && error.name !== 'AbortError') {
+      draft.value = submittedDraft
       userMessage.failed = true; failed.value = attempt; chatError.value = error.message
-      if (!draft.value && attempt.payload.text && !attempt.file) draft.value = rawDraft || attempt.payload.text
     }
-  } finally { if (current(version)) { userMessage.pending = false; busy.value = false } }
+  } finally { if (current(version)) { userMessage.pending = false; progress.value = null; busy.value = false } }
 }
-async function upload({ file, upload: prompt }) {
-  if (busy.value || loading.value || sessionLoading.value || !userId.value.trim() || !file) return
-  const latest = activePrompt.value
-  if (latest?.role !== 'assistant' || !prompt?.task_id || latest.upload?.task_id !== prompt.task_id) return
-  // Keep the File and request ID together so retries replay the same upload.
-  failed.value = { id: crypto.randomUUID(), payload: { text: `上传文件：${[file].flat().map(f=>f.name).join('、')}` }, file, upload: { ...prompt } }
-  await send(failed.value.payload, true)
+function removeAttachment(key) {
+  attachments.value = attachments.value.filter(item => item.key !== key)
+  attachmentError.value = ''
 }
-function retry() { if (failed.value) void send(failed.value.payload, true) }
+function addAttachment(item) {
+  if (busy.value || loading.value || sessionLoading.value || !selectedSession.value) return
+  const total = attachments.value.reduce((n, a) => n + (a.file?.size || a.size || 0), 0)
+  if (total + (item.file?.size || 0) > 64 * 1024 * 1024) {
+    attachmentError.value = '本轮上传文件合计不能超过 64 MiB'
+    return
+  }
+  if (attachments.value.length >= 12) {
+    attachmentError.value = '每条消息最多添加 12 个附件'
+    return
+  }
+  if (item.resource_id && attachments.value.some(a => a.resource_id === item.resource_id)) return
+  attachments.value.push({ ...item, key: crypto.randomUUID() })
+  return attachments.value.at(-1)
+}
+async function stage(item) {
+  if (!item || item.pending) return
+  const { sender, session, signal, version } = context()
+  item.pending = true
+  item.error = ''
+  try {
+    const data = await uploadFile(sender, session, item.file, signal)
+    if (current(version)) Object.assign(item, data, { file: undefined })
+  } catch (error) {
+    if (current(version)) item.error = error.message
+  } finally { item.pending = false }
+}
+function upload(files) {
+  for (const file of files) void stage(addAttachment({ name: file.name, file }))
+}
+function retry() {
+  if (failed.value) void send(failed.value.payload)
+}
+watch([draft, attachments], () => { failed.value = null }, { deep: true, flush: 'sync' })
 async function download(resource, kind) {
   if (!['network','demand','demand_input','region_input'].includes(resource.type) || downloading.value) return
   const { version, sender, signal,session } = context(), id = resource.id
@@ -168,7 +205,7 @@ async function download(resource, kind) {
 }
 function sendResource(resource) {
   if (!['demand_input','region_input'].includes(resource.type) && !RESOURCE_TYPES.find((item) => item.type === resource.type)?.sendable) return
-  void send({ interaction_id:activeInteractionId.value || undefined, object: { type: resource.type, id: resource.id, title: resourceTitle(resource), attributes: {} } })
+  addAttachment({ type: resource.type, resource_id: resource.id, name: resourceTitle(resource) })
 }
 async function updateSessions() {
   const {version,sender,signal}=context()
@@ -177,11 +214,13 @@ async function updateSessions() {
 }
 function selectSession(id) {
   if(!id || (id===selectedSession.value && messages.value.length)) return
+  clearAttachments()
   activeInteractionId.value=''
   closeViewer()
   ++epoch;controller?.abort();controller=new AbortController()
   selectedSession.value=id;messages.value=[];jobs.value=[];networks.value=[];traffic.value=[];trafficInputs.value=[];draft.value=''
   try { globalThis.localStorage?.setItem(`sumo-session:${userId.value.trim()}`,id) } catch { /* Storage may be disabled. */ }
+  progress.value = null
   busy.value=false;loading.value=false;refreshing.value=false;failed.value=null;chatError.value='';resourceError.value=''
   downloading.value='';sessionError.value=''
   void history();void refresh()
@@ -220,6 +259,7 @@ async function removeSession(id) {
   finally { if(userId.value.trim()===sender) sessionLoading.value=false }
 }
 watch(() => userId.value.trim(), () => {
+  clearAttachments()
   activeInteractionId.value=''
   closeViewer()
   ++epoch; controller?.abort(); clearInterval(pollTimer)
@@ -227,6 +267,7 @@ watch(() => userId.value.trim(), () => {
   messages.value = []; networks.value = []; traffic.value=[];trafficInputs.value=[]; jobs.value = []
   sessions.value=[];selectedSession.value='';sessionError.value='';sessionLoading.value=false
   draft.value = ''; chatError.value = ''; resourceError.value = ''; failed.value = null
+  progress.value = null
   busy.value = false; loading.value = false; refreshing.value = false; downloading.value = ''
   if (!userId.value.trim()) return
   void initializeSessions()
@@ -238,8 +279,8 @@ onUnmounted(() => { closeViewer();++epoch; controller?.abort(); clearInterval(po
 <template>
   <div class="workspace">
     <SessionPanel :sessions="sessions" :selected="selectedSession" :loading="sessionLoading" :error="sessionError" :disabled="!userId.trim()" :delete-disabled="busy || loading" @create="resetConversation" @select="selectSession" @delete="removeSession" />
-    <ChatPanel v-model:draft="draft" :user-id="userId" :resource-loading="refreshing" :messages="messages" :active-interaction-id="activeInteractionId" :busy="busy" :loading="loading" :disabled="!userId.trim() || !selectedSession || sessionLoading" :error="chatError" :failed="failed" @user-change="userId = $event" @refresh="refresh" @send="send" @upload="upload" @retry="retry" @reload="history" @preview="openViewer" />
-    <ResourcePanel :resources="resources" :categories="RESOURCE_TYPES" :jobs="jobs" :busy="busy || loading || sessionLoading" :loading="refreshing" :error="resourceError" :downloading="downloading" :disabled="!userId.trim() || !selectedSession || sessionLoading" @send="sendResource" @download="download" @preview="openViewer" @bundle="viewBundle" />
+    <ChatPanel v-model:draft="draft" :progress="progress" :user-id="userId" :resource-loading="refreshing" :messages="messages" :attachments="attachments" :attachment-error="attachmentError" @remove="removeAttachment" @restage="stage" :busy="busy" :loading="loading" :disabled="!userId.trim() || !selectedSession || sessionLoading" :error="chatError" :failed="failed" @user-change="userId = $event" @refresh="refresh" @send="send" @upload="upload" @retry="retry" @reload="history" @preview="openViewer" />
+    <ResourcePanel :resources="resources" :categories="RESOURCE_TYPES" :busy="busy || loading || sessionLoading" :loading="refreshing" :error="resourceError" :downloading="downloading" :disabled="!userId.trim() || !selectedSession || sessionLoading" @send="sendResource" @download="download" @preview="openViewer" @bundle="viewBundle" />
     <NetworkViewer v-if="viewer" :user="userId.trim()" :session="selectedSession" :data="viewer.data" :descriptor="viewer.descriptor" :loading="viewer.loading" :error="viewer.error" @close="closeViewer" />
   </div>
 </template>

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.infrastructure.sumo import real_network as rn
-from backend.model.job_record import JobRecord
+from backend.persistence.models.job_record import JobRecord
 from backend.simulation.jobs import NetworkJobManager
 from backend.simulation.resources import owner_key
 from backend.skill_runtime.models import RealNetworkParameters
@@ -20,7 +20,11 @@ class Session:
     def __init__(self, job, network):
         self.job, self.network = job, network
         self.commit = AsyncMock()
-        self.execute = AsyncMock(return_value=SimpleNamespace(all=lambda: [(self.job, self.network.output_dir, json.loads(self.network.metadata_json).get('quality_status'), json.loads(self.network.metadata_json).get('edit_result'))]))
+        def rows():
+            meta = json.loads(self.network.metadata_json)
+            return [(self.job, self.network.output_dir, meta.get('quality_status'),
+                     meta.get('edit_result'))]
+        self.execute = AsyncMock(return_value=SimpleNamespace(all=rows))
     async def __aenter__(self):
         return self
     async def __aexit__(self, *args):

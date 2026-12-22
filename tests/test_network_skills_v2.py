@@ -68,10 +68,18 @@ class NetworkContractTests(unittest.TestCase):
             path.write_text(source.replace('description: safe', 'description: safe\nlicense: MIT\ncompatibility: SUMO\nallowed-tools: Read\nmetadata:\n  author: Example\n  version: "1.0.0"'), encoding='utf-8')
             self.assertEqual('Example', load_manifest(Path(temporary), REAL).metadata.model_extra['author'])
 
+    def test_taz_extent_has_no_zone_selection_parameter(self):
+        from backend.agent.skill_discovery import NETWORK, operations, scope
+        spec = operations(NETWORK)['real']['area_mode']['taz_extent']
+        _, fields = scope(NETWORK, 'taz_extent', spec)
+        self.assertNotIn('zone_ids', fields)
+        with self.assertRaises(ValueError):
+            models.RealNetworkParameters(area_mode='taz_extent', bbox=BOX, zone_ids=['A'])
+
     def test_real_modes_consume_bbox_provenance_without_server_paths(self):
         for mode in ('bbox', 'polygon', 'od_extent', 'taz_extent'):
             parsed = models.RealNetworkParameters(area_mode=mode, bbox=BOX,
-                **({'upload_id': 'upload-1', 'zone_ids': ['A']} if mode == 'taz_extent' else {}))
+                **({'upload_id': 'upload-1'} if mode == 'taz_extent' else {}))
             self.assertEqual([], parsed.required_missing())
             self.assertEqual(BOX, parsed.resolved_bbox())
             with self.assertRaises(ValueError):

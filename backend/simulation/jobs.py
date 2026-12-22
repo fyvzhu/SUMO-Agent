@@ -10,8 +10,8 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from backend.model.job_record import JobRecord
-from backend.model.network_record import NetworkRecord
+from backend.persistence.models.job_record import JobRecord
+from backend.persistence.models.network_record import NetworkRecord
 from backend.simulation.resources import JobConflictError, ResourceAccess, job_view, owner_key
 from backend.simulation.worker import Worker
 from backend.simulation.output_paths import OutputStore
@@ -87,7 +87,7 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
                         logger.warning('[目录准备] 无法使用指定输出位置，原因 {}', str(exc))
                         raise OutputDirectoryError(str(exc)) from exc
                 else:
-                    from backend.repository.dialogue_state_repository import DialogueStateRepository
+                    from backend.persistence.repositories.dialogue_state_repository import DialogueStateRepository
                     state = await DialogueStateRepository(session).load(owner_id)
                     selected = next((s for s in state.sessions if s.session_id == session_id), None)
                     if state.sessions and not selected:

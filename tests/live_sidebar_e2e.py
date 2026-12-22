@@ -1,4 +1,5 @@
 """Reuse native grid seeds: three real-model resume scenarios and actual Edge UI/TTL/delete."""
+from dialogue_view import browser_reply, response_text, confirmed_preview, event_seen
 import asyncio,json,os,sys,time
 from pathlib import Path
 from uuid import uuid4
@@ -13,7 +14,7 @@ EDGE=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 
 async def expire(owner,sid):
     from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
-    from backend.model.dialogue_state_record import DialogueStateRecord
+    from backend.persistence.models.dialogue_state_record import DialogueStateRecord
     from backend.simulation.resources import owner_key
     engine=create_async_engine(os.environ['DATABASE_URL'])
     try:
@@ -32,7 +33,6 @@ async def main():
     report={'actual_model':True,'actual_mysql':True,'actual_vite':True,'actual_sumo':True,'scenarios':[]}
     target=ROOT/'tests/results/live/sidebar_live_result.json'
     def save():target.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
-    def texts(reply):return '\n'.join(m.get('text') or '' for m in reply['messages'])
     async with httpx.AsyncClient(base_url=BASE,timeout=150) as client:
         for index,seed in enumerate(seeds):
             owner=seed['owner'];eid=seed['edge_id']
@@ -41,7 +41,7 @@ async def main():
             report['scenarios'].append(case)
             async def chat(text=None,obj=None):
                 r=await client.post('/api/chat',json={'user_id':owner,'session_id':sid,'message_id':uuid4().hex,
-                    **({'text':text} if text else {'object':obj})})
+                    **({'text':text} if text else {'attachments':[{'resource_id':obj['id'],'type':obj['type']}]})})
                 r.raise_for_status();reply=r.json();case['steps'].append({'input':text or obj,'reply':reply});save();return reply
             await chat(obj={'type':'network','id':seed['network_id']})
             original=[
@@ -49,21 +49,19 @@ async def main():
                 '我想下载真实路网，bbox=[116.39,39.89,116.4,39.9]',
                 f'我想修改道路 Edge ID {eid} 的车道数，新的车道数稍后提供',
             ][index]
-            first=await chat(original)
-            assert '参数无效' not in texts(first) and '格式连续校验失败' not in texts(first),texts(first)
+            first=await chat(original+'，默认目录')
+            assert '参数无效' not in response_text(first) and '格式连续校验失败' not in response_text(first),response_text(first)
             query=['先查询当前路网整体概况',f'先查询道路 Edge ID {eid} 的限速',f'先查询车道 Lane ID {eid}_0 的详情'][index]
             reply=await chat(query)
-            expected='路网修改' if index==2 else '路网生成'
-            assert '先把'+expected+'放一放' in texts(reply),texts(reply)
-            assert '继续刚才的'+expected in texts(reply),texts(reply)
+            assert event_seen(reply,'interrupted') and event_seen(reply,'resumed'),reply
             if index==0:
                 continued=await chat('纵向3个路口，道路长度100米，每个方向2条车道')
-                assert '请确认路网生成参数' in texts(continued),texts(continued)
+                assert confirmed_preview(continued),response_text(continued)
             elif index==1:
-                assert '请确认路网生成参数' in texts(reply),texts(reply)
+                assert confirmed_preview(reply),response_text(reply)
             else:
                 continued=await chat('新的车道数改为1')
-                assert '请确认路网修改' in texts(continued),texts(continued)
+                assert confirmed_preview(continued),response_text(continued)
                 confirmed=await chat('确认')
                 job=next(m['object'] for m in confirmed['messages'] if m.get('object'))
                 start=time.monotonic()
@@ -91,7 +89,7 @@ async def main():
                 await page.locator('#message-input').fill(text)
                 async with page.expect_response(lambda response:response.url.endswith('/api/chat') and response.request.method=='POST',timeout=150000) as response:
                     await page.get_by_role('button',name='发送',exact=True).click()
-                r=await response.value;assert r.ok,await r.text();return await r.json()
+                r=await response.value;assert r.ok,await r.text();return await browser_reply(r)
             first=await send('我想下载路网')
             old_sid=first['session_id']
             await expect(page.get_by_role('log')).to_contain_text('请选择路网类型')
@@ -110,7 +108,7 @@ async def main():
             expired=await send('我想下载路网')
             assert expired['session_id']!=old_sid
             await expect(page.locator('.session-item')).to_have_count(2)
-            await expect(page.get_by_role('log')).to_contain_text('接下来我将为您路网生成')
+            await expect(page.locator('.agent-markdown').last).to_be_visible()
             assert '放一放' not in await page.get_by_role('log').inner_text()
             assert await page.locator('.user-section').count()==1,'Expired session history leaked into replacement'
             new_sid=expired['session_id']

@@ -7,12 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from backend.config.config import settings
-from backend.domain.contexts import TaskContext
+from backend.domain.task_context import TaskContext
 from backend.domain.messages import FocusedObject
 from backend.domain.state import DialogueState
 from backend.service.resource_service import bind, resolve_object
 from backend.service.upload_service import register_files
-from backend.task.flow.uploads import upload_control
 from backend.uploads.store import UploadStore
 
 
@@ -25,7 +24,7 @@ class PairTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.state = DialogueState('alice')
         self.sid = self.state.new_session().session_id
-        self.task = self.state.active_task = TaskContext('traffic_edit', 'prepare', {'factor': 2})
+        self.task = self.state.active_task = TaskContext('traffic_edit', slots={'factor': 2})
         self.store = UploadStore(self.root / 'uploads')
         self.generated = {}
         self.manager = SimpleNamespace(
@@ -37,15 +36,7 @@ class PairTests(unittest.IsolatedAsyncioTestCase):
             import_network=self.import_network,
         )
         self.control = dict(resource_type='demand_pair', role='source_network')
-        self.flow = SimpleNamespace(resources={'source_network': 'network', 'source_demand': 'demand'})
-        policy = SimpleNamespace(apply_updates=lambda state, flow, changes, *_: state.active_task.slots.update(changes))
-        self.engine = SimpleNamespace(
-            job_manager=self.manager,
-            task_handler=SimpleNamespace(
-                flows=SimpleNamespace(get_flow_by_id=lambda _: self.flow),
-                processor=SimpleNamespace(policies=SimpleNamespace(get=lambda _: policy)),
-            ),
-        )
+        self.engine = SimpleNamespace(job_manager=self.manager)
 
     async def networks(self, owner, session_id):
         return [r for r in self.generated.values() if r['type']=='network' and await self.get(owner,r['id'],session_id)]
@@ -87,28 +78,22 @@ class PairTests(unittest.IsolatedAsyncioTestCase):
                 self.store.create_input('alice', self.sid, 'task', 'source_demand', data, name)
         pool = self.store.create_input('alice', self.sid, 'task', 'route_pool', ROU, 'pool.rou.xml')
         with self.assertRaises(ValueError):
-            bind(self.engine, self.state, pool, 'demand', 'source_demand')
+            bind(self.state, pool, 'demand', 'source_demand')
         self.assertNotIn('demand_id',self.task.slots)
 
-    async def test_pair_upload_in_either_order_and_expired_interaction(self):
+    async def test_pair_import_in_either_order_and_duplicate_rejection(self):
         from backend.service.demand_sources import hydrate_sources
         self.assertIsNotNone(await hydrate_sources(self.manager, self.state))
-        self.assertIn('自动匹配', self.task.interaction['text'])
+        self.assertTrue(self.task.interaction['linked_network_lookup'])
         self.assertEqual(['车流'],[f['label'] for f in self.task.interaction['files']])
-        control = upload_control(self.state)
-        self.assertTrue(control['multiple'])
-        self.assertIn('.rou.xml',control['accept'])
-        self.assertIn('.net.xml',control['accept'])
+        control = dict(resource_type='demand_pair')
         for parts in [[(ROU,'one.rou.xml'), (NET,'one.net.xml')], [(NET,'one.net.xml'), (ROU,'one.rou.xml')]]:
             first, second = await register_files(self.manager, self.state, control, parts)
             self.assertEqual(('network','source_demand'), (first['type'],second['role']))
             for row, expected in ((first,'network'),(second,'demand')):
-                obj = FocusedObject(row['id'],'upload',attributes={'task_id':control['task_id']})
+                obj = FocusedObject(row['id'],row['type'])
                 resolved, kind = await resolve_object(self.manager,self.state,obj)
                 self.assertEqual((row['id'],expected), (resolved['id'], kind))
-        self.task.interaction.clear()
-        with self.assertRaises(ValueError):
-            await resolve_object(self.manager,self.state,obj)
         with self.assertRaises(ValueError):
             await register_files(self.manager,self.state,control,[(ROU,'one.rou.xml'), (ROU,'two.rou.xml')])
 
@@ -141,12 +126,12 @@ class PairTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await hydrate_sources(self.manager,self.state))
         self.assertEqual(b['id'],self.task.slots['network_id'])
         remember_sources(self.state)
-        self.state.active_task = TaskContext('traffic_query','prepare')
+        self.state.active_task = TaskContext('traffic_query')
         self.assertIsNotNone(await hydrate_sources(self.manager,self.state))
         self.assertFalse(self.state.active_task.resources)
         self.assertFalse(self.state.active_task.slots)
         self.state.new_session()
-        self.state.active_task = TaskContext('traffic_query','prepare')
+        self.state.active_task = TaskContext('traffic_query')
         self.assertIsNotNone(await hydrate_sources(self.manager,self.state))
         self.assertFalse(self.state.active_task.resources)
 
@@ -157,11 +142,14 @@ class PairTests(unittest.IsolatedAsyncioTestCase):
         for i in range(2):
             self.store.create_input('alice',self.sid,'task','source_demand',ROU,'duplicate.rou.xml')
         self.assertIsNotNone(await hydrate_sources(self.manager,self.state))
-        self.assertEqual(2,len(self.task.interaction['items']))
+        items = self.task.interaction['items']
+        self.assertEqual(2, len({i['label'] for i in items}))
+        for item in items:
+            self.assertNotIn(item['updates']['demand_id'], item['label'])
         self.assertNotIn('demand_id', self.task.slots)
         self.task.slots['upload_role'] = 'source_demand'
         self.assertIsNotNone(await hydrate_sources(self.manager,self.state,reason='道路不匹配'))
-        self.assertIn('道路不匹配', self.task.interaction['text'])
+        self.assertIn('道路不匹配', self.task.interaction['diagnostic'])
         self.assertEqual('source_demand', self.task.interaction['role'])
         self.assertEqual(network['id'], self.task.slots['network_id'])
         self.assertEqual(2,self.task.slots['factor'])

@@ -13,7 +13,7 @@ from backend.infrastructure.sumo.network_query import _read_xml
 from backend.infrastructure.sumo.validation import NetworkValidationError, validate_network
 from backend.infrastructure.sumo.network_topology import external_edges, permits
 from backend.skill_runtime.edit_models import VEHICLE_CLASSES
-from backend.model.network_record import NetworkRecord
+from backend.persistence.models.network_record import NetworkRecord
 from .resources import network_view, owner_key
 
 

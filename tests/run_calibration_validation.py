@@ -30,7 +30,7 @@ async def main():
     source_bytes = source.read_bytes()
     report = {'source_sha256':hashlib.sha256(source_bytes).hexdigest(), 'cases':[]}
     for level in ('light','medium','heavy'):
-        result = await runtime.invoke('traffic-random-generation-skill',
+        result = await runtime.invoke('traffic-generation-skill',
             {'method':'random','traffic_level':level,'source_file':str(source),
              'source_sha256':report['source_sha256']}, root/level)
         data = result.metadata['validation']
