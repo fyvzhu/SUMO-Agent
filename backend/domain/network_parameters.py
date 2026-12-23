@@ -15,10 +15,10 @@ NEGATIVE = frozenset({'取消', '不', '否', '不生成', '不要生成'})
 
 
 def check_radius(value, message):
-    matches = re.findall(r"(?:半径(?:为|是|改为)?\s*[:：]?\s*|^\s*)([+−-]?\s*\d+(?:\.\d+)?)\s*(千米|公里|米|km|m)", message, re.I)
+    matches = re.findall(r"(?:半径(?:为|是|改为)?\s*[:：]?\s*|^\s*)([+−负-]?\s*\d+(?:\.\d+)?)\s*(千米|公里|米|km|m)", message, re.I)
     if matches:
         raw, unit = matches[-1]
-        expected = Decimal(raw.replace("−", "-").replace(" ", "")) / (1000 if unit.lower() in ("米", "m") else 1)
+        expected = Decimal(re.sub(r"\s+", "", raw.replace("−", "-").replace("负", "-"))) / (1000 if unit.lower() in ("米", "m") else 1)
         if expected <= 0:
             raise ValueError("原文半径非正，请用户提供正半径，不能代替用户改符号")
         if value is not None and expected != Decimal(str(value)):
@@ -59,9 +59,8 @@ def normalize_updates(updates):
                 raise ValueError(f'{key} 必须是数值') from exc
             if not math.isfinite(result[key]):
                 raise ValueError('数值必须有限')
-            if key in {'nx', 'ny', 'lanes'}:
-                if not result[key].is_integer():
-                    raise ValueError(f'{key} 必须是整数')
+            # StrictInt rejects fractions with a field location, so other valid inputs survive.
+            if key in {'nx', 'ny', 'lanes'} and result[key].is_integer():
                 result[key] = int(result[key])
         elif key == 'bbox':
             if isinstance(value, str):

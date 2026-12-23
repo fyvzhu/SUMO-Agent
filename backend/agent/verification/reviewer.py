@@ -9,11 +9,11 @@ from .models import Review, Conflict
 async def review(turn, stage, **facts):
     task = None if turn.terminal else turn.state.active_task
     data = dict(stage=stage, input=turn.event, active=project(task),
-                previous=turn.state.current_session().checkpoint.get('messages', [])[-4:],
+                previous=[] if task else turn.state.current_session().checkpoint.get('messages', [])[-4:],
                 unbound=turn.workspace.current_ids, events=turn.events,
                 eligible_roles={rid:turn.workspace.candidates(rid) for rid in turn.workspace.current_ids}
                                if task else {},
-                options=operation_names(task.skill) if task and task.skill else {},
+                operations=operation_names(task.skill) if task and task.skill else {},
                 **facts)
     if facts.get('queried') or facts.get('confirming') or turn.terminal or turn.committed:
         # A completed observation is a closed fact. Don't ask the auditor to
@@ -21,7 +21,10 @@ async def review(turn, stage, **facts):
         data = dict(stage='result', draft=facts['draft'], receipt=facts.get('receipt') or turn.event,
                     outcome='job_event' if turn.terminal else 'query_executed' if turn.queried
                     else 'awaiting_authorization' if turn.confirming else 'state_changed')
+    stage = data['stage']
     log = logger.bind(session_id=turn.state.current_session_id)
+    if stage == 'intent':
+        log.debug('[意图复核] event={} trigger={}', turn.event_id, facts['trigger'])
     try:
         # Only this read-only check may retry a timeout. The turn deadline
         # still applies, and no query, write or authorization is replayed.
@@ -30,7 +33,7 @@ async def review(turn, stage, **facts):
             try:
                 async with asyncio.timeout(18):
                     result = await turn.engine.agent._structured(
-                        {'user_message': dumps(data)}, Review, review_prompt())
+                        {'user_message': dumps(data)}, Review, review_prompt(intent=stage == 'intent'))
                 break
             except TimeoutError:
                 if attempt + 1 == attempts:
@@ -54,6 +57,8 @@ async def before_execution(turn, task, op):
         if task.kind.endswith('_edit'):
             raise Conflict('review_unavailable', [], [], 'stop')
         return
+    if decision.verdict in {'ambiguous_intent', 'ambiguous_resource'} and decision.evidence:
+        raise Conflict(decision.verdict, decision.affected_fields, decision.evidence, 'clarify_user')
     # Only explicit intent conflicts are reviewable here. Existence, aliases,
     # attachment binding and authorization are owned by the domain validators.
     if decision.verdict not in {'wrong_operation','wrong_skill','scope_mismatch','parameter_mismatch',
@@ -61,6 +66,11 @@ async def before_execution(turn, task, op):
         return
     if decision.verdict in {'scope_mismatch','parameter_mismatch'} and decision.affected_fields:
         fields = {k.rsplit('.',1)[-1] for k in decision.affected_fields}
+        if (op == 'edge_usage' and fields <= {'edge_ids', 'road_name'}
+                and task.constraints.get('edge_ids')
+                and task.constraints['edge_ids'] == task.slots.get('road_name')):
+            # This read-only demand query accepts an exact Edge ID in road_name.
+            return
         if fields <= {'network_id','demand_id','source_network','source_demand'}:
             return
     raise Conflict(decision.verdict, decision.affected_fields, decision.evidence,

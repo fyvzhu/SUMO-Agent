@@ -36,17 +36,14 @@ class DemandPolicy(PreparedPolicy):
             operation = updates.get(action, slots.get(action))
             if operation == 'adjust_vehicles' and {'origin','destination','begin','end'} & updates.keys():
                 updates[action] = 'adjust_od'
-            if slots.get(action) == 'adjust_vehicles' and updates.get(action) == 'adjust_od':
-                for key in FIELDS['adjust_vehicles']:
-                    if key in slots:
-                        updates.setdefault(key, slots[key])
             if updates.get('direction') == 'increase' and slots.get('vehicle_class') == 'all':
                 slots.pop('vehicle_class')
             if operation == 'scale_global' and 'road_name' in updates:
                 updates[action] = 'scale_local'
         if action in updates and slots.get(action) and updates[action] != slots[action]:
-            for key in FIELDS[slots[action]]:
+            for key in set(FIELDS[slots[action]]) - set(FIELDS[updates[action]]):
                 slots.pop(key, None)
+                task.constraints.pop(key, None)
         if action == 'traffic_edit_operation' and updates.get(action) not in (None, 'scale_local', 'scale_global'):
             slots.pop('factor', None)
         for kind in ('network','demand'):

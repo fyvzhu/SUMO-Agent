@@ -21,6 +21,9 @@ def capture(task, text):
         if field == 'edge_ids' and re.search(r'(?:ID|编号)\s*[:：为]?\s*[-\w.#]+\s*(?:、|和|及|与|,|，)\s*[-\w.#]+', text, re.ASCII):
             task.constraints.pop(field,None)
             continue
+        if found and re.search(r'不要查|不查|排除|忽略|而非|不是', text):
+            task.constraints.pop(field, None)
+            continue
         if len(found) == 1:
             task.constraints[field] = found[0]
             if field == 'lane_ids':
@@ -67,5 +70,12 @@ def validate_scope(task, op):
             raise Conflict('scope_mismatch',['lane_ids','edge_ids'], {'only_lane':lane})
     if op in ('edge_usage','reroute','scale_local','road_details','set_speed','set_permissions'):
         edge = constraints.get('edge_ids')
+        if edge and op in ('road_details', 'edge_usage') and not any(
+                slots.get(k) for k in ('lane_ids', 'edge_ids', 'road_name')):
+            # An exact ID is a query target, never authorization to edit.
+            if op == 'road_details':
+                slots['edge_ids'] = [edge]
+            else:
+                slots['road_name'] = edge
         if edge and not slots.get('lane_ids') and [edge] != (slots.get('edge_ids') or [slots.get('road_name')]):
             raise Conflict('scope_mismatch',['edge_ids','road_name'], {'requested_edge':edge})

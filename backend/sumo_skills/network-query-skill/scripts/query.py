@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -10,7 +11,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.infrastructure.sumo.network_query import NetworkCatalog  # noqa: E402
+from backend.infrastructure.sumo.query_execution import execute_query
+from backend.skill_runtime.query_models import QueryParameters, QueryRequest
 
 
 def _object(path: Path) -> dict:
@@ -20,33 +22,16 @@ def _object(path: Path) -> dict:
     return value
 
 
-def _catalog(source: dict) -> NetworkCatalog:
-    if set(source) - {'net_path', 'osm_path'} or not isinstance(source.get('net_path'), str):
-        raise ValueError('Source JSON requires net_path and optionally osm_path')
-    osm_path = source.get('osm_path')
-    if osm_path is not None and not isinstance(osm_path, str):
-        raise ValueError('osm_path must be a string or null')
-    return NetworkCatalog(Path(source['net_path']), Path(osm_path) if osm_path else None)
-
-
 def run(source: dict, parameters: dict) -> dict:
-    catalog = _catalog(source)
-    parameters = dict(parameters)
-    operation = parameters.pop('operation', 'summary')
-    operations = {'summary': catalog.summary, 'roads': catalog.search_roads,
-                  'road_details': catalog.road_details, 'junctions': catalog.search_junctions,
-                  'lanes': catalog.lane_details, 'connections': catalog.connections}
-    if operation == 'compare':
-        other = parameters.pop('other_source', None)
-        if parameters or not isinstance(other, dict):
-            raise ValueError('compare requires other_source only')
-        return catalog.compare(_catalog(other))
-    if operation not in operations:
-        raise ValueError('Unknown query operation')
-    try:
-        return operations[operation](**parameters)
-    except TypeError as exc:
-        raise ValueError('Invalid query parameters') from exc
+    """The CLI supplies trusted file paths, never a second operation vocabulary."""
+    if set(source) - {'net_path', 'osm_path', 'other_path'} or not source.get('net_path'):
+        raise ValueError('Source requires net_path and optionally osm_path, other_path')
+    request = QueryRequest.model_validate(parameters)
+    if request.other_network_id or (request.operation == 'compare') != bool(source.get('other_path')):
+        raise ValueError('Provide other_path in source only for compare')
+    query = QueryParameters(**request.model_dump(), source_file=source['net_path'],
+                            osm_file=source.get('osm_path'), other_file=source.get('other_path'))
+    return asyncio.run(execute_query(query))
 
 
 def main() -> int:

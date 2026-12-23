@@ -36,7 +36,7 @@ def skill_files():
             paths.extend((root / folder).rglob('*'))
         for path in paths:
             if (path.is_file() and path.resolve().is_relative_to(root)
-                    and path.suffix.lower() in {'.md', '.json', '.txt', '.csv', '.xml'}
+                    and path.suffix.lower() in {'.md', '.json', '.geojson', '.txt', '.csv', '.xml'}
                     and path.stat().st_size <= 32768):
                 docs[f'/skills/{name}/{path.relative_to(root).as_posix()}'] = path.read_text(encoding='utf-8-sig')
     logger.info('已挂载只读 Skill 文档 {} 份', len(docs))

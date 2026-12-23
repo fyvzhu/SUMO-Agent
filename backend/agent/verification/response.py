@@ -1,7 +1,7 @@
 """Check speech against the actual execution receipt, including terminal events."""
 import re
 
-from ..guidance import group
+from .intent import correction, uncertainty
 from .reviewer import review
 
 
@@ -78,28 +78,21 @@ async def check_draft(turn, text, shown):
             format_issue = 'use_ask_clarification'
         if not items and req and len(re.findall(r'^ *1[.、)）]', text, re.M)) > 1:
             return 'multiple_choice_groups'
-    risk = (terminal or turn.recovery.exhausted or turn.recovery.feedback
-            or not task and not turn.events and not turn.object
-            or task and (turn.workspace.current_ids or not req or items and group(task) == 'operation'))
-    if not risk:
+    risk = None if terminal else uncertainty(turn)
+    if not terminal and not risk:
         return format_issue
-    result = await review(turn, 'response', draft=text, visible=[i['label'] for i in shown],
-                          confirmed_snapshot=task.payload if turn.confirming else None,
+    result = await review(turn, 'intent', trigger=risk, draft=text, visible=[i['label'] for i in shown],
                           queried=turn.queried, committed=turn.committed, confirming=turn.confirming,
                           receipt=turn.receipt, exhausted=turn.recovery.exhausted)
     if not result or result.verdict == 'accept':
         return format_issue
-    if result.verdict == 'missing_task' and task:
-        return format_issue
-    if result.verdict == 'missing_binding' and not turn.files:
-        # An attachment with no eligible role must remain unbound. A semantic
-        # reviewer cannot turn a rejected file into a missing binding.
-        if not turn.workspace.current_ids or (task and not any(
-                rid not in turn.workspace.rejected and turn.workspace.candidates(rid)
-                for rid in turn.workspace.current_ids)):
-            return format_issue
-    if terminal and (not result.evidence or result.verdict not in
-                     ('unsupported_claim','scope_mismatch','parameter_mismatch')):
-        return None
-    turn.review_feedback = result.model_dump()
-    return 'revise_response' if terminal or turn.recovery.exhausted else result.verdict
+    if terminal:
+        if not result.evidence or result.verdict not in (
+                'unsupported_claim', 'scope_mismatch', 'parameter_mismatch'):
+            return None
+        turn.review_feedback = result.model_dump()
+        return 'revise_response'
+    issue = correction(turn, result)
+    if issue and turn.recovery.exhausted:
+        return 'revise_response'
+    return issue or format_issue

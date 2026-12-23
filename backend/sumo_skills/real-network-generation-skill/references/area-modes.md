@@ -27,6 +27,5 @@ zone_id, taz_id, taz, zone, id or Feature.id. Shapefile ZIP includes exactly one
 same-stem shp/shx/dbf/prj dataset. ZIP paths, symlinks, expansion sizes and geometry
 complexity are bounded. See backend/uploads/README.md for implementation limits.
 
-Examples are in ../assets/od_template.csv, ../assets/polygon_example.geojson and
-../assets/taz_example.geojson. Samples locate a small Beijing area; they are input
+Examples: [OD](../assets/od_template.csv), [polygon](../assets/polygon_example.geojson), [TAZ](../assets/taz_example.geojson). Samples locate a small Beijing area; they are input
 templates, not claims about official traffic-zone boundaries.

@@ -1,5 +1,5 @@
 """Business capabilities exposed to Deep Agents for the current turn."""
-from typing import Literal
+from typing import ClassVar, Literal
 from pydantic import Field, create_model
 
 from backend.agent.parameters import StrictPayload, slot_schema
@@ -18,8 +18,11 @@ class Select(StrictPayload):
     intent: Literal['continue', 'new', 'prerequisite']
 
 
-class Target(StrictPayload):
-    task_id: str
+def task_target(ids):
+    """Bind a unique target on the server. Only a real choice is a model input."""
+    if len(ids) == 1:
+        return create_model('CurrentTask', __base__=StrictPayload, task_id=(ClassVar[str], ids[0]))
+    return create_model('TaskChoice', __base__=StrictPayload, task_id=(Literal[tuple(ids)], ...))
 
 
 class Binding(StrictPayload):
@@ -49,9 +52,7 @@ def tools(turn):
     task = state.active_task
     if turn.transition and not turn.events:
         target = task if turn.transition == 'cancel_task' else state.paused_tasks[0]
-        command = create_model('TaskTransition', __base__=StrictPayload,
-                               task_id=(Literal[target.task_id], ...))
-        return {turn.transition: (command, '落实用户对指定任务的明确操作，沿用原任务编号')}
+        return {turn.transition: (task_target([target.task_id]), '落实用户对唯一目标任务的明确操作')}
     options = {
         'list_resources': (Empty, '查看当前会话资源与运行中的任务'),
         'list_files': (Empty, '列出当前会话已发送的附件，可在建立任务前使用'),
@@ -65,17 +66,19 @@ def tools(turn):
                                      '从 operations 选择与已读 Skill 和原文对应的操作。已知方式即使缺文件、'
                                      '缺参数也要选具体方式。仅在无法区分操作时用 undetermined'))))
         options['select_task'] = (selection, '选择已读技能。业务目标已定但方式待选时使用 undetermined，再 validate_task 获取候选。首次或续答用 continue，另开用 new，前置依赖用 prerequisite')
-    if state.paused_tasks and not turn.defer_resume:
-        options['resume_task'] = (Target, '按用户要求恢复指定任务')
+    resumable = turn.resumable()
+    if resumable:
+        options['resume_task'] = (task_target(resumable), '按用户要求恢复指定任务')
     if turn.running:
         options['cancel_job'] = (Job, '取消用户指定的正在运行的作业')
     if not task:
         return options
     spec = task_spec(task.kind)
     op = operation(task)
+    current = task_target([task.task_id])
     options.update(
-        suspend_task=(Target, '挂起当前任务，保存参数和输入'),
-        cancel_task=(Target, '取消当前未提交任务'),
+        suspend_task=(current, '挂起当前任务，保存参数和输入'),
+        cancel_task=(current, '取消当前未提交任务'),
         validate_task=(Empty, '保存已知输入后核验。按 requirements 区分候选、缺项与未绑定文件；仅 ready 或 authorized 表示相应条件满足'),
     )
     menu = presentation_schema(task)
@@ -105,7 +108,8 @@ def tools(turn):
         schema = slot_schema(task.kind, include=fields, exclude=excluded)
         if schema.model_fields:
             options['update_task'] = (schema, '只填写用户明确给出的业务参数，有效的旧字段不必重复提交')
-    evidence = sorted(available_tools(state))
+    # Completing a query must produce its checked receipt, even after a rejected call.
+    evidence = sorted(available_tools(state) - ({op} if not spec.supports_output_dir else set()))
     if evidence:
         schema = create_model('Inspection', __base__=StrictPayload, tool=(Literal[tuple(evidence)], ...))
         options['inspect'] = (schema, '读取已绑定资源上的客观事实，不修改数据')

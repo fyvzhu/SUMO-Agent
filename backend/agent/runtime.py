@@ -14,6 +14,7 @@ from backend.agent.tools.edit_preview import edit_preview
 from backend.skill_runtime.registry import task_spec
 from .harness import invoke
 from .turn import Turn
+from .recovery.progress import milestone
 from .progress import Progress
 
 
@@ -57,7 +58,7 @@ class Agent:
             if turn.confirming and task.output_mode == 'custom':
                 message.interaction['directory'] = task.slots['output_dir']
         if task:
-            task.history = (task.history + [dict(user=turn.goal, answer=text)])[-20:]
+            task.history = (task.history + [dict(user=turn.goal, answer=text, milestone=milestone(task))])[-20:]
             if turn.queried:
                 turn.state.end_active_task()
         if turn.events:

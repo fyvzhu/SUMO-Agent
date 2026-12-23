@@ -7,12 +7,19 @@ def digest(data):
     return sha256(json.dumps(data, default=str, sort_keys=True).encode()).hexdigest()
 
 
+def milestone(task):
+    """Compare business facts across turns, ignoring generated prose and request IDs."""
+    req = task.interaction
+    return digest([task.skill, task.slots, task.output_mode, task.resources, task.constraints,
+                   req.get('kind'), req.get('slot'), req.get('role'), req.get('questions'),
+                   {k: v['revision'] for k, v in task.observations.items()}])
+
+
 def revision(turn):
     task = turn.state.active_task
     return digest([turn.workspace.current_ids, turn.approved, turn.confirming, turn.ready,
                    turn.queried, [t.task_id for t in turn.state.paused_tasks],
-                   [task.task_id, task.skill, task.slots, task.output_mode, task.resources,
-                    {k:v['revision'] for k,v in task.observations.items()}] if task else None])
+                   [task.task_id, milestone(task)] if task else None])
 
 
 class ProgressTracker:
@@ -23,7 +30,8 @@ class ProgressTracker:
 
     def begin(self, turn, name, args):
         current = revision(turn)
-        signature = digest([current, name, args, sorted(turn.read) if name != 'read_file' else None])
+        guide = name == 'read_file' and str(args.get('file_path', '')).endswith('/SKILL.md')
+        signature = digest([current, name, args, None if guide else sorted(turn.read)])
         if current != self.last:
             self.failures.clear()
             self.last = current

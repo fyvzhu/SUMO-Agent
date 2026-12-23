@@ -60,7 +60,6 @@ class PrepareNetworkGeneration:
             task.slots.setdefault('include_pedestrians', False)
             task.slots.setdefault('network_name', 'real_network')
         normalize_directory(task.slots)
-        task.slots.pop('_retry_location', None)
         if task.slots.get('area_mode') == 'place_area' and not task.slots.get('_resolved_place'):
             try:
                 async with httpx.AsyncClient(timeout=settings.http_timeout_seconds,
@@ -71,8 +70,13 @@ class PrepareNetworkGeneration:
             except (ValueError, RuntimeError, httpx.HTTPError) as exc:
                 reason = str(exc).strip() or type(exc).__name__
                 logger.warning('地名范围解析失败 类型={} 原因={}', type(exc).__name__, reason)
-                task.slots['_retry_location'] = task.slots.pop('location')
                 task.slots.pop('bbox', None)
+                if not isinstance(exc, ValueError):
+                    # The upstream lookup has exhausted its own bounded retries.
+                    return ask(task, '地名服务不可用，已保留地点，可稍后重试',
+                               diagnostic=reason, retryable=True)
+                task.slots.pop('location', None)
+                task.parameter_sources.pop('location', None)
                 return ask(task, '地名解析失败',
                            slot='location', diagnostic=reason[:240])
         if task.slots.get('upload_id') and self.job_manager is not None:

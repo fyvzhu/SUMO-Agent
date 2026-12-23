@@ -1,6 +1,7 @@
 """One isolated turn. Actions return observations, never assistant prose."""
 import asyncio
 from copy import deepcopy
+from pydantic import ValidationError
 import re
 
 from backend.domain.task_context import TaskContext
@@ -16,12 +17,15 @@ from backend.domain.interaction import ask, numbered_choices
 from backend.domain.output_choice import output_gap, set_mode, directory_choice
 from backend.domain.network_parameters import check_radius, explicit_confirmation
 from backend.domain.source_selection import initial_sources, NETWORK_KEYS, DEMAND_KEYS, _reuse, _focus_ids
-from backend.skill_runtime.registry import task_spec
+from backend.skill_runtime.registry import NETWORK, task_spec
 from backend.service.attachments import AttachmentWorkspace
 from .guidance import numbered_reply
 from .recovery.policy import Recovery
+from .recovery.progress import milestone
+from .recovery.recovery_verifier import verify
 from .verification.decision import capture, check_interval, validate_scope
 from .verification.reviewer import before_execution
+from .verification.models import Conflict
 from .context_builder import requirements, operation, project
 
 
@@ -72,6 +76,7 @@ class Turn:
         self.events = []
         self.defer_resume = bool(re.search(
             r'(?:别|不要|不必|无需|不用|暂不|先不|禁止)\s*(?:再|自动|立即|马上|直接)?\s*(?:恢复|继续原任务)', self.text))
+        self.defer_resume |= bool(re.search(r'等我(?:通知|说|确认)|先别继续', self.text))
         self.transition = requested_transition(state, self.text) if not terminal and not self.defer_resume else None
         self.ready = self.committed = self.queried = False
         self.object = self.chart = self.visualization = None
@@ -82,6 +87,22 @@ class Turn:
                              and can_authorize(state))
         if not terminal and task and task.status == 'waiting_approval' and not self.approved:
             self.revoke()
+
+    @property
+    def stalled(self):
+        task = self.state.active_task
+        if not task or len(task.history) < 2:
+            return False
+        key = milestone(task)
+        return all(row.get('milestone') == key for row in task.history[-2:])
+
+    def resumable(self):
+        if self.defer_resume or self.terminal:
+            return []
+        explicit = re.search(r'恢复|继续|接着|重试', self.text) and not re.search(
+            r'能否|如何|怎么|[?？]|不继续|别继续', self.text)
+        return [t.task_id for t in self.state.paused_tasks if not t.waiting_job
+                and (t.status != 'deferred' or explicit)]
 
     async def receive(self):
         await self.workspace.receive()
@@ -98,12 +119,12 @@ class Turn:
     def save_inputs(self):
         state = self.state
         self._saved = deepcopy((state.active_task, state.paused_tasks, state.focused_object,
-                                self.events, self.workspace.current_ids, self.workspace.bound))
+                                self.events, self.workspace.current_ids, self.workspace.bound, self.read))
 
     def restore_inputs(self):
         state = self.state
         (state.active_task, state.paused_tasks, state.focused_object,
-         self.events, self.workspace.current_ids, self.workspace.bound) = self._saved
+         self.events, self.workspace.current_ids, self.workspace.bound, self.read) = self._saved
         if state.active_task:
             self.revoke()
             self.confirming = False
@@ -118,7 +139,11 @@ class Turn:
         task = self.state.active_task
         completed_query = self.queried
         self.revoke()
-        task.status = 'suspended'
+        self.read.discard(task.skill)
+        task.status = 'deferred' if self.defer_resume else 'suspended'
+        logger.bind(session_id=self.state.current_session_id, task_id=task.task_id).info(
+            '[任务切换] event={} skill={} status={}', self.event_id, task.skill,
+            'completed' if completed_query else task.status)
         if completed_query:
             self.state.end_active_task()
             self.queried = False
@@ -151,10 +176,30 @@ class Turn:
             dependency = arg.intent == 'prerequisite'
             if dependency and (not task or task_spec(kind).produces not in task_spec(task.kind).resources.values()):
                 raise ValueError('invalid_dependency')
-            if task:
+            repair = (task and not dependency and not self.queried and not task.history
+                      and not task.depends_on and any(
+                          r.get('issue') == 'wrong_skill' and r.get('event') == self.event_id
+                          and r.get('outcome') == 'pending' and r.get('skill') == task.skill
+                          for r in task.recovery_history))
+            if task and not repair:
                 self.suspend()
             new = TaskContext(kind=kind, skill=arg.name, objective=objective,
                               slots=initial_sources(self.state, task_spec(kind)))
+            if repair:
+                # Reclassify the uncommitted draft. Recheck file roles under the new contract.
+                new.task_id = task.task_id
+                new.objective = task.objective
+                new.recovery_history = task.recovery_history
+                for key, rid in list(self.workspace.bound.items()):
+                    if key[0] == task.task_id:
+                        self.workspace.bound.pop(key)
+                        if rid not in self.workspace.current_ids:
+                            self.workspace.current_ids.append(rid)
+                if task_spec(kind).supports_output_dir and task.output_mode:
+                    new.output_mode = task.output_mode
+                    if 'output_dir' in task.slots:
+                        new.slots['output_dir'] = task.slots['output_dir']
+                self.revoke()
             if dependency:
                 task.depends_on = new.task_id
             self.state.start_active_task(new)
@@ -163,6 +208,7 @@ class Turn:
         if task.skill != arg.name or any(task.slots.get(k) != v for k, v in fixed.items()):
             self.revoke()
             task.skill = arg.name
+        self.read.add(arg.name)
         self.apply({k: v for k, v in fixed.items() if task.slots.get(k) != v})
         logger.bind(session_id=self.state.current_session_id, task_id=task.task_id).info(
             '[Agent] 已选择任务 kind={} skill={} operation={}', kind, task.skill, op)
@@ -172,11 +218,10 @@ class Turn:
         task = self.state.active_task
         if not values:
             return
-        if 'radius_km' in values:
-            check_radius(values['radius_km'], self.text)
         spec = task_spec(task.kind)
         self.revoke()
         spec.rules.apply_updates(self.state, spec, values)
+        task.parameter_sources = {k: v for k, v in task.parameter_sources.items() if k in task.slots}
         capture(task, self.goal)
         for key in values.keys() & task.slots.keys():
             task.parameter_sources[key] = dict(event=self.event_id, kind='selection' if key in
@@ -198,7 +243,32 @@ class Turn:
                 values['network_id'] = focus[0]
             if reuse_demand and focus[1] and 'source_demand' in task_spec(task.kind).resources:
                 values.setdefault('demand_id', focus[1])
-        self.apply(values)
+        if 'radius_km' in values:
+            try:
+                check_radius(values['radius_km'], self.text)
+            except ValueError as error:
+                task.slots.pop('radius_km', None)
+                task.parameter_sources.pop('radius_km', None)
+                self.revoke()
+                self.apply({k: v for k, v in values.items() if k != 'radius_km'})
+                self.save_inputs()
+                raise Conflict('invalid_parameters', ['radius_km'], [str(error)]) from error
+        try:
+            self.apply(values)
+        except ValidationError as exc:
+            # Only independent network fields can be retained on a field-level rejection.
+            # A cross-field, source or schema conflict rolls the whole action back.
+            errors = exc.errors(include_input=False, include_url=False)
+            invalid = {e['loc'][0] for e in errors if e['loc']}
+            if (task.kind != NETWORK or not invalid or not invalid <= values.keys()
+                    or any(not e['loc'] for e in errors)):
+                raise
+            for key in invalid:
+                task.slots.pop(key, None)
+                task.parameter_sources.pop(key, None)
+            self.apply({k: v for k, v in values.items() if k not in invalid})
+            self.save_inputs()
+            raise
         return project(task)
 
     async def bind_files(self, role, resource_id):
@@ -336,18 +406,24 @@ class Turn:
         if name == 'bind_resource':
             return await self.bind_files(arg.role, arg.resource_id)
         if name in ('run_query','validate_task'):
-            return await self.validate(query=name == 'run_query')
+            result = await self.validate(query=name == 'run_query')
+            verify(self, result)
+            return result
         if name == 'submit_task':
             return await self.submit()
         if name == 'inspect':
             return self.observe(await execute(self.manager, state, arg.tool), arg.tool)
         if name == 'resume_task':
-            if not any(t.task_id == arg.task_id and not t.waiting_job for t in state.paused_tasks):
+            if arg.task_id not in self.resumable():
                 raise ValueError('unknown_paused_task')
             if task:
                 self.suspend()
             state.resumed_active_task(task_id=arg.task_id)
             self.events.append('resumed')
+            # A different foreground task may have changed the session focus.
+            state.focused_object = None
+            logger.bind(session_id=state.current_session_id, task_id=arg.task_id).info(
+                '[任务恢复] event={} 已恢复草稿，重新核验来源与授权', self.event_id)
             self.revoke()
             task = state.active_task
             if task.skill:

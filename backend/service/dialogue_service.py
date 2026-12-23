@@ -219,11 +219,12 @@ class DialogueService:
                     from dataclasses import replace
                     scoped = replace(state, active_task=parent, focused_object=None)
                     bind(scoped, record, expected, roles[0])
-                if not state.active_task and job['status'] == 'SUCCESS':
+                if not state.active_task and job['status'] == 'SUCCESS' and parent.status != 'deferred':
                     state.resumed_active_task(task_id=parent.task_id)
                     event['resumed'] = project(parent)
                 else:
-                    parent.status = 'suspended'
+                    if parent.status != 'deferred':
+                        parent.status = 'suspended'
                     event['suspended'] = project(parent)
             message = await engine.agent.run(engine, state, terminal=event)
             message.interaction = {**(message.interaction or {'kind':'job_result'}), 'job_id':job_id}

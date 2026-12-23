@@ -52,7 +52,6 @@ class NetworkPolicy:
                 task.resources.clear()
         if 'location' in updates or ('area_mode' in updates and updates['area_mode'] != task.slots.get('area_mode')):
             retained.pop('_resolved_place', None)
-            retained.pop('_retry_location', None)
         if descriptor and proposed.get('upload_id') == descriptor['id']:
             role = proposed['area_mode']
             task.resources.clear()

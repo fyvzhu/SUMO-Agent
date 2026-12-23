@@ -55,7 +55,8 @@ def project(task):
                 sources={k: v for k,v in task.parameter_sources.items() if k in task.slots},
                 repairs=task.recovery_history[-3:], parameters=task.slots, evidence=facts(task),
                 requirements=requirements(task), last_question=task.last_question,
-                history=task.history[-3:], objective=task.objective, waiting=bool(task.waiting_job))
+                history=[dict(user=row.get('user'), answer=row.get('answer')) for row in task.history[-3:]],
+                objective=task.objective, waiting=bool(task.waiting_job))
 
 
 def operation_names(name):
@@ -71,7 +72,7 @@ def context(turn):
                 suspended=[dict(task_id=t.task_id, skill=t.skill, goal=t.objective[:250],
                                 dependency=t.depends_on, status=t.status, waiting=bool(t.waiting_job)) for t in state.paused_tasks],
                 unbound=turn.workspace.current_ids,
-                resume_deferred=turn.defer_resume,
+                resume_deferred=turn.defer_resume, stalled=turn.stalled,
                 bindings={rid:turn.workspace.candidates(rid) for rid in turn.workspace.current_ids}
                          if state.active_task else {},
                 recovery=turn.recovery.feedback,

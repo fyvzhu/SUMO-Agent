@@ -46,6 +46,17 @@ class OperationsPolicy(PreparedPolicy):
             updates['query_action'] = 'compare'
         if 'other_network_id' in updates and task.slots.get('upload_role') == 'comparison_network':
             task.slots.pop('upload_role')
+        old = task.slots.get(spec.selector)
+        new = updates.get(spec.selector)
+        if new and old and new != old:
+            from backend.skill_runtime.operations import operations
+            methods = operations(task.kind)
+            for key in set(methods[old]['fields']) - set(methods[new]['fields']):
+                task.slots.pop(key, None)
+                task.constraints.pop(key, None)
+            if old == 'compare':
+                task.resources.pop('comparison_network', None)
+                task.slots.pop('upload_role', None)
         import json
 
         for key in ('new_edge_json', 'connections_json'):
@@ -93,6 +104,7 @@ class OperationsPolicy(PreparedPolicy):
                     task.slots.pop(key, None)
             if 'scope_all' not in updates:
                 task.slots.pop('scope_all', None)
-        if source_changed or 'edit_operation' in updates and updates['edit_operation'] != task.slots.get('edit_operation'):
-            task.slots.pop('new_lane_turn',None)
+        if source_changed:
+            task.constraints.clear()
+            task.slots.pop('new_lane_turn', None)
         self.commit_updates(state, updates)

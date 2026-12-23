@@ -21,9 +21,12 @@ def context_prompt(facts: str, *, has_task: bool, read: bool, final: bool) -> st
     return _templates.get_template("context.jinja2").render(facts=facts, has_task=has_task, read=read, final=final)
 
 
-@lru_cache(maxsize=1)
-def review_prompt() -> str:
-    return _templates.get_template("verification/review.jinja2").render()
+@lru_cache(maxsize=2)
+def review_prompt(*, intent: bool = False) -> str:
+    prompt = _templates.get_template("verification/review.jinja2").render()
+    if intent:
+        prompt += "\n" + _templates.get_template("verification/intent.jinja2").render()
+    return prompt
 
 
 @lru_cache(maxsize=1)

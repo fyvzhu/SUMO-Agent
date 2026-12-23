@@ -1,2 +1,6 @@
-核心实现位于 backend/infrastructure/sumo/network_edit.py；共享只读目录位于 network_query.py；共同处理模块位于 network_processing.py。
-使用 SUMO PlainXML 导出和 netconvert 重建，从而重新计算车道及路口依赖。只修复有依据的连接错误，不创建虚构道路桥接断开的地理区域。
+# 拓扑与方向
+
+- set_oneway 指定 A 和 -A 中只留 A 时，edge_ids 包含两条，keep_edge_ids 只含 A。未知反向编号应先查证。
+- set_connections 的 connections_json 逐项填写起止道路及车道下标。删除用 action=delete，新增用 add。
+- add_edge 的 new_edge_json 中明确采用直线才写 geometry="straight"。双向与每方向车道数分别核对。
+- crop 的 crop_edge_ids 表示保留集合。crop_bbox 是路网本地 XY 范围。拓扑变更需核对受影响的邻接道路和连接。
