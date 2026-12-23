@@ -26,7 +26,10 @@ async def random_demand(p,net,run,runtime,rng):
         rate=calibration['rates'][level]
     attempts = []
     lower = upper = None
-    for attempt in range(4):
+    # Signalized grids can switch sharply from moderate queues to spillback.
+    # Allow bisection near that transition within the configured trial budget.
+    attempts_limit = max(4, runtime.traffic_probe_limit) if level == 'heavy' and net.getTrafficLights() else 4
+    for attempt in range(attempts_limit):
         if (p.vehicle_count if p.vehicle_count is not None else rate*(p.end-p.begin)/3600)>runtime.traffic_max_vehicles:
             raise ValueError('随机需求超过本次车辆预算，请缩短时段或明确较低流率')
         raw, count = sampled_routes(p, pool, rate, run.work/f'unrouted-{attempt}.rou.xml',
@@ -62,7 +65,7 @@ async def random_demand(p,net,run,runtime,rng):
             if (metrics['speed_ratio'] >= .35 and
                     metrics['production_vkm_h'] >= .6 * calibration['peak_production_vkm_h']):
                 break
-        if attempt == 3:
+        if attempt + 1 == attempts_limit:
             break
         ranks = {'light':0, 'medium':1, 'heavy':2}
         if ranks[achieved] >= ranks[level]:

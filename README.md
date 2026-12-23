@@ -1,8 +1,8 @@
 ## SUMO Agent
 
-面向本地单用户的对话式 SUMO 路网生成应用。仓库根目录为 `SUMO Agent`，后端源码扁平放在 `backend/`，统一使用 Python 包名 `backend.*`；Vue 前端位于 `frontend/`，不再依赖电商服务。
+面向本地单用户的对话式 SUMO 交通仿真应用。仓库根目录为 `SUMO Agent`，后端源码扁平放在 `backend/`，统一使用 Python 包名 `backend.*`；Vue 前端位于 `frontend/`，不再依赖电商服务。
 
-当前支持真实路网和双向网格路网生成、路网查询与修改、车流生成与查询修改、文字与多附件联合发送、任务状态和取消、资源查看与下载。正式仿真运行、信号控制、指标计算和数字人暂未开放。
+当前支持真实路网和双向网格路网生成、路网查询与修改、车流生成与查询修改、文字与多附件联合发送、任务状态和取消、资源查看与下载。可在本机预览仿真、对比信号控制策略、查看分析报告和回放。
 
 ## 输入与执行链路
 
@@ -23,13 +23,25 @@ Agent 根据当前目标、附件和会话判断类型与范围。参数完整�
 
 模式参数互斥；半径必须大于 0，应用不设置下载面积或半径上限；不支持跨日期变更线或极点的范围。半径、多边形和交通分区等输入先解析为外包 bbox，不能宣称精确边界裁剪。上传文件限 10 MiB，GeoJSON 无 CRS 时默认 WGS84，显式 CRS 和 Shapefile 投影通过 pyproj 转换；无效、文件体积或复杂度超限的上传会明确拒绝，文件上传限制不代表下载区域限制。仅接受当前六种模式。
 
-简化路网仅收集 `nx×ny` 路口节点数、`road_length_m` 相邻路口间距和 `lanes` 每方向车道数。固定双向，横纵间距相同；内部默认速度 13.89 m/s、priority 路口，不额外询问单/双向、速度或信号灯。
+简化路网仅收集 `nx×ny` 路口节点数、`road_length_m` 相邻路口间距和 `lanes` 每方向车道数。固定双向，横纵间距相同，保留边界延伸道路。默认速度 13.89 m/s，使用 SUMO 原生 `traffic_light` 路口，无需选择是否启用信号灯。
 
 可选参数：`vehicle_classes` 默认 `["passenger"]`，支持 `passenger/bus/truck/bicycle/pedestrian`；`tls_type` 为 `static`（默认）或 `actuated`；`include_pedestrians` 默认 `False`；`network_name` 可省略，指定时只允许字母、数字、下划线和连字符，并排除 Windows 保留设备名。
 
+### 分析不同信号控制策略对交通拥堵的影响
+
+在聊天中附上同一场景的 `.net.xml` 和 `.rou.xml`，车流引用公交站时一并附上站点 `.add.xml`。也可以先下载真实路网或生成简化路网，再用自己的 OD 等输入生成车流，继续使用该会话的成果。路网需要包含信号控制器。
+
+> 使用刚生成的车流与配套路网，分析不同信号控制策略对交通拥堵的影响。比较 Fixed-Time 和 Max-Pressure，基准为 Fixed-Time，主指标为 ATT，仿真从 0 到 1800 秒，仅用随机种子 42，保存到默认目录。
+
+从[算法库](backend/infrastructure/sumo/signals/controllers.py)中选择至少两种策略。Fixed-Time 使用路网中各控制器首个配时方案的相位时长与偏移，Actuated 使用 SUMO 感应控制，Max-Pressure 通过 TraCI 按上下游排队差决策，缺少多个候选绿相位的控制器沿用固定配时。默认窗口为 0 至 3600 秒，默认种子为 42、52、62、72、82。核对运行次数、来源和输出位置后在对话中确认。
+
+同一场景对各策略使用相同输入、时间窗口及种子。ATT 和 AWT 分别为已到达车辆的平均行程和等待时间，AQL 为受控进口车道逐秒平均停车排队车辆数。完成率以计划车辆为分母，包含未能发车的需求。完成率低时，短途车辆可能占已到达样本的大多数。单种子无法估计跨种子波动。
+
+结果卡提供图表、PDF 报告及本机 SUMO GUI 回放。每个策略保存首个种子实际执行的信号序列，并复跑核对逐车出发、到达、行程和等待时间。输出目录还含逐次与汇总 CSV、Markdown 报告、实验 JSON 和回放配置。移动时请保留整套文件的相对位置。
+
 ### Agent 怎样决定下一步
 
-从[对话入口](backend/agent/dialogue.py)进入[模型上下文构建](backend/agent/context_builder.py)和[工具循环](backend/agent/runtime.py)。[统一注册表](backend/skill_runtime/registry.py)将六类任务关联到参数范围、资源角色和执行实现。模型通过[技能发现](backend/agent/skill_discovery.py)了解可用能力，后台作业按同一份注册信息分派。校验工具只检查任务条件，明确的查询工具执行只读操作。详细调用关系见[架构说明](项目代码编写思路.md)。
+从[对话入口](backend/agent/dialogue.py)进入[模型上下文构建](backend/agent/context_builder.py)和[工具循环](backend/agent/runtime.py)。[统一注册表](backend/skill_runtime/registry.py)将任务关联到参数范围、资源角色和执行实现。模型通过[技能发现](backend/agent/skill_discovery.py)了解可用能力，后台作业按同一份注册信息分派。校验工具只检查任务条件，明确的查询工具执行只读操作。详细调用关系见[架构说明](项目代码编写思路.md)。
 
 [主 Agent](backend/agent/harness.py) 使用 Deep Agents 的 create_deep_agent。LangGraph 负责模型与工具的循环，每轮最多 24 次工具尝试、2 次重规划，图的递归上限为 256，总超时 180 秒。[系统指令](backend/prompts/jinja2/system.jinja2) 按职责组合决策、澄清、操作复核、表达与[情境示例](backend/prompts/jinja2/examples/examples.jinja2)。[每轮上下文](backend/prompts/jinja2/context.jinja2) 单独注入会话事实。每轮使用独立内存检查点，结束时把最近 8 轮公开消息和任务计划随会话保存到 MySQL。中途退出时不能从尚未保存的模型步骤继续。已提交作业由后台独立跟踪。
 

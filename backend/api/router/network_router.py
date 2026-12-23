@@ -12,7 +12,10 @@ from backend.simulation.resources import public_metadata, safe_text
 from backend.skill_runtime.query_models import QueryRequest
 from backend.api.identity import validated_owner
 
+from .experiments import router as experiment_router
+
 router = APIRouter(prefix="/api", tags=["networks"])
+router.include_router(experiment_router)
 
 
 @router.post('/networks/{network_id}/visualization')
@@ -132,5 +135,7 @@ async def get_artifact(network_id: str, kind: str,
             return PlainTextResponse(safe_text(content, manager.workspace_root, limit=None), headers=headers)
         except (OSError, ValueError) as exc:
             raise HTTPException(404, "Artifact not found") from exc
+    if kind in {'report_pdf','chart'}:
+        return FileResponse(path,media_type='application/pdf' if kind=='report_pdf' else 'image/png')
     media = {'zones_geojson': 'application/geo+json', 'zones_shp': 'application/zip', 'zone_ids': 'text/csv'}
     return FileResponse(path, filename=path.name, media_type=media.get(kind, 'application/xml'))

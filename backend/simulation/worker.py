@@ -255,7 +255,12 @@ class Worker:
                                 progress=safe_text(stage, self.workspace_root)[:255], updated_at=datetime.utcnow()))
                             await session.commit()
                 options = ({'manifest_name': binding['manifest_name'], 'allow_existing_output': True} if binding else {})
-                if skill_name=='traffic-edit-skill':
+                if network_type=='experiment':
+                    from hashlib import sha256
+                    scope = sha256(f'{job.owner_id}/{session_id}'.encode()).hexdigest()
+                    options['experiment_cache'] = self.workspace_root/'cache'/'signals'/scope
+                    parameters.update(await self.scenario_files(stored_metadata['user_id'],session_id,parameters))
+                elif skill_name=='traffic-edit-skill':
                     parameters.pop('method')
                     parameters.update(await self.demand_files(stored_metadata['user_id'], session_id, parameters))
                 elif network_type=='traffic':
@@ -286,6 +291,8 @@ class Worker:
                     raise ValueError("Skill output was not validated")
                 artifacts = {}
                 required_kinds=('routes','metadata','log') if network_type=='traffic' else ('network','osm','metadata','log','poly')
+                if network_type == 'experiment':
+                    required_kinds = tuple(result.artifacts)
                 if network_type == 'real':
                     from .resources import ZONE_ARTIFACTS
                     required_kinds += tuple(k for k in ZONE_ARTIFACTS if k in result.artifacts)

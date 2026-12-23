@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 from functools import cache, cached_property
 from types import MappingProxyType
+from .signal_models import EXPERIMENT, PREVIEW, Experiment, Preview
 from .models import RealNetworkParameters, SimplifiedNetworkParameters
 from .traffic_models import METHOD_LABELS, TRAFFIC_SKILL, TrafficParameters
 
@@ -27,6 +28,9 @@ class GuideSpec:
 
 
 GUIDES = {
+    "simulation-run-skill": "guidance",
+    "simulation-analysis-skill": "guidance",
+    "simulation-report-skill": "guidance",
     "task-orchestration-skill": "orchestration",
     "file-analysis-skill": "guidance",
 }
@@ -156,6 +160,11 @@ def default_registry():
                                 DemandQuery, query_skill, read_only=True, task_kind='traffic_query'))
     registry.register(SkillSpec('traffic-edit-skill', '2.0.0',
                                 DemandEdit, edit_skill, task_kind='traffic_edit', job_key=('traffic', 'edit')))
+    from backend.infrastructure.sumo.signals.experiment import experiment, preview
+    registry.register(SkillSpec('signal-control-skill','1.0.0',Experiment,experiment,
+                                task_kind=EXPERIMENT,job_key=('experiment',None)))
+    registry.register(SkillSpec('simulation-visualization-skill','1.0.0',Preview,preview,
+                                read_only=True,task_kind=PREVIEW))
     registry._specs = MappingProxyType(registry._specs)
     registry._jobs = MappingProxyType(registry._jobs)
     return registry
@@ -185,6 +194,15 @@ def _task_specs():
     from backend.domain.operations_policy import OperationsPolicy
     from backend.domain.traffic_policy import TrafficPolicy
     from backend.domain.demand_policy import DemandPolicy
+    from backend.agent.tools.signals import PrepareScenario, RunScenario
+
+    for kind, fields in [(EXPERIMENT, ('strategies','baseline','primary','seeds','output_dir')),
+                         (PREVIEW, ('display_mode',))]:
+        yield TaskSpec(kind,'simulation_action',
+            ('simulation_action','network_id','network_reference','demand_id','demand_reference',
+             'upload_role','begin','end',*fields),
+            {'source_network':'network','source_demand':'demand','stops':'stops'},
+            DemandPolicy(),PrepareScenario,RunScenario,'experiment' if kind==EXPERIMENT else None)
 
     yield TaskSpec(
         id=NETWORK, selector='network_type', input_slots=tuple(sorted(PARAMETER_FIELDS)),

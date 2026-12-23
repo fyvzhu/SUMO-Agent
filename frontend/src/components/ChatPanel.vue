@@ -5,8 +5,9 @@ import userIcon from '../../../frontend_materials/用户.png'
 import { resourceLabel } from '../resources.js'
 import { renderMarkdown } from '../markdown.js'
 import AgentProgress from './AgentProgress.vue'
+import SignalResult from './SignalResult.vue'
 import DemandChart from './DemandChart.vue'
-const props = defineProps({ messages: Array, progress: Object, draft: String, userId: String, resourceLoading: Boolean, busy: Boolean, loading: Boolean, disabled: Boolean, error: String, failed: Object, attachments: { type: Array, default: () => [] }, attachmentError: String })
+const props = defineProps({ messages: Array, progress: Object, draft: String, userId: String, sessionId: String, resourceLoading: Boolean, busy: Boolean, loading: Boolean, disabled: Boolean, error: String, failed: Object, attachments: { type: Array, default: () => [] }, attachmentError: String })
 const emit = defineEmits(['update:draft', 'send', 'upload', 'remove', 'restage', 'retry', 'reload', 'refresh', 'user-change', 'preview'])
 const userDraft = ref(props.userId)
 watch(() => props.userId, (value) => { userDraft.value = value })
@@ -86,6 +87,7 @@ function submit(event) {
             </div>
             <code v-if="message.interaction?.directory" class="message-text">{{ message.interaction.directory }}</code>
 
+            <SignalResult v-if="message.interaction?.experiment" :data="message.interaction.experiment" :user="userId" :session="sessionId" />
             <DemandChart v-if="message.role === 'assistant' && message.chart" :chart="message.chart" />
               <div v-if="message.object && message.object.type !== 'job'" class="object-card"><span class="object-card-badge">{{ resourceLabel(message.object.type) }}</span><strong>{{ message.object.title || message.object.id }}</strong><details><summary>查看详情</summary><pre>{{ JSON.stringify(message.object, null, 2) }}</pre></details></div>
           </div>

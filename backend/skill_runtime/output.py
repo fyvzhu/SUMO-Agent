@@ -106,6 +106,9 @@ class OutputRun:
 
     def reserve(self, suffix, prefix):
         name = f'{prefix}_{self.stamp}{suffix}'
+        return self.named(name)
+
+    def named(self, name):
         if Path(name).name != name or (self.directory / name).exists():
             raise ValueError('禁止覆盖已有产物')
         path = self.work / name

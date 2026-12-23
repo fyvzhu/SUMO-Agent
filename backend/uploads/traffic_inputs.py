@@ -183,6 +183,7 @@ def partition_inputs(parts, allowed, *, proposals=None):
 
 
 XML_ROLES = {
+    'stops': {'busStop'},
     'zones': {'taz'},
     'od_matrix': {'tazRelation'},
     'turns': {'edgeRelation', 'toEdge'},

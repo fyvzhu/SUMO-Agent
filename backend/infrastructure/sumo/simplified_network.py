@@ -30,7 +30,7 @@ async def generate_simplified_network(parameters: SimplifiedNetworkParameters, o
         command = [str(binary), '--grid', '--grid.x-number', str(parameters.nx), '--grid.y-number', str(parameters.ny),
             '--grid.x-length', str(parameters.road_length_m), '--grid.y-length', str(parameters.road_length_m),
             '--grid.attach-length',str(parameters.road_length_m),
-            '--default.lanenumber', str(parameters.lanes), '--default.speed', '13.89', '--default-junction-type', 'priority',
+            '--default.lanenumber', str(parameters.lanes), '--default.speed', '13.89', '--default-junction-type', 'traffic_light',
             '--no-turnarounds', '--output-file', str(path)]
         with tempfile.TemporaryDirectory(prefix='sumo-netgenerate-') as temporary:
             log_path = Path(temporary) / 'netgenerate.log'
@@ -62,7 +62,7 @@ async def generate_simplified_network(parameters: SimplifiedNetworkParameters, o
             **report['statistics'], 'timezone': 'Asia/Shanghai', 'finished_at': datetime.now(timezone.utc).isoformat(),
             'artifacts': {'network': path.name}, 'netgenerate_binary': str(binary), 'netgenerate_command': command,
             'sumo_version': version.strip().splitlines()[0],
-            'defaults': {'bidirectional': True, 'speed_m_s': 13.89, 'junction_type': 'priority'}}
+            'defaults': {'bidirectional': True, 'speed_m_s': 13.89, 'junction_type': 'traffic_light'}}
         run.finish(metadata)
         path = run.directory / path.name
         return SkillResult({'network': path, 'metadata': run.manifest_path, 'log': run.manifest_path}, metadata)

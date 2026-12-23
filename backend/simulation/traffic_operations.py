@@ -95,6 +95,16 @@ class TrafficOperations:
             files[hash_key] = digest
         return files
 
+    async def scenario_files(self, owner, session_id, params):
+        files = await self.demand_files(owner,session_id,params)
+        if params.get('stops_id'):
+            data = await self.traffic_input_files(owner, {'stops':params['stops_id']}, session_id)
+            files['stops_file'] = data['stops']
+        poly = await self.artifact(owner,params['network_id'],'poly',session_id=session_id)
+        if poly:
+            files['poly_file'] = str(poly)
+        return files
+
     async def submit_demand_edit(self, owner, payload, request_id, session_id):
         from backend.skill_runtime.demand_models import DemandEdit
         data = dict(payload)

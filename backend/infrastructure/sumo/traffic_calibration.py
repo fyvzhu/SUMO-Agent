@@ -58,9 +58,15 @@ def select_attempt(attempts, level):
     return min(range(len(attempts)), key=distance)
 
 
-def valid_reference(metrics, entry_lanes):
+def valid_reference(metrics, entry_lanes, *, signalized=False):
+    # A single car can spend most of its time at a red light. Require observed
+    # discharge and sparse traffic before attributing stops to a signal cycle.
+    sparse_signal = (signalized and metrics['completed'] > 0
+                     and metrics['mean_accumulation'] <= entry_lanes
+                     and metrics['mean_depart_delay_s'] < 1
+                     and metrics['speed_ratio'] > 0)
     return (metrics['inserted']>0 and metrics['observed_vehicle_samples']>0
-            and metrics['waiting_to_depart']==0 and metrics['halting_fraction']<=.2
+            and metrics['waiting_to_depart']==0 and (metrics['halting_fraction']<=.2 or sparse_signal)
             and metrics['mean_queue_m']<=max(5,entry_lanes*1.5))
 
 
@@ -205,7 +211,7 @@ def cache_key(network_bytes, vehicle_class, tool_version, options, pool):
     return hashlib.sha256(network_bytes+b'\0'+content.encode()).hexdigest()
 
 
-def read_cache(directory, key):
+def read_checked_payload(directory, key):
     if directory is None:
         return None
     try:
@@ -216,7 +222,20 @@ def read_cache(directory, key):
         payload = record['payload']
         digest = hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False).encode()).hexdigest()
         if record['key'] != key or record['sha256'] != digest:
-            raise ValueError('Calibration cache checksum mismatch')
+            raise ValueError('Cache checksum mismatch')
+        return payload
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.warning('[仿真缓存] 校验失败，重新运行，原因 {}',exc)
+        return None
+
+
+def read_cache(directory, key):
+    payload = read_checked_payload(directory,key)
+    if payload is None:
+        return None
+    try:
         rates = payload['rates']
         if not all(isinstance(rates[k], (int,float)) and math.isfinite(rates[k]) and rates[k] > 0
                    for k in ('light','medium','heavy')):
@@ -309,7 +328,7 @@ async def measure(parameters, routes, directory, runtime, *, planned, begin=None
 
 
 async def calibrate(parameters, net, pool, run, runtime):
-    options = {'horizon':runtime.traffic_probe_seconds, 'probes':runtime.traffic_probe_limit,
+    options = {'reference':'signal-discharge-v1', 'horizon':runtime.traffic_probe_seconds, 'probes':runtime.traffic_probe_limit,
                'seed':parameters.seed, 'arrival_process':parameters.arrival_process,
                'max_vehicles':runtime.traffic_max_vehicles}
     random_mode = parameters.method == 'random'
@@ -358,7 +377,7 @@ async def calibrate(parameters, net, pool, run, runtime):
                         if random_mode and not metrics['observed_vehicle_samples']:
                             rate *= 2
                             continue
-                        if not valid_reference(metrics,entry_lanes):
+                        if not valid_reference(metrics,entry_lanes,signalized=bool(net.getTrafficLights())):
                             logger.warning('[容量标定] 发车率 {} 下未建立低负载基准，停驶比例 {:.3f}，将降低发车率。',rate,metrics['halting_fraction'])
                             rate/=4
                             continue

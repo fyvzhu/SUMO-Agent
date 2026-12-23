@@ -190,6 +190,8 @@ class DialogueService:
                 if record:
                     event['result'] = {key: record.get(key) for key in
                                        ('filename','type','nodes','edges','vehicle_count','metadata')}
+                    if record.get('type')=='experiment':
+                        event['result']['metadata'] = {'experiment':record['metadata']['experiment']}
             elif job['status'] == 'FAILED':
                 event['failure'] = job.get('diagnosis')
             from backend.domain.task_context import TaskContext
@@ -230,6 +232,10 @@ class DialogueService:
             message.interaction = {**(message.interaction or {'kind':'job_result'}), 'job_id':job_id}
             if job.get('directory') and job['status'] == 'SUCCESS':
                 message.interaction['directory'] = job['directory']
+            if record and record.get('type') in ('network','demand'):
+                message.interaction['produced'] = {record['type']:record['id']}
+            if record and record.get('type')=='experiment':
+                message.interaction['experiment'] = {**record['metadata']['experiment'],'id':record['id']}
             message.chart = job.get('chart')
             source.notifications.append(message)
             state._snapshot_session()

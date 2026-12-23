@@ -15,6 +15,8 @@ async def review(turn, stage, **facts):
                                if task else {},
                 operations=operation_names(task.skill) if task and task.skill else {},
                 **facts)
+    if 'resumed' in turn.events and turn.receipt.get('tool') and not turn.queried:
+        data['completed_query'] = turn.receipt
     if facts.get('queried') or facts.get('confirming') or turn.terminal or turn.committed:
         # A completed observation is a closed fact. Don't ask the auditor to
         # infer execution from earlier dialogue or compare internal resource IDs.

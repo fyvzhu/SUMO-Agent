@@ -33,6 +33,9 @@ def inconsistent_count(text, receipt):
 
 
 async def check_draft(turn, text, shown):
+    if turn.terminal and (turn.event.get('result') or {}).get('type') == 'experiment':
+        if re.search(r'\d+(?:\.\d+)?\s*(?:秒|分钟|辆|%|％|个百分点)|\d+\.\d+|\|', text):
+            return 'experiment_summary'
     if not text.strip() or _PRIVATE.search(text):
         return 'non_public_answer'
 
@@ -46,7 +49,7 @@ async def check_draft(turn, text, shown):
         if 'cancelled' not in turn.events and re.search(
                 r'(?:已(?:经)?(?:成功)?(?:帮[你您])?取消(?:了)?(?:当前|该|本次|这个)?(?:任务|操作)|任务已(?:经)?(?:被|成功)?取消)', text):
             return 'missing_transition'
-    if turn.queried:
+    if turn.queried or ('resumed' in turn.events and turn.receipt.get('tool')):
         mismatch = inconsistent_count(text, turn.receipt)
         if mismatch:
             turn.review_feedback = mismatch

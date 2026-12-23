@@ -33,6 +33,10 @@ const resources = computed(() => [
   ...networks.value.map(network => ({ ...network, type: 'network' })),
   ...traffic.value.map(item => ({ ...item, type: 'demand' })),
   ...trafficInputs.value,
+  ...messages.value.filter(m => m.interaction?.experiment).map(m => ({
+    type: 'signal_control', id: m.interaction.experiment.id, created_at: m.created_at,
+    session_id: selectedSession.value, parameters: m.interaction.experiment
+  })),
 ])
 const activeInteractionId = ref('')
 const attachments = ref([])
@@ -279,7 +283,7 @@ onUnmounted(() => { closeViewer();++epoch; controller?.abort(); clearInterval(po
 <template>
   <div class="workspace">
     <SessionPanel :sessions="sessions" :selected="selectedSession" :loading="sessionLoading" :error="sessionError" :disabled="!userId.trim()" :delete-disabled="busy || loading" @create="resetConversation" @select="selectSession" @delete="removeSession" />
-    <ChatPanel v-model:draft="draft" :progress="progress" :user-id="userId" :resource-loading="refreshing" :messages="messages" :attachments="attachments" :attachment-error="attachmentError" @remove="removeAttachment" @restage="stage" :busy="busy" :loading="loading" :disabled="!userId.trim() || !selectedSession || sessionLoading" :error="chatError" :failed="failed" @user-change="userId = $event" @refresh="refresh" @send="send" @upload="upload" @retry="retry" @reload="history" @preview="openViewer" />
+    <ChatPanel :session-id="selectedSession" v-model:draft="draft" :progress="progress" :user-id="userId" :resource-loading="refreshing" :messages="messages" :attachments="attachments" :attachment-error="attachmentError" @remove="removeAttachment" @restage="stage" :busy="busy" :loading="loading" :disabled="!userId.trim() || !selectedSession || sessionLoading" :error="chatError" :failed="failed" @user-change="userId = $event" @refresh="refresh" @send="send" @upload="upload" @retry="retry" @reload="history" @preview="openViewer" />
     <ResourcePanel :resources="resources" :categories="RESOURCE_TYPES" :busy="busy || loading || sessionLoading" :loading="refreshing" :error="resourceError" :downloading="downloading" :disabled="!userId.trim() || !selectedSession || sessionLoading" @send="sendResource" @download="download" @preview="openViewer" @bundle="viewBundle" />
     <NetworkViewer v-if="viewer" :user="userId.trim()" :session="selectedSession" :data="viewer.data" :descriptor="viewer.descriptor" :loading="viewer.loading" :error="viewer.error" @close="closeViewer" />
   </div>

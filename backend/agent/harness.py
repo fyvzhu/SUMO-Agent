@@ -17,7 +17,7 @@ from backend.infrastructure.logging import logger
 from .progress import Activity, action_title, outcome
 from backend.domain.output_choice import directory_choice
 from backend.prompts.loader import system_prompt, replanning_prompt
-from .context_builder import context, dumps, safe
+from .context_builder import context, dumps, safe, terminal_facts
 from .contracts import tools
 from .guidance import presentation
 from .verification.response import check_draft
@@ -46,7 +46,7 @@ class SumoMiddleware(AgentMiddleware):
         # Keep native skill descriptions and examples, refresh only the facts.
         system = request.system_message
         blocks = system.content if isinstance(system.content, list) else [system.content]
-        facts = dumps(turn.event) if turn.terminal else context(turn)
+        facts = terminal_facts(turn.event) if turn.terminal else context(turn)
         # A standalone directory selection and a signed approval are explicit user
         # actions. Require the model to record them before claiming any progress.
         task = turn.state.active_task
@@ -68,6 +68,8 @@ class SumoMiddleware(AgentMiddleware):
             blocks = [*blocks, {'type':'text','text':replanning_prompt()}]
         if 'resumed' in turn.events and task and task.skill:
             blocks = [*blocks, {'type':'text','text':skill_files()[f'/skills/{task.skill}/SKILL.md']}]
+        if turn.terminal and (turn.event.get('result') or {}).get('type') == 'experiment':
+            blocks = [*blocks, {'type':'text','text':skill_files()['/skills/simulation-report-skill/SKILL.md']}]
         instructions = [*blocks, {'type': 'text', 'text': facts}]
         for attempt in range(3):
             response = await handler(request.override(
@@ -133,6 +135,7 @@ class SumoMiddleware(AgentMiddleware):
                 choice = 'ask_clarification'
             guidance = {
                 'unexpected_tool': '当前只需依据已有事实回答。待确认快照请用户核对，不能自行确认或再调用工具。',
+                'experiment_summary': '实验结果卡已给出精确数字，用一段不带数字和表格的文字解释策略差异和适用限制。',
                 'invalid_media': '仅输出 Markdown 正文，图表和地图由已经核实的界面数据展示，不编造图片链接。',
                 'revise_response': '只修正与事实不符的内容。保留有效结论，不重复调用执行工具。',
                 'premature_confirmation': '尚无可授权快照，先核验实际缺口。',
@@ -232,7 +235,8 @@ async def invoke(model, turn, progress):
     # Task context already includes its own recent turns. Keep unrelated replies out
     # of the live graph, without removing them from the user's session history.
     prior = [] if state.active_task or turn.terminal or turn.transition == 'resume_task' else history
-    current = dumps(turn.event) if turn.terminal or turn.event.get('attachments') or not turn.goal else safe(turn.goal)
+    current = (terminal_facts(turn.event) if turn.terminal else
+               dumps(turn.event) if turn.event.get('attachments') or not turn.goal else safe(turn.goal))
     pinned = sorted(turn.read)
     if turn.files or turn.event.get('attachments'):
         pinned.append('file-analysis-skill')

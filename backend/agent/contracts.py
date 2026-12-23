@@ -87,7 +87,7 @@ def tools(turn):
     if numbered_reply(turn):
         options['choose_option'] = (Index, '仅接受用户实际回复且上一条消息中已列出的编号')
     roles = turn.workspace.roles()
-    if roles and (turn.files or state.current_session().attachments):
+    if roles and (turn.files or any(turn.workspace.candidates(rid) for rid in turn.workspace.entries)):
         binding = create_model('BindResource', __base__=Binding, role=(Literal[tuple(['auto', *roles])], ...))
         options['bind_resource'] = (binding, '用途明确后按角色绑定会话附件或输入路径；失败时保留原目标，核对文件与角色')
     if spec.supports_output_dir:
@@ -105,6 +105,13 @@ def tools(turn):
         if not turn.references and (turn.files or turn.message.attachments):
             # The model binds verified files by role, never by copying identifiers out of context.
             excluded.update({'network_id', 'other_network_id', 'demand_id','network_reference','demand_reference'})
+        if (spec.selector=='simulation_action' and task.slots.get('demand_id')
+                and not turn.references and not turn.message.attachments):
+            # The server resolves the current ROU's registered parent. A new
+            # reference is still possible by filename or an explicitly sent file.
+            excluded.update(('network_id','demand_id'))
+            if not any(ext in turn.text.lower() for ext in ('.net.xml','.rou.xml')):
+                excluded.update(('network_reference','demand_reference'))
         schema = slot_schema(task.kind, include=fields, exclude=excluded)
         if schema.model_fields:
             options['update_task'] = (schema, '只填写用户明确给出的业务参数，有效的旧字段不必重复提交')

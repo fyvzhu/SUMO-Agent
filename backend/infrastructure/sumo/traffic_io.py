@@ -91,6 +91,12 @@ def snap(net,x,y,parameters):
 def inspect_input(data,name,role):
     from backend.skill_runtime.traffic_models import ROLES
     from backend.uploads.parsing import MAX_UPLOAD_BYTES
+    if role == 'stops':
+        root = _xml_root(data,'公交站点')
+        if (root.tag!='additional' or not root.findall('busStop')
+                or any(e.tag not in {'additional','busStop','access','param'} for e in root.iter())):
+            raise ValueError('请提供只含公交站点的 additional 文件')
+        return {'format':'xml','records':len(root)}
     if role not in ROLES or not data or len(data)>MAX_UPLOAD_BYTES:raise ValueError('无效输入角色、空文件或文件过大')
     if data.lstrip(b'\xef\xbb\xbf \r\n\t').startswith(b'<'):
         root=_xml_root(data,'车流输入')

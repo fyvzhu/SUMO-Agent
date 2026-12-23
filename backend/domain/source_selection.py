@@ -53,8 +53,31 @@ def initial_sources(state, spec):
     """Called only when creating a task, never when restoring or continuing one."""
     if 'source_network' not in spec.resources or not state.pending_turn:
         return {}
-    if state.pending_turn.user_message.attachments:
+    message = state.pending_turn.user_message
+    text = message.text or ''
+    # An explicit recent-result reference may accompany an unrelated attachment (e.g. an OD CSV).
+    if not CHANGE.search(text):
+        match = re.search(r'(?:刚才?|上次)(?:完成|下载|生成|修改)(?:好|完)?的(车流|路网)', text)
+        if match:
+            kind = 'network' if match[1]=='路网' else 'demand'
+            role = 'source_'+kind
+            if role in spec.resources and not any(role in a.get('candidate_roles',[]) for a in message.attachments or []):
+                for turn in reversed(state.current_session().turns):
+                    for result in reversed(turn.notifications):
+                        resource = (result.interaction or {}).get('produced',{}).get(kind)
+                        if resource:
+                            return {kind+'_id':resource}
+    if message.attachments:
         return {}
+    if state.paused_tasks and not CHANGE.search(text):
+        net, demand = _reuse(text)
+        parent = state.paused_tasks[-1]
+        selections = {kind+'_id':parent.slots[kind+'_id'] for kind, requested
+                      in [('network',net),('demand',demand)]
+                      if requested and 'source_'+kind in spec.resources
+                      and kind+'_id' in parent.slots and 'source_'+kind in parent.resources}
+        if selections:
+            return selections
     focus = recent_selection(state)
     if not focus or CHANGE.search(state.pending_turn.user_message.text or ''):
         return {}

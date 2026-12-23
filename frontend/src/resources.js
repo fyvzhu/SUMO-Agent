@@ -19,7 +19,7 @@ const trafficLabels = {
 const inputLabels = {
   edge_od: 'Edge OD 数据', od_data: '经纬度 OD 数据', zones: '交通分区', od_matrix: '分区 OD 矩阵',
   inflows: '入口流量', turns: '转向比例', detectors: '检测器位置映射', counts: '检测器计数',
-  route_pool: '候选路线', gps: 'GPS 轨迹', source_demand: '源车流',
+  route_pool: '候选路线', gps: 'GPS 轨迹', source_demand: '源车流', stops: '公交站点',
 }
 export function inputLabel(input, parent) {
   if (input.type === 'network') return '源路网'
@@ -79,10 +79,11 @@ function inputsOf(item, index) {
   const files = []
   if (item.type === 'network') {
     files.push(find('network', params.parent_network_id), find('region_input', params.upload_id))
-  } else if (item.type === 'demand') {
+  } else if (item.type === 'demand' || item.type === 'signal_control') {
     files.push(find('network', params.network_id ?? params.parent_network_id))
     const demandId = params.demand_id ?? item.metadata?.source_demand_id
     files.push(find('demand', demandId) || upload('source_demand', demandId))
+    if (item.type === 'signal_control') files.push(upload('stops', params.stops_id))
     for (const [role, id] of Object.entries(params.inputs ?? {})) {
       files.push(role === 'route_pool' ? find('demand', id) || upload(role, id) : upload(role, id))
     }

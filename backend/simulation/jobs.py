@@ -51,7 +51,7 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
         parameters['session_id']=session_id
         explicit_output = parameters.pop('output_dir', None)
         network_type = parameters.get('network_type', 'real')
-        if network_type not in {'real', 'simplified', 'edited','traffic'}:
+        if network_type not in {'real', 'simplified', 'edited','traffic','experiment'}:
             raise ValueError('Unknown network type')
         def check(value):
             if isinstance(value, str) and (Path(value).is_absolute() or PureWindowsPath(value).is_absolute()):

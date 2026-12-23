@@ -34,13 +34,13 @@ def cancellation_requested(text):
     if re.search(r'(?:不|别|勿|无需|不用|不要|不必|怎么|如何|能否|可以)\s*(?:再|帮我)?\s*(?:取消|停止|终止|放弃)|[?？]', text):
         return False
     return bool(explicit_confirmation(text) is False or re.search(
-        r'(?:取消|停止|终止|撤销|放弃)(?:了|吧|掉)?(?:当前|本次|这个|之前的|这次|刚才的)?(?:任务|操作|作业|运行|生成|下载|修改|查询|执行|[。！!，,\s]|$)|算了|不做了',text))
+        r'(?:取消|停止|终止|撤销|放弃)(?:了|吧|掉)?(?:当前|本次|这个|之前的|这次|刚才的)?(?:(?:信号控制策略|信号控制|信号|仿真|拥堵)?(?:分析|对比|实验)|任务|操作|作业|运行|生成|下载|修改|查询|执行|[。！!，,\s]|$)|算了|不做了',text))
 
 
 def requested_transition(state, text):
     """Only unambiguous commands have a single eligible target."""
     if state.active_task and re.fullmatch(
-        r'(?:请|麻烦)?(?:帮我)?(?:先)?(?:取消|停止|终止|放弃)(?:当前|这个|本次|刚才的)?(?:任务|操作)?[吧。！!\s]*',
+        r'(?:请|麻烦)?(?:帮我)?(?:先)?(?:取消|停止|终止|放弃)(?:当前|这个|本次|刚才的)?(?:分析|实验|仿真)?(?:任务|操作)?[吧。！!\s]*',
         text.strip()
     ):
         return 'cancel_task'
@@ -229,10 +229,16 @@ class Turn:
 
     def update(self, values):
         task = self.state.active_task
+        if 'strategies' in values:
+            from backend.infrastructure.sumo.signals.controllers import user_selection
+            values['strategies'] = user_selection(task, self.text, values['strategies'])
         reuse_net, reuse_demand = _reuse(self.text)
         focus = _focus_ids(self.state.focused_object, pair=reuse_demand)
         for key in (*NETWORK_KEYS, *DEMAND_KEYS, 'other_network_id'):
             if not values.get(key):
+                continue
+            if key in ('network_id','demand_id') and values[key] == task.slots.get(key):
+                values.pop(key)
                 continue
             if str(values[key]) in self.references:
                 values[key] = self.references[values[key]]
@@ -428,7 +434,11 @@ class Turn:
             task = state.active_task
             if task.skill:
                 self.read.add(task.skill)
-            return dict(resumed=project(task), guide=task.skill)
+            result = dict(resumed=project(task), guide=task.skill)
+            if self.receipt.get('tool'):
+                result['completed_query'] = self.receipt
+                result['next_action'] = 'validate_task'
+            return result
         if name in ('suspend_task','cancel_task'):
             if arg.task_id != task.task_id:
                 raise ValueError('wrong_task')

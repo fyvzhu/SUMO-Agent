@@ -49,6 +49,8 @@ def presentation(task, args):
     labels = args.labels
     if not labels or not set(labels) <= items.keys() or len(labels) != len(set(labels)):
         raise ValueError('missing_or_duplicate_choices')
+    if task.interaction.get('slot')=='strategies' and labels != list(items):
+        raise ValueError('present_all_strategies_in_order')
     lines = re.findall(r'^ *(\d+)[.、)）] *(.+)$', args.markdown, re.M)
     if len(lines) != len(labels):
         raise ValueError('choice_count_mismatch')

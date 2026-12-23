@@ -7,12 +7,14 @@ from pathlib import Path, PureWindowsPath
 
 from sqlalchemy import select, func
 
+from backend.infrastructure.sumo.signals.controllers import REGISTRY
 from backend.infrastructure.artifacts import file_sha256
 from backend.persistence.models.network_record import NetworkRecord
 from backend.persistence.models.job_record import JobRecord
 
 ZONE_ARTIFACTS = ('taz', 'zones_geojson', 'zones_shp', 'zone_ids')
-ARTIFACT_KINDS = frozenset({"network", "osm", "poly", "metadata", "log", "routes", *ZONE_ARTIFACTS})
+ARTIFACT_KINDS = frozenset({*REGISTRY, *(k+'_tls' for k in REGISTRY), 'standard','real_world',
+                            'stops','report_pdf','chart',"network", "osm", "poly", "metadata", "log", "routes", *ZONE_ARTIFACTS})
 
 
 class JobConflictError(ValueError):
@@ -43,7 +45,11 @@ def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
     diagnosis = {}
     if row.status == 'FAILED':
         from backend.infrastructure.sumo.errors import failure_message
-        diagnosis['stage'] = failure_message(row.error)
+        if parameters.get('network_type') == 'experiment':
+            diagnosis['stage'] = '信号控制实验失败'
+            diagnosis['reason'] = (row.error or '请核对仿真输入及日志')[:350]
+        else:
+            diagnosis['stage'] = failure_message(row.error)
         if parameters.get('method') == 'detector':
             missing = re.fullmatch(r'ValueError: 候选路线池未覆盖 (\d+) 条正流量道路（([\w.#、+\-]{1,250})），请补充候选路线。', row.error or '')
             if missing:
@@ -81,6 +87,8 @@ def public_metadata(raw: dict) -> dict:
         return False
     allowed = ("nodes", "edges", "tls_count", "bbox", "validated", "background_supported", "vehicle_count", "begin", "end")
     result = {key: value for key, value in raw.items() if key in allowed and numeric(value)}
+    if 'experiment' in raw:
+        return {'experiment':raw['experiment'],'hashes':raw['hashes']}
     zones = raw.get('admin_zones')
     if isinstance(zones, dict) and zones.get('status') in ('ready', 'unavailable', 'failed'):
         info = {'status': zones['status']}
@@ -183,7 +191,7 @@ def network_view(row, finished_at=None) -> dict:
                 and not Path(raw_filename).is_absolute() else None)
     return {
         "id": row.id, "network_id": row.id, "job_id": row.job_id,
-        'type':'demand' if parameters.get('network_type')=='traffic' else 'network',
+        'type':'experiment' if parameters.get('network_type')=='experiment' else 'demand' if parameters.get('network_type')=='traffic' else 'network',
         'filename':filename, 'name':filename or parameters.get('network_name') or row.id,
         "status": row.status, "parameters": parameters,
         'session_id':parameters.get('session_id'),
@@ -212,6 +220,8 @@ class ResourceAccess:
             for row, finished_at in await session.execute(query):
                 params = json.loads(row.parameters_json)
                 if session_id is not None and params.get('session_id') != session_id:
+                    continue
+                if params.get('network_type') == 'experiment':
                     continue
                 if (params.get('network_type') == 'traffic') == (resource_type == 'traffic'):
                     result.append(network_view(row, finished_at))

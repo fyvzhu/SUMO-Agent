@@ -51,7 +51,8 @@ class SkillRuntime:
     async def invoke(self, skill_name: str, parameters: dict, output_dir: Path | None = None,
                      cancel_event: asyncio.Event | None = None,
                      progress: Callable[[str], Awaitable[None]] | None = None,
-                     manifest_name: str = "manifest.json", allow_existing_output: bool = False) -> SkillResult:
+                     manifest_name: str = "manifest.json", allow_existing_output: bool = False,
+                     experiment_cache: Path | None = None) -> SkillResult:
         from .registry import GuideSpec
         spec = self.registry.get(skill_name)
         if isinstance(spec, GuideSpec):
@@ -69,12 +70,16 @@ class SkillRuntime:
             raise ValueError('生成或修改 Skill 必须提供受控输出目录')
         output_options = ({"manifest_name": manifest_name, "allow_existing_output": allow_existing_output}
                           if allow_existing_output or manifest_name != "manifest.json" else {})
+        if skill_name == 'signal-control-skill':
+            output_options['cache'] = experiment_cache
         operation = asyncio.create_task(spec.execute(
             parsed, Path(output_dir) if output_dir is not None else None,
             self, manifest.version, progress, **output_options))
         cancellation = asyncio.create_task(cancel_event.wait()) if cancel_event is not None else None
         try:
             execution_timeout=(self.real_network_timeout_seconds if skill_name=='real-network-generation-skill' else self.timeout_seconds)
+            if skill_name == 'signal-control-skill':
+                execution_timeout *= len(parsed.strategies)*len(parsed.seeds)
             async with asyncio.timeout(execution_timeout):
                 if cancellation is not None:
                     done, _ = await asyncio.wait({operation, cancellation}, return_when=asyncio.FIRST_COMPLETED)

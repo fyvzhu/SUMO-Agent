@@ -20,7 +20,7 @@ async def source_record(manager, owner, session_id, role, resource_id):
         raise ValueError('请提供当前会话的有效路网和车流。')
     row = await manager.get_network(owner, resource_id, session_id=session_id)
     if row:
-        if (role == 'source_demand') != _is_demand(row):
+        if row.get('type') == 'experiment' or (role == 'source_demand') != _is_demand(row):
             raise ValueError('资源类型不匹配，请重新选择文件。')
     elif role == 'source_demand' and getattr(manager, 'upload_store', None):
         row = await asyncio.to_thread(manager.upload_store.get_input, owner, resource_id, session_id)
