@@ -3,6 +3,7 @@
 import asyncio
 from backend.domain.resources import ResourceRef, record_binding, resource_aliases
 from backend.infrastructure.logging import logger
+from backend.domain.validation import InputError
 from backend.skill_runtime.operation_labels import field_name
 FILE_MODES = frozenset({'polygon', 'od_extent', 'taz_extent'})
 
@@ -42,11 +43,11 @@ def bind(state, record, kind, role):
     if record.get('session_id') and record['session_id'] != state.current_session_id:
         raise ValueError('资源不属于当前会话。')
     if kind in FILE_MODES and kind not in record.get('available_modes', ()):
-        raise ValueError('文件与当前区域用途不匹配。')
+        raise InputError('E08','unexpected_region',[role],'文件与当前区域用途不匹配。')
     if spec.resources.get(role) != kind or (
         record.get('type') == 'demand_input' and record.get('role') != role
     ):
-        raise ValueError('当前任务不接受该文件。')
+        raise InputError('E08','unexpected_role',[role],'当前任务不接受该文件。')
     ref = ResourceRef.from_record(record, kind, state.current_session_id)
     if kind == 'network':
         if role == 'comparison_network':

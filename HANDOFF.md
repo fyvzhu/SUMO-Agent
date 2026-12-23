@@ -17,7 +17,7 @@
 2. `read_skill` 读取被选中 Skill 的 SKILL.md 正文，限定 references/assets 的文本类型与大小（单文件 32768 字节），不执行文档代码。`choose_operation` 处理多操作选择与补充材料，`scope`、`schema.py::slot_schema(..., include=...)` 仅为当前操作生成可写参数。真实路网说明精简至 `backend/sumo_skills/real-network-generation-skill/SKILL.md`，运行细节迁入 `references/runtime.md`。不能把它当成对整个目录的任意读写权限。
 3. `_structured` 通过 LangChain function_calling 严格结构化输出，动态追问或提交，校验反馈有界（最多两次尝试）。`make_plan` 形成内部命令。已去掉旧 `build_decision_schema`、`decision_to_plan` 及相关旧结构。`specialist.py::review_plan` 复核仅接收允许字段，路网生成不经这一复核。后续还收紧了车流生成方法的参数范围，尚未做车流实测。
 4. `backend/plan/turn_plan.py` 的 `TaskTurnPlan.question`、`backend/engine/dialogue_engine.py` 中围绕 `run_with_paths` 设置并重置的澄清上下文、`backend/plan/agent.py` 共同衔接动态追问与已有渲染。`backend/service/path_inputs.py` 与 `area_files` 处理区域文件、当前轮与继续任务的区别。文件提示、确认及执行结果仍有程序生成内容。模型无法代替用户确认写入。
-5. `check_radius` 对照本轮原文检查带符号的半径和单位换算，不能将 -300 米擅自变成 0.3 公里。此项只覆盖特定参数，尚无全字段跨轮一致性保证。校验失败反馈后可继续澄清，合法提交进入预览与服务端确认，之后由 Skill 执行、检查产物。避免因辅助字段或测试脚本预排轮数误拦合法任务。
+5. `backend/domain/quantities.py` 按目标字段提取有符号的数值并换算。下载半径 300 米用 0.3 公里，查询半径 0.3 公里用 300 米，负值保留符号交给范围校验。`parameter_sources` 保存明确输入的证据，支持的字段见该模块。校验失败反馈后可继续澄清，合法提交进入预览与服务端确认，之后由 Skill 执行、检查产物。避免因辅助字段或测试脚本预排轮数误拦合法任务。
 
 ## 测试证据和边界
 

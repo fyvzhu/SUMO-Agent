@@ -14,6 +14,7 @@ from itertools import chain, count
 from .traffic_common import conditional_poisson
 from pathlib import Path
 
+from backend.domain.validation import combination, InputError
 from backend.infrastructure.logging import logger
 from .traffic_catalog import CLASS_NAMES, DemandCatalog, load_catalog, match_road, permission_error
 from .traffic_common import load_sumo_lib
@@ -38,13 +39,15 @@ def _targets(current, mix):
     for item in mix:
         kind = _kind(item.get('vehicle_class'))
         pct = Fraction(str(number(item.get('percentage'), '车型百分比')))
-        if kind in shares or pct < 0 or pct > 100:
-            raise ValueError('车型不可重复，比例须在 0% 至 100% 之间。')
+        if kind in shares:
+            raise combination('duplicate_class', ['vehicle_mix'], '车型不可重复，比例须在 0% 至 100% 之间。')
+        if pct < 0 or pct > 100:
+            raise InputError('E05', 'invalid_share', ['vehicle_mix'], '比例须在 0% 至 100% 之间。')
         shares[kind] = pct
     remaining = 100 - sum(shares.values())
     other = {kind: size for kind, size in current.items() if kind not in shares}
     if remaining < 0 or (remaining and not other):
-        raise ValueError('车型占比总和须为 100%，不足的部分只能分给未指定的已有车型。')
+        raise combination('mix_total', ['vehicle_mix'], '车型占比总和须为 100%，不足的部分只能分给未指定的已有车型。')
     total_other = sum(other.values())
     for kind, size in other.items():
         shares[kind] = remaining * size / total_other

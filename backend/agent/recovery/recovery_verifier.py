@@ -20,11 +20,23 @@ def verify(turn, result):
             fixed = task.skill != item['skill'] and bool(operation(task))
         elif issue == 'wrong_operation':
             fixed = bool(operation(task)) and operation(task) != item['operation']
-        elif issue == 'invalid_parameters':
-            fixed = bool(fields) and fields <= task.slots.keys() and not fields.intersection(missing)
-        elif item['tool'] == 'bind_resource':
-            fixed = not requirements.get('role') and any(
-                (task.task_id, role) in turn.workspace.bound for role in task.resources)
+        elif item.get('category') or issue == 'invalid_parameters' or item['tool'] == 'bind_resource':
+            # A successful check must cover this operation and these exact roles/fields.
+            if not (result.get('ready') or result.get('tool')) or item.get('operation') != operation(task):
+                continue
+            if item['tool'] == 'bind_resource' or item.get('category') in ('E08','E09','E10'):
+                available = {*task.resources, *task.slots.get('inputs', {})}
+                if item.get('category') == 'E10':
+                    available.update(task.slots)
+                fixed = bool(fields) and fields <= available
+            elif item.get('detail_code') == 'conflicting_quantities':
+                fixed = len(fields & task.slots.keys()) == 1
+            else:
+                fixed = bool(fields) and fields <= task.slots.keys() and not fields.intersection(missing)
+                if item.get('category') == 'E06':
+                    fixed = fixed and all(
+                        task.parameter_sources.get(k, {}).get('normalized_value') == task.slots[k]
+                        for k in fields)
         else:
             continue
         if fixed:

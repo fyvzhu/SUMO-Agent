@@ -4,61 +4,13 @@ from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 import math
 
+from . import demand_map
+from .metrics_visualization import distribution, item as chart_item
 from .traffic_catalog import CLASS_NAMES, match_road
 
 
-_MAP_EDGES = 180
 _MAX_BINS = 96
 _TURN = {"l": "左转", "s": "直行", "r": "右转", "t": "掉头"}
-
-
-def _sample(values, count):
-    if len(values) <= count:
-        return values
-    return [values[round(i * (len(values) - 1) / (count - 1))] for i in range(count)]
-
-
-def _item(label, count):
-    return {"label": label if len(label) <= 100 else label[:99] + "…", "count": count}
-
-
-def _map(net, kind, title, rows):
-    """Crop to the selected area. Coordinates are north-up in a 440 × 220 SVG."""
-    if not rows:
-        return None
-    items = [{**_item(label, count), "points": _sample(points, 8)} for label, count, points in rows]
-    xs, ys = zip(*(point for item in items for point in item["points"]))
-    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-    scale = min(376 / max(max(xs) - min(xs), 1), 168 / max(max(ys) - min(ys), 1))
-
-    def project(points):
-        return [[round(220 + (x - cx) * scale, 1), round(110 - (y - cy) * scale, 1)]
-                for x, y in points]
-
-    for item in items:
-        item["points"] = project(item["points"])
-    nearby = []
-    for edge in net.getEdges():
-        if edge.getID().startswith(":"):
-            continue
-        shape = edge.getShape()
-        if any(abs(x - cx) * scale <= 220 and abs(y - cy) * scale <= 110 for x, y in shape):
-            nearby.append(shape)
-    return {"kind": kind, "title": title, "items": items,
-            "context": [project(_sample(shape, 5)) for shape in _sample(nearby, 140)]}
-
-
-def _edges(net, kind, title, counts):
-    if len(counts) > _MAP_EDGES:
-        title += f"（显示数量最多的 {_MAP_EDGES} 段）"
-    rows = [(eid, count, net.getEdge(eid).getShape()) for eid, count in counts.most_common(_MAP_EDGES)]
-    return _map(net, kind, title, rows)
-
-
-def _od_map(net, pairs):
-    rows = [(f"{a} → {b}", n, [net.getEdge(a).getShape()[0], net.getEdge(b).getShape()[-1]])
-            for (a, b), n in pairs]
-    return _map(net, "od", "计划起终点连线（示意）", rows)
 
 
 def _path_note(vehicles):
@@ -70,7 +22,7 @@ def _type_list(counts, limit=10):
     top = counts.most_common(limit)
     if len(counts) > limit:
         top.append(("其他", counts.total() - sum(n for _, n in top)))
-    return [_item(label, n) for label, n in top]
+    return [chart_item(label, n) for label, n in top]
 
 
 def _seconds(value):
@@ -104,7 +56,7 @@ def _vehicle_total(net, vehicles):
         lines.append("- 暂无完整的计划路线可供统计")
     if note := _path_note(vehicles):
         lines.append(f"- {note}")
-    return "\n".join(lines), _edges(net, "heatmap", "各路段计划途经车辆数", edges)
+    return "\n".join(lines), demand_map.edges(net, "heatmap", "各路段计划途经车辆数", edges)
 
 
 def _types(vehicles):
@@ -128,7 +80,7 @@ def _types(vehicles):
             label = f"{names[key]}（{key}）" if key in names else f"{key} "
             percent = f"{100 * count / total:.2f}".rstrip("0").rstrip(".")
             lines.append(f"- {label}{count} 辆，占比 {percent}%")
-    return "\n".join(lines), {"kind": "donut", "title": "计划车型占比", "items": items}
+    return "\n".join(lines), distribution("donut", items)
 
 
 def _departures(vehicles, interval):
@@ -157,11 +109,11 @@ def _departures(vehicles, interval):
         grouped[(bucket - first) // stride] += n
     if stride > 1:
         text += f"图中每 {stride} 个时段合并显示。"
-    items = [_item(f"{_seconds(i * step)}–{_seconds(min(i + stride, last + 1) * step)}", grouped[k])
+    items = [chart_item(f"{_seconds(i * step)}–{_seconds(min(i + stride, last + 1) * step)}", grouped[k])
              for k, i in enumerate(range(first, last + 1, stride))]
     if 1 < len(items) <= 12:
         text += "\n" + "、".join(f"{item['label']} 秒 {item['count']} 辆" for item in items) + "。"
-    return text, {"kind": "bars", "title": "分时段计划发车量（秒）", "items": items}
+    return text, distribution("bars", items)
 
 
 def _od(net, vehicles):
@@ -177,7 +129,7 @@ def _od(net, vehicles):
     if len(counts) > len(pairs):
         lines.append("以下为车辆数最多的 10 组。")
     lines.extend(f"{a} → {b}　{n} 辆" for (a, b), n in pairs)
-    return "\n".join(lines), _od_map(net, pairs)
+    return "\n".join(lines), demand_map.od_map(net, pairs)
 
 
 def _usage(catalog, vehicles, road):
@@ -190,7 +142,7 @@ def _usage(catalog, vehicles, road):
             total += 1
             counts.update(matched)
     text = f"{road} 匹配 {len(ids)} 个路段。有明确路线的车辆中，计划途经该道路的共 {total} 辆，同车只计一次。"
-    return text + _path_note(vehicles), _edges(catalog.net, "edge", "所选路段及计划途经车辆数", counts), total
+    return text + _path_note(vehicles), demand_map.edges(catalog.net, "edge", "所选路段及计划途经车辆数", counts), total
 
 
 def _route(net, vehicles, identifier):
@@ -201,11 +153,9 @@ def _route(net, vehicles, identifier):
     text = f"车辆 {v.id}（{v.type_id}，{v.vclass}）计划发车 {depart}。"
     if not v.edges:
         return (text + f"只指定了起终点 {v.origin} → {v.destination}，尚未确定途经路线。",
-                _od_map(net, [((v.origin, v.destination), 1)]))
+                demand_map.od_map(net, [((v.origin, v.destination), 1)]))
     text += f"计划路线共 {len(v.edges)} 段。\n" + " → ".join(v.edges)
-    title = "计划行驶路线" + ("（抽样显示）" if len(v.edges) > _MAP_EDGES else "")
-    rows = [(eid, 1, net.getEdge(eid).getShape()) for eid in _sample(v.edges, _MAP_EDGES)]
-    return text, _map(net, "route", title, rows)
+    return text, demand_map.route(net, v.edges)
 
 
 def _approach(edge):
@@ -244,9 +194,9 @@ def _turns(net, vehicles, junction, approach):
     text = f"路口 {junction} {approach}计划通过 {total} 车次。"
     if not total:
         return text + "没有可统计的转向。" + _path_note(vehicles), None
-    items = [_item(name, counts[name]) for name in (*_TURN.values(), "未分类") if counts[name]]
+    items = [chart_item(name, counts[name]) for name in (*_TURN.values(), "未分类") if counts[name]]
     text += "、".join(f"{i['label']} {i['count']} 车次（{i['count']/total:.1%}）" for i in items) + "。"
-    return text + _path_note(vehicles), {"kind": "turns", "title": "计划转向占比", "items": items}
+    return text + _path_note(vehicles), distribution("turns", items)
 
 
 def query_demand(catalog, options: dict) -> dict:

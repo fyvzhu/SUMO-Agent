@@ -33,6 +33,13 @@ class Recovery:
         entry = dict(tool=name, issue=code, action=report['recommended_action'], stage=stage,
                      skill=task.skill, operation=operation(task), fields=report.get('affected_fields', []),
                      outcome='pending', event=turn.event_id)
+        if report.get('category'):
+            entry.update(category=report['category'], detail_code=report['detail_code'])
+            logger.bind(session_id=turn.state.current_session_id, task_id=task.task_id).info(
+                '[校验] event={} stage={} category={} reason={} fields={}', turn.event_id,
+                stage, entry['category'], entry['detail_code'], entry['fields'])
+            if task.recovery_history and task.recovery_history[-1] == entry:
+                return
         task.recovery_history = (task.recovery_history + [entry])[-8:]
 
     def reject(self, turn, name, error):

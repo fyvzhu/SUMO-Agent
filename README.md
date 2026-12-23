@@ -69,7 +69,11 @@ Agent 根据当前目标、附件和会话判断类型与范围。参数完整�
 
 写入任务经用户确认后按以下路径执行。`提交工具 → MySQL 持久 Job → 本进程 async worker → 受控 SkillRuntime → netconvert 或 netgenerate → 共用验证`。两个独立技能是 `real-network-generation-skill` 和 `simplified-network-generation-skill`。加载器读取 `SKILL.md` 的 YAML frontmatter，独立 `skill.yaml` 已移除；执行函数仍由受控注册表映射，元数据不能导入任意代码。`scripts/` 提供 CLI 入口，`references/` 和 `assets/` 按需存放说明与输入示例。
 
-`network-visualization-skill` 提供只读路网图、精确目标高亮和实际修改前后差异；网页支持缩放、移动、点击道路、车道/连接图层和 PNG 导出。修改确认消息绑定会话、任务、计划及源文件版本。真实路网默认下载包含道路与建筑、水域等要素的OSM，用同一份OSM依次生成NET/POLY并验证共同加载，不询问是否生成背景。不使用背景缓存或第二次背景下载；任务等待本地背景转换，失败时保留合格道路并明确提示。后续查看/仿真时可选择是否显示背景。查看包不自动加载车流。
+车流查询和修改复用同一个结果卡片入口 `DemandChart.vue`。热力图、指定路段、计划路径与 OD 示意连线由 `DemandMap.vue` 展示。车型、时段、转向及修改前后占比由 `MetricsChart.vue` 展示，说明见 [metrics-visualization-skill](backend/sumo_skills/metrics-visualization-skill/SKILL.md)。两类图直接使用业务数据，用户不需要单独选择绘图任务。
+
+[参数换算](backend/domain/quantities.py)按操作使用标准单位。下载路网时半径 300 米记为 0.3 公里，道路查询时同样的半径记为 300 米。明确更正后重新核验并等待确认。[校验反馈](backend/domain/validation.py)记录类型格式 E04、范围 E05、原文换算 E06、组合冲突 E07、文件用途 E08、内容质量 E09 及跨资源匹配 E10。缺少必需输入时继续按当前任务澄清。
+
+`map-visualization-skill` 提供只读路网图、精确目标高亮和实际修改前后差异；网页支持缩放、移动、点击道路、车道/连接图层和 PNG 导出。修改确认消息绑定会话、任务、计划及源文件版本。真实路网默认下载包含道路与建筑、水域等要素的OSM，用同一份OSM依次生成NET/POLY并验证共同加载，不询问是否生成背景。不使用背景缓存或第二次背景下载；任务等待本地背景转换，失败时保留合格道路并明确提示。后续查看/仿真时可选择是否显示背景。查看包不自动加载车流。
 
 Loguru 同时输出终端stdout与 `backend/log/app.log`（UTF-8，默认10 MB轮转、保留7天）。进程、请求、任务和会话编号可关联长链路，下载/转换成功及失败记录包含真实原因和调用位置。配置见 `.env.example` 的 `LOG_*`、`BACKGROUND_TIMEOUT_SECONDS`、`REAL_NETWORK_TIMEOUT_SECONDS`。测试使用独立日志目录，避免与服务争用轮转文件；仅经SUMO加载检查的背景可发布。
 

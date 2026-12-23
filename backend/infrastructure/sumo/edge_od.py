@@ -1,5 +1,6 @@
 """Edge OD rows shared by confirmation and native SUMO flow generation."""
 from dataclasses import dataclass
+from backend.domain.validation import InputError
 from .traffic_io import number, require, table
 
 
@@ -22,7 +23,9 @@ def read_edge_od(path, request, has_edge):
             origin, destination = row['origin_edge'], row['destination_edge']
             for edge in (origin, destination):
                 if edge.startswith(':') or not has_edge(edge):
-                    raise ValueError(f'路网中找不到可用的 Edge ID「{edge}」')
+                    raise InputError('E10', 'unknown_edge', ['edge_od'],
+                                     f'Edge OD CSV 第{line}行：路网中找不到可用的 Edge ID「{edge}」',
+                                     evidence={'row':line,'edge':edge})
             if 'begin' in row or 'end' in row:
                 require(row, ['begin', 'end'])
             begin = number(row.get('begin', request.begin), '开始时间')
@@ -42,8 +45,11 @@ def read_edge_od(path, request, has_edge):
                 if value <= 0:
                     raise ValueError('rate_vph 必须大于 0')
                 records.append(EdgeOD(line, origin, destination, begin, end, None, value))
+        except InputError:
+            raise
         except ValueError as exc:
-            raise ValueError(f'Edge OD CSV 第{line}行：{exc}') from exc
+            raise InputError('E09', 'invalid_edge_od', ['edge_od'], f'Edge OD CSV 第{line}行：{exc}',
+                             evidence={'row':line}) from exc
     return sorted(records, key=lambda r: r.begin)
 
 

@@ -2,6 +2,7 @@
 import json
 from backend.domain.messages import FocusedObject
 from backend.infrastructure.logging import logger
+from backend.domain.validation import validation_issue
 from backend.skill_runtime.edit_models import EditParameters
 from backend.skill_runtime.registry import task_spec
 from backend.skill_runtime.query_models import QueryRequest
@@ -116,6 +117,17 @@ class PrepareNetworkOperation:
                 data[key] = slots[key]
         if 'edge_ids' in relevant and edge_ids:
             data['edge_ids'] = edge_ids
+        rows = None
+        change = task.constraints.get('lane_change')
+        if operation == 'set_lane_count' and change and edge_ids:
+            rows = catalog.road_details(edge_ids)['matches']
+            counts = {row['num_lanes'] for row in rows}
+            if len(counts) != 1:
+                return ask('目标道路的原车道数不一致，请指定统一的目标车道数或缩小范围', 'num_lanes')
+            base = counts.pop()
+            data['num_lanes'] = slots['num_lanes'] = base + change['delta']
+            task.parameter_sources['num_lanes'] = dict(**change, kind='relative', base=base,
+                                                       normalized_value=data['num_lanes'])
         if operation == 'crop' and slots.get('crop_bbox'):
             data['bbox'] = slots['crop_bbox']
         if operation == 'set_connections' and slots.get('connections_json'):
@@ -139,7 +151,7 @@ class PrepareNetworkOperation:
             issues = [dict(field=field or operation, code=item['type'], detail=item['msg'][:160])
                       for field, item in zip(fields, exc.errors(include_input=False, include_url=False))]
             return request_input(task, '、'.join(filter(None,tasks)) or labels[operation],
-                                 slot='requirement', validation_errors=issues)
+                                 slot='requirement', validation_errors=issues, validation=validation_issue(exc))
         missing = model.required_missing()
         if missing:
             from backend.skill_runtime.operation_labels import field_name
@@ -155,7 +167,8 @@ class PrepareNetworkOperation:
             requirements.update({k: restrictions[k] for k in missing if k in restrictions})
             return request_input(task, requirements[missing[0]], slot=missing[0], questions=requirements)
         # Validate actual targets before presenting confirmation.
-        rows = catalog.road_details(model.edge_ids)['matches'] if model.edge_ids else []
+        if rows is None:
+            rows = catalog.road_details(model.edge_ids)['matches'] if model.edge_ids else []
         if model.operation=='set_lane_count' and model.new_lane_turn:
             for row in rows:
                 if model.num_lanes <= row['num_lanes']:

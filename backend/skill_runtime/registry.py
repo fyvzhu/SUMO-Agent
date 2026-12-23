@@ -28,6 +28,7 @@ class GuideSpec:
 
 
 GUIDES = {
+    "metrics-visualization-skill": "guidance",
     "simulation-run-skill": "guidance",
     "simulation-analysis-skill": "guidance",
     "simulation-report-skill": "guidance",
@@ -149,7 +150,7 @@ def default_registry():
                                EditParameters, _edit_network, task_kind='network_edit', job_key=('edited', None)))
     from .visualization_models import VisualizationParameters
     from backend.infrastructure.sumo.network_visualization import visualization_skill
-    registry.register(SkillSpec('network-visualization-skill', '1.0.0',
+    registry.register(SkillSpec('map-visualization-skill', '1.0.0',
                                VisualizationParameters, visualization_skill, read_only=True))
     from backend.infrastructure.sumo.traffic_generation import generate_traffic
     registry.register(SkillSpec(TRAFFIC_SKILL, '1.0.0', TrafficParameters, generate_traffic,

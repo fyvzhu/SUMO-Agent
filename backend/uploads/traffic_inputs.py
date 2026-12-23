@@ -2,6 +2,7 @@
 
 import hashlib, json, os, re, shutil, uuid
 from datetime import datetime, timezone
+from backend.domain.validation import InputError
 from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.sumo.traffic_io import _xml_root, inspect_input
 from backend.infrastructure.logging import logger
@@ -170,11 +171,16 @@ def partition_inputs(parts, allowed, *, proposals=None):
         try:
             role, = identify_roles([part], allowed, proposals=proposals)
         except ValueError as exc:
-            errors.append(f'{part[1]}（{exc}）')
+            if isinstance(exc, InputError):
+                errors.append(exc)
+            else:
+                errors.append(InputError('E09', 'invalid_content', sorted(allowed),
+                                         f'{part[1]}（{exc}）'))
             continue
         if role in accepted:
             duplicates.add(role)
-            errors.append(f'{part[1]} 与 {accepted[role][1]} 用途重复，请只提供一份')
+            errors.append(InputError('E08', 'duplicate_role', [role],
+                                     f'{part[1]} 与 {accepted[role][1]} 用途重复，请只提供一份'))
         else:
             accepted[role] = part
     for role in duplicates:
@@ -210,7 +216,12 @@ def identify_roles(parts, allowed, *, proposals=None):
             candidates = csv_roles(columns)
         eligible = set(candidates).intersection(allowed)
         if len(eligible) != 1:
-            raise ValueError(f'文件 {title} 的内容与所需角色不匹配或用途不明确，请核对文件后分别上传。')
+            if candidates:
+                raise InputError('E08', 'ambiguous_role', sorted(eligible or allowed),
+                                 f'文件 {title} 的内容与所需角色不匹配或用途不明确，请核对文件后分别上传。',
+                                 evidence={'detected_roles':sorted(candidates)}, action='inspect_resource')
+            raise InputError('E09', 'missing_columns_or_tags', sorted(allowed),
+                             f'文件 {title} 缺少识别所需用途的列或标签，请核对文件内容。')
         role = eligible.pop()
         if role in roles:
             raise ValueError('同一角色只能提供一份文件，请检查重复文件。')

@@ -79,7 +79,7 @@ class NetworkOperations:
             if not other or await self.get_network(owner_id,other,session_id=session_id) is None:
                 raise LookupError('找不到此会话中的原路网版本。')
             data['other_file']=str(await self.artifact(owner_id,other,'network'))
-        result=await self.skill_runtime.invoke('network-visualization-skill',data)
+        result=await self.skill_runtime.invoke('map-visualization-skill',data)
         if routes:
             result.metadata['result']['route_view'] = route_view
         if request.operation=='diff' and other==record['parameters'].get('parent_network_id'):

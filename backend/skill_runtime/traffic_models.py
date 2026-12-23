@@ -1,5 +1,6 @@
 """Public demand snapshots; filesystem bindings exist only in trusted parameters."""
 from typing import Literal
+from backend.domain.validation import combination
 from pydantic import BaseModel,ConfigDict,Field,StrictInt,StrictFloat,model_validator
 
 TRAFFIC_SKILL = 'traffic-generation-skill'
@@ -76,8 +77,8 @@ class TrafficRequest(BaseModel):
         if self.admin_zones and (not self.network_id or self.inputs['zones'] != 'admin_' + self.network_id
                                  or self.vehicle_class != 'passenger'):
             raise ValueError('自动分区仅适用于本次下载的原路网及乘用车，请提供匹配的交通分区。')
-        if self.end<=self.begin:raise ValueError('结束时间必须晚于开始时间')
-        if self.vehicle_count is not None and self.rate_vph is not None:raise ValueError('车辆总数和小时流率只能选择一种')
+        if self.end<=self.begin:raise combination('invalid_window', ['begin', 'end'], '结束时间必须晚于开始时间')
+        if self.vehicle_count is not None and self.rate_vph is not None:raise combination('conflicting_quantities', ['vehicle_count', 'rate_vph'], '车辆总数和小时流率只能选择一种')
         if set(self.inputs)-allowed_roles(self.method):raise ValueError('未知车流文件角色')
         import re
         if any(not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',v) for v in self.inputs.values()):

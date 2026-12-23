@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from backend.domain.validation import combination
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, field_validator, model_validator
 
 VEHICLE_CLASSES = {"passenger", "bus", "truck", "bicycle", "pedestrian"}
@@ -17,12 +18,12 @@ def validate_bbox(box: list[float]) -> list[float]:
         raise ValueError("bbox 必须是四个有限数值 [west, south, east, north]")
     west, south, east, north = box
     if not (-180 <= west < east <= 180 and -90 < south < north < 90):
-        raise ValueError("bbox 经纬度越界、顺序错误或跨越日期变更线")
+        raise combination('bbox_order', ['bbox'], 'bbox 经纬度越界、顺序错误或跨越日期变更线')
     area = 6371.0088**2 * math.radians(east - west) * (
         math.sin(math.radians(north)) - math.sin(math.radians(south))
     )
     if not math.isfinite(area) or area <= 0:
-        raise ValueError("bbox 必须具有有限且大于零的面积")
+        raise combination('bbox_area', ['bbox'], 'bbox 必须具有有限且大于零的面积')
     return box
 
 
@@ -87,7 +88,7 @@ class RealNetworkParameters(BaseModel):
         else:
             conflicts = [n for n in ("bbox", "location") if getattr(self, n) is not None]
         if conflicts:
-            raise ValueError(f"{self.area_mode} 模式不能同时指定：{', '.join(conflicts)}")
+            raise combination("area_conflict", ["area_mode", *conflicts], f"{self.area_mode} 模式不能同时指定：{', '.join(conflicts)}")
         if self.area_mode == "coordinate_radius" and not self.required_missing():
             self.resolved_bbox()
         return self
@@ -131,10 +132,10 @@ class SimplifiedNetworkParameters(BaseModel):
     @model_validator(mode="after")
     def resource_bounds(self):
         if self.nx is not None and self.ny is not None and self.nx * self.ny > 2500:
-            raise ValueError("网格节点数不能超过 2500")
+            raise combination('grid_size', ['nx', 'ny'], '网格节点数不能超过 2500')
         if self.road_length_m is not None and any(value is not None and
                 (value - 1) * self.road_length_m > 100000 for value in (self.nx, self.ny)):
-            raise ValueError("网格单轴范围不能超过 100 km")
+            raise combination('grid_extent', ['nx', 'ny', 'road_length_m'], '网格单轴范围不能超过 100 km')
         return self
 
     def required_missing(self) -> list[str]:

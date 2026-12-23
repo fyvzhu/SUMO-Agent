@@ -1,6 +1,6 @@
 """Classify a rejected action from structured evidence, without replaying it."""
 import re
-from pydantic import ValidationError
+from backend.domain.validation import validation_issue
 
 ACTIONS = {
     'bind_resource': 'inspect_resource', 'choose_option': 'clarify_user',
@@ -10,11 +10,7 @@ ACTIONS = {
 
 
 def diagnose(name, error):
-    issue = dict(getattr(error, 'issue', {}))
-    if isinstance(error, ValidationError):
-        details = error.errors(include_input=False, include_url=False)
-        issue.update(issue='invalid_parameters',
-                     affected_fields=sorted({str(e['loc'][0]) for e in details if e['loc']}))
+    issue = validation_issue(error) or {}
     code = issue.get('issue') or (str(error).splitlines()[0][:100] if str(error) else '')
     if not re.fullmatch('[a-z_]{1,100}', code):
         code = type(error).__name__

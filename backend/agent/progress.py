@@ -11,7 +11,7 @@ _SKILLS = {
     'simplified-network-generation-skill': '简化路网生成',
     'network-edit-skill': '路网修改',
     'network-query-skill': '路网查询',
-    'network-visualization-skill': '路网可视化',
+    'map-visualization-skill': '路网可视化',
     'traffic-generation-skill': '车流生成',
     'traffic-edit-skill': '车流修改',
     'traffic-query-skill': '车流查询',

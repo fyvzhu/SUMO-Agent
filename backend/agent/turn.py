@@ -15,7 +15,9 @@ from backend.service.resource_service import resolve_object
 from backend.domain.confirmation import authorize, can_authorize, invalidate_confirmation
 from backend.domain.interaction import ask, numbered_choices
 from backend.domain.output_choice import output_gap, set_mode, directory_choice
-from backend.domain.network_parameters import check_radius, explicit_confirmation
+from backend.domain.network_parameters import explicit_confirmation
+from backend.domain.validation import InputError, validation_issue
+from backend.domain.quantities import explicit_edit
 from backend.domain.source_selection import initial_sources, NETWORK_KEYS, DEMAND_KEYS, _reuse, _focus_ids
 from backend.skill_runtime.registry import NETWORK, task_spec
 from backend.service.attachments import AttachmentWorkspace
@@ -23,9 +25,8 @@ from .guidance import numbered_reply
 from .recovery.policy import Recovery
 from .recovery.progress import milestone
 from .recovery.recovery_verifier import verify
-from .verification.decision import capture, check_interval, validate_scope
+from .verification.decision import capture, check_interval, validate_scope, normalize_quantities, check_lane_change
 from .verification.reviewer import before_execution
-from .verification.models import Conflict
 from .context_builder import requirements, operation, project
 
 
@@ -85,8 +86,14 @@ class Turn:
             self.read.add(task.skill)
         self.approved = bool(not terminal and task and task.status == 'waiting_approval'
                              and can_authorize(state))
-        if not terminal and task and task.status == 'waiting_approval' and not self.approved:
-            self.revoke()
+        self.correction = None
+        if not terminal and task and not self.approved:
+            if task.kind in {NETWORK, 'traffic_generation', 'network_edit', 'traffic_edit'}:
+                edit = explicit_edit(task.slots, self.text)
+                if edit:
+                    self.correction = (task.task_id, *edit)
+            if task.status == 'waiting_approval':
+                self.revoke()
 
     @property
     def stalled(self):
@@ -227,6 +234,13 @@ class Turn:
             task.parameter_sources[key] = dict(event=self.event_id, kind='selection' if key in
                 (spec.selector, 'area_mode') else 'input', excerpt=self.goal[:240])
 
+    def capture_output(self, task):
+        if (self.output_choice and not task.output_mode and len(self.folders) <= 1
+                and task_spec(task.kind).supports_output_dir):
+            set_mode(task, self.output_choice)
+            if self.folders:
+                task.slots['output_dir'] = self.folders[0]
+
     def update(self, values):
         task = self.state.active_task
         if 'strategies' in values:
@@ -249,32 +263,28 @@ class Turn:
                 values['network_id'] = focus[0]
             if reuse_demand and focus[1] and 'source_demand' in task_spec(task.kind).resources:
                 values.setdefault('demand_id', focus[1])
-        if 'radius_km' in values:
-            try:
-                check_radius(values['radius_km'], self.text)
-            except ValueError as error:
-                task.slots.pop('radius_km', None)
-                task.parameter_sources.pop('radius_km', None)
-                self.revoke()
-                self.apply({k: v for k, v in values.items() if k != 'radius_km'})
-                self.save_inputs()
-                raise Conflict('invalid_parameters', ['radius_km'], [str(error)]) from error
+        sources = {}
         try:
+            sources = normalize_quantities(task, values, self.text, self.event_id)
             self.apply(values)
-        except ValidationError as exc:
-            # Only independent network fields can be retained on a field-level rejection.
-            # A cross-field, source or schema conflict rolls the whole action back.
-            errors = exc.errors(include_input=False, include_url=False)
-            invalid = {e['loc'][0] for e in errors if e['loc']}
-            if (task.kind != NETWORK or not invalid or not invalid <= values.keys()
-                    or any(not e['loc'] for e in errors)):
+        except (InputError, ValidationError) as exc:
+            issue = validation_issue(exc)
+            invalid = set(issue['affected_fields'])
+            # Keep only independent fields. Validate that subset before updating the rollback snapshot.
+            if not invalid or not invalid.intersection(values):
                 raise
-            for key in invalid:
+            if isinstance(exc, ValidationError) and task.kind != NETWORK:
+                raise
+            for key in invalid.intersection(values):
                 task.slots.pop(key, None)
                 task.parameter_sources.pop(key, None)
+            self.revoke()
             self.apply({k: v for k, v in values.items() if k not in invalid})
+            task.parameter_sources.update({k:v for k,v in sources.items() if k in task.slots})
+            self.capture_output(task)
             self.save_inputs()
             raise
+        task.parameter_sources.update({k:v for k,v in sources.items() if k in task.slots})
         return project(task)
 
     async def bind_files(self, role, resource_id):
@@ -288,7 +298,10 @@ class Turn:
             issue = await bind_paths(self.engine, self.state, self.files)
             self.files = []
             self.blocked_input |= bool(issue)
-            return dict(task=project(task), issue=issue)
+            if issue:
+                self.recovery.record(self, 'bind_resource', issue.issue, 'validation')
+                return dict(task=project(task), issue=str(issue), validation=issue.issue)
+            return dict(task=project(task))
         raise ValueError('specify_session_attachment_id')
 
     async def validate(self, query=False):
@@ -308,16 +321,18 @@ class Turn:
             return dict(ready=False, unbound_input=True,
                         candidates={rid: self.workspace.candidates(rid) for rid in self.workspace.current_ids})
         self.revoke()
+        if self.correction and self.correction[0] == task.task_id:
+            _, field, value = self.correction
+            if task.slots.get(field) != value:
+                self.update({field: value})
         capture(task, self.goal)
-        check_interval(task, self.goal, self.event_id)
+        check_interval(task, self.text, self.event_id)
+        check_lane_change(task, self.text, self.event_id, operation(task))
         prior = set(task.slots)
         validate_scope(task, operation(task))
         for key in task.slots.keys() - prior:
             task.parameter_sources[key] = dict(event=self.event_id,kind='literal',excerpt=self.goal[:240])
-        if spec.supports_output_dir and self.output_choice and len(self.folders) <= 1 and not task.output_mode:
-            set_mode(task, self.output_choice)
-            if self.folders:
-                task.slots['output_dir'] = self.folders[0]
+        self.capture_output(task)
         await spec.check(self.manager).run(self.state)
         if task.interaction:
             return dict(ready=False, requirements=requirements(task))
@@ -349,7 +364,8 @@ class Turn:
         self.chart = message.chart or self.chart
         self.visualization = message.visualization or self.visualization
         remember(self.state.active_task, tool, message.text or '')
-        return dict(tool=tool, result=message.text, totals=message.totals, chart=bool(self.chart), map=bool(self.visualization))
+        chart = {k: message.chart[k] for k in ('kind', 'title') if k in message.chart} if message.chart else None
+        return dict(tool=tool, result=message.text, totals=message.totals, chart=chart, map=bool(message.visualization))
 
     async def submit(self):
         task = self.state.active_task
@@ -413,6 +429,9 @@ class Turn:
             return await self.bind_files(arg.role, arg.resource_id)
         if name in ('run_query','validate_task'):
             result = await self.validate(query=name == 'run_query')
+            issue = result.get('requirements', {}).get('validation')
+            if issue:
+                self.recovery.record(self, name, issue, 'validation')
             verify(self, result)
             return result
         if name == 'submit_task':

@@ -2,8 +2,8 @@
 import json
 import math
 import re
-from decimal import Decimal
 from backend.skill_runtime.models import RealNetworkParameters
+from .validation import InputError
 
 PARAMETER_FIELDS = frozenset({
     'area_mode', 'location', 'radius_km', 'center_lon', 'center_lat', 'bbox',
@@ -12,17 +12,6 @@ PARAMETER_FIELDS = frozenset({
 })
 AFFIRMATIVE = frozenset({'确认', '是', '确认生成', '确定', '确认执行', '确认提交', '开始执行', '确认修改'})
 NEGATIVE = frozenset({'取消', '不', '否', '不生成', '不要生成'})
-
-
-def check_radius(value, message):
-    matches = re.findall(r"(?:半径(?:为|是|改为)?\s*[:：]?\s*|^\s*)([+−负-]?\s*\d+(?:\.\d+)?)\s*(千米|公里|米|km|m)", message, re.I)
-    if matches:
-        raw, unit = matches[-1]
-        expected = Decimal(re.sub(r"\s+", "", raw.replace("−", "-").replace("负", "-"))) / (1000 if unit.lower() in ("米", "m") else 1)
-        if expected <= 0:
-            raise ValueError("原文半径非正，请用户提供正半径，不能代替用户改符号")
-        if value is not None and expected != Decimal(str(value)):
-            raise ValueError("半径与原文不一致，按原单位换算成公里并保留符号")
 
 
 def explicit_confirmation(text):
@@ -49,16 +38,16 @@ def normalize_updates(updates):
     for key, value in result.items():
         if key == 'include_pedestrians':
             if type(value) is not bool:
-                raise ValueError(f'{key} 必须是布尔值')
+                raise InputError('E04', 'invalid_format', [key], f'{key} 必须是布尔值')
         elif key in {'radius_km', 'center_lon', 'center_lat', 'road_length_m', 'nx', 'ny', 'lanes'}:
             if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-                raise ValueError(f'{key} 必须是数值')
+                raise InputError('E04', 'invalid_format', [key], f'{key} 必须是数值')
             try:
                 result[key] = float(value)
             except ValueError as exc:
-                raise ValueError(f'{key} 必须是数值') from exc
+                raise InputError('E04', 'invalid_format', [key], f'{key} 必须是数值') from exc
             if not math.isfinite(result[key]):
-                raise ValueError('数值必须有限')
+                raise InputError('E04', 'invalid_format', [key], '数值必须有限')
             # StrictInt rejects fractions with a field location, so other valid inputs survive.
             if key in {'nx', 'ny', 'lanes'} and result[key].is_integer():
                 result[key] = int(result[key])
@@ -69,20 +58,20 @@ def normalize_updates(updates):
                 except json.JSONDecodeError:
                     value = value.replace('，', ',').split(',')
             if not isinstance(value, (list, tuple)) or len(value) != 4:
-                raise ValueError('bbox 必须是 [西,南,东,北] 四个数值')
+                raise InputError('E04', 'invalid_format', [key], 'bbox 必须是 [西,南,东,北] 四个数值')
             if any(isinstance(item, bool) for item in value):
-                raise ValueError('bbox 不允许布尔值')
+                raise InputError('E04', 'invalid_format', [key], 'bbox 不允许布尔值')
             try:
                 result[key] = [float(item) for item in value]
             except (TypeError, ValueError) as exc:
-                raise ValueError('bbox 必须是数值') from exc
+                raise InputError('E04', 'invalid_format', [key], 'bbox 必须是数值') from exc
             if not all(math.isfinite(item) for item in result[key]):
-                raise ValueError('bbox 数值必须有限')
+                raise InputError('E04', 'invalid_format', [key], 'bbox 数值必须有限')
         elif key == 'vehicle_classes':
             if not isinstance(value, list) or not value or any(not isinstance(v, str) for v in value):
-                raise ValueError('vehicle_classes 必须是非空字符串列表')
+                raise InputError('E04', 'invalid_format', [key], 'vehicle_classes 必须是非空字符串列表')
         elif not isinstance(value, str) or not value.strip():
-            raise ValueError(f'{key} 必须是非空文本')
+            raise InputError('E04', 'invalid_format', [key], f'{key} 必须是非空文本')
         else:
             result[key] = value.strip()
     return result

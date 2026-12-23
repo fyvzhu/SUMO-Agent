@@ -1,6 +1,7 @@
 """Shared validation and submission for the seven traffic generation methods."""
 
 from backend.domain.messages import FocusedObject
+from backend.domain.validation import combination, validation_issue
 from backend.skill_runtime.traffic_models import TrafficRequest, METHOD_LABELS, ROLE_LABELS
 from backend.infrastructure.logging import logger
 from backend.domain.confirmation import confirmed_payload
@@ -29,11 +30,11 @@ FORMATS = {
 }
 
 
-def ask_input(task, role, text=None, *, coverage=None):
+def ask_input(task, role, text=None, *, coverage=None, issue=None):
     from backend.skill_runtime.traffic_models import allowed_roles, REQUIRED_ROLES
 
     if not role:
-        return ask(task, text)
+        return ask(task, text, validation=issue)
     slots = task.slots
     method = slots.get('method')
     needed = list(REQUIRED_ROLES.get(method, ()))
@@ -62,7 +63,7 @@ def ask_input(task, role, text=None, *, coverage=None):
     if automatic:
         details['admin_zones'] = {k:(coverage or {}).get(k) for k in ('zone_count','scope_edges','mapped_edges')}
     return ask(task, formats.get(role, ROLE_LABELS[role]), role=role, resource_type='demand_input',
-               roles=roles, files=files, details=details, diagnostic=text)
+               roles=roles, files=files, details=details, diagnostic=text, validation=issue)
 
 
 def traffic_request(slots):
@@ -94,7 +95,7 @@ class PrepareTraffic:
             try:
                 missing = traffic_request(s).required_missing()
             except ValueError as exc:
-                task.interaction['diagnostic'] = str(exc)
+                task.interaction.update(diagnostic=str(exc), validation=validation_issue(exc))
             else:
                 task.interaction['questions'] = {k: REQUIREMENTS[k] for k in missing
                                                  if k in REQUIREMENTS and k != 'network_id'}
@@ -118,13 +119,15 @@ class PrepareTraffic:
             s.pop('traffic_level', None)
             s.pop('arrival_process', None)
             if s.get('vehicle_count') is not None and s.get('rate_vph') is not None:
-                return ask(task, REQUIREMENTS['vehicle_count'], diagnostic='conflicting_quantities', slot='vehicle_count')
+                return ask(task, REQUIREMENTS['vehicle_count'], diagnostic='conflicting_quantities',
+                           slot='vehicle_count', validation=combination('conflicting_quantities',
+                           ['vehicle_count','rate_vph'], REQUIREMENTS['vehicle_count']).issue)
         normalize_directory(s)
         try:
             request = traffic_request(s)
             missing = request.required_missing()
         except ValueError as exc:
-            return ask(task, '车流参数', diagnostic=str(exc))
+            return ask(task, '车流参数', diagnostic=str(exc), validation=validation_issue(exc))
         if missing:
             files = [k[7:] for k in missing if k.startswith('inputs.')]
             if files:
@@ -156,7 +159,7 @@ class PrepareTraffic:
             # Permit replacing whichever input the last user supplied without losing other roles.
             fallback = 'od_matrix' if request.admin_zones else next(reversed(request.inputs), None)
             role = getattr(exc, 'role', fallback)
-            return ask_input(task, role, '车流参数或文件需要修正：' + str(exc))
+            return ask_input(task, role, '车流参数或文件需要修正：' + str(exc), issue=validation_issue(exc))
         task.payload = {
             **request.model_dump(mode='json', exclude_none=True),
             'source_sha256': catalog.source_sha256,

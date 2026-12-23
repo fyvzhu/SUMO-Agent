@@ -8,6 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 from backend.config.config import settings
+from backend.domain.validation import InputError
 from backend.infrastructure.logging import logger
 from backend.persistence.models.network_record import NetworkRecord
 from backend.simulation.resources import owner_key
@@ -36,8 +37,9 @@ _OUTPUT = re.compile(
 )
 
 
-class PathInputError(ValueError):
-    pass
+class PathInputError(InputError):
+    def __init__(self, message):
+        super().__init__('E08', 'invalid_path_binding', [], message, action='inspect_resource')
 
 
 def split_paths(text):
@@ -154,13 +156,14 @@ async def _bind_pair_paths(engine, state, files):
             bind(state, record, kind, role)
             names.append(record['filename'])
         except (ValueError, OSError) as exc:
-            errors[role] = str(exc) if isinstance(exc, ValueError) else '文件不可访问，请核对路径。'
-            logger.warning('[路径解析] 无法绑定 {}，原因 {}', role, errors[role][:180])
+            errors[role] = exc if isinstance(exc, InputError) else InputError(
+                'E08', 'unavailable_resource', [role], str(exc) if isinstance(exc, ValueError) else '文件不可访问，请核对路径。')
+            logger.warning('[路径解析] 无法绑定 {}，原因 {}', role, str(errors[role])[:180])
     if errors:
         state.active_task.slots["upload_role"] = next(iter(errors))
     if names:
         logger.info('[路径解析] 已校验并绑定 {} 个路网或车流文件。', len(names))
-    return ' '.join(errors.values())
+    return next(iter(errors.values()), None)
 
 
 async def bind_paths(engine, state, files):
@@ -222,7 +225,7 @@ async def bind_paths(engine, state, files):
             (record,) = await register_files(manager, state, {'resource_type': 'polygon'}, parts)
             task.slots['_upload_descriptor'] = record
             logger.info('[文件接收] 已解析区域文件，等待用户指定用途，尚未绑定。')
-            return ''
+            return None
         elif mode in FILE_MODES and mode in spec.resources:
             if len(parts) != 1:
                 raise PathInputError('当前区域只需要一份文件。')
@@ -250,4 +253,4 @@ async def bind_paths(engine, state, files):
         bind(state, record, 'demand', 'route_pool')
         bound.append(record['filename'])
     logger.info('[路径解析] 已校验并绑定 {} 个本地输入文件，继续检查任务参数。', len(bound))
-    return rejected.get('demand_input', '')
+    return rejected.get('demand_input')

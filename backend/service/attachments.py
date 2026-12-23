@@ -2,6 +2,7 @@
 import asyncio
 from backend.domain.messages import FocusedObject
 from backend.infrastructure.logging import logger
+from backend.domain.validation import InputError
 from backend.service.resource_service import bind, resolve_object, FILE_MODES
 from backend.service.upload_service import register_files
 from backend.skill_runtime.registry import task_spec
@@ -124,14 +125,15 @@ class AttachmentWorkspace:
         if role == 'auto':
             matches = self.candidates(rid)
             if len(matches) != 1:
-                raise ValueError('ambiguous_or_incompatible_attachment')
+                raise InputError('E08','ambiguous_role',matches,'ambiguous_or_incompatible_attachment',
+                                 evidence={'candidates': matches}, action='inspect_resource')
             role, = matches
         if role not in self.roles():
-            raise ValueError('role_not_available_for_operation')
+            raise InputError('E08','role_unavailable',[role],'role_not_available_for_operation')
         previous = self.bound.get((task.task_id, role))
         if previous:
             if previous != rid:
-                raise ValueError('role_already_bound_this_turn')
+                raise InputError('E08','duplicate_role',[role],'role_already_bound_this_turn',action='clarify_user')
             return dict(bound=role, resource_id=rid, remaining=self.current_ids)
         record, kind = await self._resolve(ref)
         if kind == 'file':
@@ -142,10 +144,15 @@ class AttachmentWorkspace:
                 control = dict(resource_type=kind)
             elif role == 'source_demand':
                 if not record['name'].lower().endswith('.rou.xml'):
-                    raise ValueError('需要车流 .rou.xml 文件')
+                    raise InputError('E08','unexpected_role',[role],'需要车流 .rou.xml 文件')
                 control = dict(resource_type='demand_pair')
             else:
                 control = dict(resource_type='demand_input', role=role, roles=[role])
+            detected = ref.get('candidate_roles', [])
+            if detected and role not in detected and record['name'].lower().endswith('.xml'):
+                raise InputError('E08','unexpected_xml_role',[role],'文件内容和当前用途不符',
+                                 evidence={'expected_role':role, 'detected_roles':detected})
+            control['role'] = role
             record, = await register_files(self.manager, self.state, control, [(body, record['name'])],
                                            planner=self.turn.engine.agent, note=self.turn.goal)
         elif kind == 'region_input':

@@ -1,5 +1,7 @@
 """Keep explicit user constraints across turns; reject silent scope changes."""
 import re
+from backend.domain.quantities import extract, lane_change
+from backend.infrastructure.logging import logger
 from .models import Conflict
 
 _FIELDS = {
@@ -36,19 +38,50 @@ def capture(task, text):
         task.constraints.pop('junction_id', None)
 
 
+def normalize_quantities(task, values, text, event):
+    """Keep the exact span and normalize only fields proposed for this operation."""
+    if task.kind not in {'real_network_generation', 'traffic_query', 'network_query',
+                         'network_edit', 'traffic_edit', 'traffic_generation'}:
+        return {}
+    sources = {}
+    for key in values:
+        source = extract(key, text, proposed=True)
+        if not source:
+            previous = task.parameter_sources.get(key, {})
+            if previous.get('kind') == 'literal' and 'normalized_value' in previous:
+                if not re.fullmatch(r'\s*(?:改为|改成)?[+\-−负]?\d+(?:\.\d+)?\s*', text):
+                    # A later turn may repeat previously supplied fields in the
+                    # model's tool call. Preserve the original evidence and units.
+                    sources[key] = previous
+                    values[key] = previous['normalized_value']
+            continue
+        expected = source['normalized_value']
+        if values[key] != expected:
+            logger.bind(task_id=task.task_id).info(
+                '[参数换算] event={} category=E06 field={} 原单位={} 已按原文更正',
+                event, key, source['original_unit'])
+        values[key] = expected
+        sources[key] = dict(event=event, kind='literal', **source)
+    return sources
+
+
 def check_interval(task, text, event):
-    """A user-specified bin must not silently fall back to the query default."""
-    if task.slots.get('traffic_query_action') != 'time_distribution':
+    if task.slots.get('traffic_query_action') == 'time_distribution':
+        source = extract('interval', text)
+        if source:
+            task.slots['interval'] = source['normalized_value']
+            task.parameter_sources['interval'] = dict(event=event, kind='literal', **source)
+
+
+def check_lane_change(task, text, event, op):
+    if op != 'set_lane_count':
+        task.constraints.pop('lane_change', None)
         return
-    matches = re.findall(
-        r'(?:按每?|每隔?|间隔(?:为|改为|设为)?)\s*([+-]?\d{1,10}(?:\.\d+)?)\s*(秒钟?|分钟|小时)'
-        r'(?=\s*(?:间隔|为?一?个?区间|统计|分组|一组|划分|[，,。！!]|$))', text)
-    if len(matches) != 1 or re.search(r'不要|改成|改用|而非|不按|还是|或者|[？?]', text):
-        return
-    number, unit = matches[0]
-    seconds = float(number) * {'秒':1,'秒钟':1,'分钟':60,'小时':3600}[unit]
-    task.slots['interval'] = seconds
-    task.parameter_sources['interval'] = dict(event=event, kind='literal', excerpt=number + unit)
+    relative = lane_change(text)
+    if relative:
+        task.constraints['lane_change'] = dict(event=event, **relative)
+    elif extract('num_lanes', text) or re.fullmatch(r'\s*\d+\s*', text):
+        task.constraints.pop('lane_change', None)
 
 
 def validate_scope(task, op):

@@ -3,12 +3,16 @@ import asyncio
 import json
 from pathlib import Path
 
+from backend.domain.validation import InputError
 from .traffic_io import interval, is_xml, number, require, table, turn_rows, xml
 
 
-class MissingInput(ValueError):
-    def __init__(self, role, message):
-        super().__init__(message)
+class MissingInput(InputError):
+    def __init__(self, role, message, code='reference_mismatch', *, category='E10'):
+        if category:
+            super().__init__(category, code, [role], message, evidence={'role':role, 'detail':message[:240]})
+        else:
+            ValueError.__init__(self, message)
         self.role = role
 
 
@@ -49,12 +53,15 @@ def _rows(role, path, request):
         'counts': (['Detector','Time','qPKW','qLKW','vPKW','vLKW'] if request.engine == 'dfrouter'
                    else ['detector_id' if 'detector_id' in rows[0] else 'edge_id', 'count']),
     }
-    for row in rows:
-        require(row, fields[role])
-        if 'begin' in row or 'end' in row:
-            interval(row, request)
-        if 'count' in row:
-            number(row['count'], '计数', integer=True)
+    for line, row in enumerate(rows, 2):
+        try:
+            require(row, fields[role])
+            if 'begin' in row or 'end' in row:
+                interval(row, request)
+            if 'count' in row:
+                number(row['count'], '计数', integer=True)
+        except ValueError as exc:
+            raise ValueError(f'{role} 第{line}行：{exc}') from exc
     return rows
 
 
@@ -103,14 +110,14 @@ def check_files(request, files, catalog):
         try:
             data[role] = _zone_ids(path) if role == 'zones' else _rows(role, path, request)
         except ValueError as exc:
-            raise MissingInput(role, str(exc)) from exc
+            raise MissingInput(role, str(exc), 'invalid_content', category='E09') from exc
 
     if request.method == 'detector':
         counts = data['counts']
         key = 'Detector' if request.engine == 'dfrouter' else 'detector_id'
         if counts and key in counts[0]:
             if 'detectors' not in data:
-                raise MissingInput('detectors', '按 detector_id 计数还需要上传检测器位置映射文件')
+                raise MissingInput('detectors', '按 detector_id 计数还需要上传检测器位置映射文件', category=None)
             missing = {r[key] for r in counts} - {r['detector_id'] for r in data['detectors']}
             if missing:
                 raise MissingInput('detectors', '位置映射文件缺少流量表中的检测器编号：' + '、'.join(sorted(missing)[:5]))
@@ -129,13 +136,22 @@ def check_files(request, files, catalog):
 async def preflight(request, files, catalog):
     if request.edge_csv:
         from .edge_od import read_edge_od, batch_summary
-        records = await asyncio.to_thread(read_edge_od, files['edge_od'], request, catalog.edges.__contains__)
+        try:
+            records = await asyncio.to_thread(read_edge_od, files['edge_od'], request, catalog.edges.__contains__)
+        except InputError:
+            raise
+        except ValueError as exc:
+            raise MissingInput('edge_od', str(exc), 'invalid_edge_od', category='E09') from exc
         return batch_summary(records)
     if request.method=='od_pair':
-        for reference in (request.origin,*request.via_edge_ids,request.destination):
+        for field, reference in [('origin', request.origin), *[('via_edge_ids', eid) for eid in request.via_edge_ids],
+                                 ('destination', request.destination)]:
             if reference in catalog.edges:continue
             selection=catalog.search_roads(reference)
-            if len(selection['edge_ids'])!=1:raise ValueError('起点、终点或途经道路未唯一定位，请提供具体方向的 Edge ID：'+reference)
+            if len(selection['edge_ids']) != 1:
+                raise InputError('E10','edge_not_unique',[field],
+                                 '起点、终点或途经道路未唯一定位，请提供具体方向的 Edge ID：'+reference,
+                                 action='clarify_user')
     needs_geography=request.method in {'geo_od','gps'} or (request.method=='taz_od' and 'zones' in files and not is_xml(files['zones']))
     if needs_geography and request.crs=='EPSG:4326' and catalog._inverse is None:
         raise ValueError('该路网没有地理投影；真实经纬度不能直接用于未配准网格。可明确使用 local_xy 或选择真实路网。')

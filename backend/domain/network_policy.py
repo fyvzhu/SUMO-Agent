@@ -1,6 +1,6 @@
 """Real-network-specific normalization and confirmation; not part of the engine."""
 from backend.domain.resources import record_binding
-from .network_parameters import check_radius, normalize_updates, parameter_model, PARAMETER_FIELDS
+from .network_parameters import normalize_updates, parameter_model, PARAMETER_FIELDS
 from .confirmation import invalidate_confirmation
 
 
@@ -33,11 +33,6 @@ class NetworkPolicy:
             if updates['area_mode'] != 'coordinate_radius':
                 proposed.pop('radius_km', None)
         proposed.update(updates)
-        if proposed.get('area_mode') == 'coordinate_radius' and state.pending_turn:
-            try:
-                check_radius(None, state.pending_turn.user_message.text or '')
-            except ValueError:
-                proposed.pop('radius_km', None)
         if 'location' in updates and proposed.get('area_mode') == 'place_area':
             proposed.pop('bbox', None)
         descriptor = task.slots.get('_upload_descriptor')

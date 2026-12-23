@@ -3,7 +3,7 @@ from backend.skill_runtime.demand_models import ADJUST_FIELDS
 from .update_policy import PreparedPolicy
 
 QUERY = {
-    'vehicle_total': '车辆总数',
+    'vehicle_total': '车辆总数与各路段计划途经车辆数热力图',
     'vehicle_types': '车型分布（车辆类别、车型编号、数量及占比）',
     'time_distribution': '时间分布（各时间段计划发车数量）',
     'od_distribution': 'OD 分布（起终点数量、组合及车辆数）',

@@ -9,6 +9,7 @@ from sqlalchemy import select, func
 
 from backend.infrastructure.sumo.signals.controllers import REGISTRY
 from backend.infrastructure.artifacts import file_sha256
+from backend.infrastructure.sumo.metrics_visualization import mix_comparison
 from backend.persistence.models.network_record import NetworkRecord
 from backend.persistence.models.job_record import JobRecord
 
@@ -40,7 +41,7 @@ def safe_text(value, root: Path, limit: int | None = 2000) -> str:
 
 
 def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
-    chart = None
+    chart = mix_comparison(edit_result) if row.status == 'SUCCESS' else None
     parameters = json.loads(row.parameters_json)
     diagnosis = {}
     if row.status == 'FAILED':
@@ -54,9 +55,6 @@ def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
             missing = re.fullmatch(r'ValueError: 候选路线池未覆盖 (\d+) 条正流量道路（([\w.#、+\-]{1,250})），请补充候选路线。', row.error or '')
             if missing:
                 diagnosis.update(uncovered=int(missing[1]), examples=missing[2], format='.rou.xml')
-    if row.status == 'SUCCESS' and edit_result and 'before_mix' in edit_result and 'after_mix' in edit_result:
-        chart = {'kind':'mix','title':'计划车型构成对比','before_mix':edit_result['before_mix'],
-                 'after_mix':edit_result['after_mix']}
     return {
         "id": row.id, "job_id": row.id, "network_id": row.network_id,
         "request_id": row.request_id, "status": row.status, "progress": row.progress,

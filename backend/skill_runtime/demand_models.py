@@ -1,6 +1,7 @@
 """Contracts shared by the two demand tasks and their registered, trusted skills."""
 from typing import Literal
 
+from backend.domain.validation import combination
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, StrictInt, StrictFloat, model_validator
 
 
@@ -71,7 +72,7 @@ class DemandEdit(DemandParameters):
             ):
                 raise ValueError('指定起终点或时段时请使用指定 OD 增减。')
             if self.direction == 'increase' and self.vehicle_class == 'all':
-                raise ValueError('请指定新增车型。')
+                raise combination('increase_class', ['vehicle_class', 'direction'], '请指定新增车型。')
             if self.operation == 'adjust_od' and self.begin >= self.end:
-                raise ValueError('结束发车时间须晚于开始发车时间。')
+                raise combination('invalid_window', ['begin', 'end'], '结束发车时间须晚于开始发车时间。')
         return self

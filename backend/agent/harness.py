@@ -51,6 +51,8 @@ class SumoMiddleware(AgentMiddleware):
         # actions. Require the model to record them before claiming any progress.
         task = turn.state.active_task
         choice = None
+        if turn.correction and 'validate_task' in self.allowed and not turn.recovery.calls:
+            choice = 'validate_task'
         if 'set_output' in self.allowed and not turn.blocked_input:
             mode = directory_choice(turn.text, standalone=True)
             if mode and task.output_mode != mode:

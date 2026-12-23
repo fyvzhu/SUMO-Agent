@@ -12,6 +12,7 @@ from backend.infrastructure.sumo.demand_skills import checked_catalog, SourceMis
 from backend.service.demand_sources import hydrate_sources, remember_sources
 from backend.skill_runtime.demand_models import ADJUST_FIELDS, DemandEdit, DemandQuery, DemandSources
 from backend.domain.confirmation import confirmed_payload
+from backend.domain.validation import validation_issue
 from backend.domain.demand_policy import EDIT, FIELDS, QUERY
 from backend.domain.interaction import ActionResult, ask, choice_items
 from backend.domain.output_choice import normalize_directory
@@ -133,16 +134,20 @@ class PrepareDemand:
             logger.info('[车流减少] {}', exc)
             return ask(task, str(exc), slot='vehicle_count')
         except ValidationError as exc:
+            issue = validation_issue(exc)
+            issue['affected_fields'] = ['vehicle_count' if k=='count' else k for k in issue['affected_fields']]
             error = exc.errors(include_input=False)[0]
             if not error['loc']:
-                return ask(task, str(error['ctx']['error']), slot='vehicle_class' if options.get('vehicle_class') == 'all' and options.get('direction') == 'increase' else 'end')
+                return ask(task, str(error['ctx']['error']), validation=issue, slot='vehicle_class' if options.get('vehicle_class') == 'all' and options.get('direction') == 'increase' else 'end')
             field = error['loc'][0]
             label = {'interval':'统计间隔（秒）','begin':'起始时间','end':'结束时间','count':'增减车辆数量',
                      'percentage':'绕行百分比','factor':'缩放倍数','vehicle_mix':'车型比例'}.get(field,field)
-            return ask(task, label, diagnostic='invalid_value', slot='vehicle_count' if field == 'count' else field)
+            return ask(task, label, diagnostic='invalid_value', validation=issue, slot='vehicle_count' if field == 'count' else field)
         except ValueError as exc:
             logger.info('[车流参数] {}暂时不能执行，原因 {}', labels.get(op), exc)
-            return ask(task, labels.get(op, key), diagnostic=str(exc), slot=key)
+            issue = validation_issue(exc)
+            return ask(task, labels.get(op, key), diagnostic=str(exc), validation=issue,
+                       slot=issue['affected_fields'][0] if issue else key)
         if op == 'reroute' and preview['failed_count']:
             limit = 100 * preview['feasible_count'] / preview['matched_count']
             logger.info('[绕行澄清] 目标 {} 辆，最多可绕行 {} 辆，等待选择新的目标。',
