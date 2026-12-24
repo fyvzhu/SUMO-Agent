@@ -53,6 +53,7 @@ function syncJobNotifications() {
   for (const message of messages.value) {
     if (message.object?.type === 'job') {
       const job = byId.get(message.object.id)
+      message.evaluation = job?.status === 'RUNNING' ? job.evaluation : undefined
       if (job) message.object.attributes = { ...message.object.attributes, status: job.status }
     }
     const job = byId.get(message.interaction?.job_id)

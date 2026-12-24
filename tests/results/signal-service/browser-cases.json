@@ -1,0 +1,165 @@
+{
+  "model": "live",
+  "service": "mock",
+  "cases": [
+    {
+      "case": "grid_network_4_4-full",
+      "batch": "remote-report-1224c",
+      "ok": true,
+      "actions": [
+        "select_task",
+        "update_task",
+        "bind_resource",
+        "bind_resource",
+        "set_output",
+        "validate_task",
+        "request_confirmation",
+        "submit_task"
+      ],
+      "turns": [
+        {
+          "input": "使用附件，分析不同信号控制策略对交通拥堵的影响。比较 Fixed-Time、Greedy、Max-Pressure，基准 Fixed-Time，主指标 ATT，使用默认目录，从0秒到420秒。",
+          "files": [
+            "grid_network_4_4.net.xml",
+            "grid_network_4_4.rou.xml"
+          ],
+          "http": 200,
+          "reply": "已准备好执行信号控制策略对比仿真，请核对以下关键信息并授权提交：\n\n任务目标\n分析不同信号控制策略对交通拥堵的影响，主指标为平均行程时间（ATT）。\n\n输入文件\n\n路网：grid_network_4_4.net.xml（32个节点，80条有向边）\n车流：grid_network_4_4.rou.xml（1473条记录）\n\n仿真设置\n\n对比策略：Fixed-Time（固定配时）、Greedy（贪心控制）、Max-Pressure（最大压力）\n基准策略：Fixed-Time\n仿真时段：0秒 至 420秒\n运行次数：每种策略各运行10个随机种子（共30次仿真），种子编号为 1000, 1100, ..., 1900\n回放种子：1000（用于生成可回放的仿真轨迹）\n\n输出位置\n\n会话默认目录\n\n执行说明\n确认后系统将上传路网、车流及相关配置到 MyLight 远程评测服务，执行30次仿真并生成对比图表与报告。\n\n是否确认提交本次仿真任务？"
+        },
+        {
+          "input": "确认执行",
+          "files": [],
+          "http": 200,
+          "reply": "您的信号控制策略对比任务已成功提交并进入执行队列。\n\n任务概况：\n\n对比策略：fixed_time（固定配时）、greedy（贪婪算法）、max_pressure（最大压力算法）\n基准策略：fixed_time\n仿真时段：0 至 420 秒\n主指标：平均行程时间 (ATT)\n随机种子：10 个（1000 至 1900，间隔 100），其中种子 1000 将用于生成可回放的仿真\n输出位置：会话默认目录\n\n系统正在后台运行仿真计算。完成后将生成对比图表、分析报告及可回放文件。您可以随时询问进度或等待最终结果通知。",
+          "result": "本次实验显示，三种策略在行程时间上表现一致，固定配时、贪心控制与最大压力的平均行程时间均为14.50 秒。主要差异体现在通行效率上：贪心控制和最大压力策略的完成率分别达到1.5000 辆/秒和2.5000 辆/秒，高于基准的0.5000 辆/秒。这意味着自适应策略在不增加单车行程时间的前提下，提升了路网吞吐量。建议优先选择最大压力策略以最大化通行量，但需复核高流量下的排队溢出风险。",
+          "job_status": "SUCCESS"
+        }
+      ]
+    },
+    {
+      "case": "grid_network_5_5-multi",
+      "batch": "remote-client-1224a",
+      "ok": true,
+      "actions": [
+        "select_task",
+        "validate_task",
+        "bind_resource",
+        "bind_resource",
+        "validate_task",
+        "update_task",
+        "set_output",
+        "validate_task",
+        "request_confirmation",
+        "submit_task"
+      ],
+      "turns": [
+        {
+          "input": "分析不同信号控制策略对交通拥堵的影响",
+          "files": [
+            "grid_network_5_5.net.xml",
+            "grid_network_5_5.rou.xml"
+          ],
+          "http": 200,
+          "reply": "请从以下信号控制策略中选择至少两种进行对比分析：\n\n固定配时（规则，fixed_time）：按照预设的固定周期和相位配时运行。\n自研模型（强化学习，custom_rl）：基于强化学习的自适应控制算法。\n贪心控制（规则，greedy）：根据当前交通状态贪心优化信号配时。\n最大压力（规则，max_pressure）：基于路口压力最大化通行效率的控制策略。\n\n您可以选择编号（如 1、2）、名称（如\"固定配时、贪心控制\"），或选择\"全部\"对比四种策略。"
+        },
+        {
+          "input": "选择Fixed-Time与Max-Pressure，从0秒到180秒，默认输出目录。",
+          "files": [],
+          "http": 200,
+          "reply": "任务已准备就绪，等待用户确认。以下是本次信号控制策略对比分析的配置摘要：\n\n仿真配置\n\n对比策略：固定配时（fixed_time）与 最大压力（max_pressure）\n仿真时段：0秒 至 180秒\n基准策略：固定配时（fixed_time）\n主指标：平均行程时间（ATT）\n\n运行设置\n\n种子数量：10个（1000, 1100, 1200, ..., 1900）\n总运行次数：20次（每种策略各10个种子）\n回放种子：1000（用于生成可回放仿真）\n\n输入文件\n\n路网：grid_network_5_5.net.xml（45个节点，120条边）\n车流：grid_network_5_5.rou.xml（204条记录）\n\n输出位置：会话默认目录\n\n确认后，系统将上传路网、车流及必要站点到 MyLight 远程评测服务执行仿真。\n\n请确认是否开始执行？\n\n确认后上传本次路网、车流及必要站点到 MyLight 远程评测。"
+        },
+        {
+          "input": "确认执行",
+          "files": [],
+          "http": 200,
+          "reply": "您的信号控制对比任务已成功提交，当前状态为 PENDING（等待执行）。\n\n任务关键参数确认：\n\n对比策略：fixed_time (定时控制) 与 max_pressure (最大压力控制)。\n基准策略：fixed_time。\n主指标：ATT (平均行程时间)。\n仿真时段：0 至 180 秒。\n随机种子：共运行 10 次 (1000, 1100, ..., 1900)，其中种子 1000 将用于生成回放文件。\n输出位置：会话默认目录。\n\n系统正在后台调度资源进行仿真计算。由于涉及多次重复运行以消除随机性影响，处理可能需要一定时间。您可以稍后询问任务进度或查看结果报告。",
+          "result": "本次观测显示，虽然固定配时策略在已到达车辆的平均行程时间上表现最低，但其完成率落后于最大压力策略，这意味着有更多车辆未能完成行程，因此不能仅凭行程时间短就判定其整体更优。受限于当前的观测窗口和未完成行程的车辆比例，现有的平均指标可能无法完全反映路网在长时间运行下的真实拥堵消散能力，建议结合完成率综合评估策略的鲁棒性。",
+          "job_status": "SUCCESS"
+        }
+      ]
+    },
+    {
+      "case": "grid_network_4_4-resume",
+      "batch": "remote-client-1224b",
+      "ok": true,
+      "actions": [
+        "select_task",
+        "bind_resource",
+        "bind_resource",
+        "validate_task",
+        "suspend_task",
+        "select_task",
+        "validate_task",
+        "run_query",
+        "resume_task",
+        "update_task",
+        "validate_task",
+        "request_confirmation",
+        "submit_task"
+      ],
+      "turns": [
+        {
+          "input": "分析不同信号控制策略对交通拥堵的影响",
+          "files": [
+            "grid_network_4_4.net.xml",
+            "grid_network_4_4.rou.xml"
+          ],
+          "http": 200,
+          "reply": "请从以下信号控制策略中选择至少两种进行对比分析：\n\n固定配时（规则，fixed_time）：按照预设的固定周期和相位配时方案运行。\n自研模型（强化学习，custom_rl）：使用强化学习算法动态优化信号配时。\n贪心控制（规则，greedy）：根据当前交通状态贪心地选择最优配时。\n最大压力（规则，max_pressure）：基于路口各方向车辆压力最大化通行效率。\n\n您可以直接告诉我选择的策略名称或编号（例如\"1 和 2\"或\"固定配时和自研模型\"），也可以选择全部四种策略进行对比。"
+        },
+        {
+          "input": "暂时挂起分析，先帮我查询这份路网有多少条道路，查完后恢复刚才的分析。",
+          "files": [],
+          "http": 200,
+          "reply": "好的，信号控制分析任务已恢复。\n\n路网查询结果：这份路网共有 80 条道路（Edge），32 个路口，1008 条车道。\n\n现在继续之前的信号控制策略对比分析。您之前还没有选择要对比的策略，请从以下四种策略中选择至少两种：\n\n固定配时（规则，fixed_time）：按照预设的固定周期和相位配时方案运行。\n自研模型（强化学习，custom_rl）：使用强化学习算法动态优化信号配时。\n贪心控制（规则，greedy）：根据当前交通状态贪心地选择最优配时。\n最大压力（规则，max_pressure）：基于路口各方向车辆压力最大化通行效率。\n\n您可以直接告诉我选择的策略名称或编号（例如\"1 和 2\"或\"固定配时和自研模型\"），也可以选择全部四种策略进行对比。"
+        },
+        {
+          "input": "选择Fixed-Time与Max-Pressure，从0秒到180秒，默认输出目录。",
+          "files": [],
+          "http": 200,
+          "reply": "任务已准备就绪，请您核对以下配置：\n\n信号控制策略对比分析\n\n对比策略：固定配时（fixed_time）与 最大压力（max_pressure）\n仿真时段：0 秒 至 180 秒\n基准策略：固定配时（fixed_time）\n主指标：平均行程时间（ATT）\n运行次数：20 次（10 个种子 × 2 种策略）\n种子列表：1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900\n回放种子：1000\n源文件：\n路网：grid_network_4_4.net.xml（32 个路口，80 条道路）\n车流：grid_network_4_4.rou.xml（1473 条记录）\n输出位置：会话默认目录\n\n确认后，系统将上传路网、车流及必要站点到 MyLight 远程评测平台执行仿真。\n\n请确认是否开始执行？"
+        },
+        {
+          "input": "确认执行",
+          "files": [],
+          "http": 200,
+          "reply": "您的信号控制策略对比任务已成功提交并进入执行队列。\n\n任务概况：\n\n对比策略：固定配时 (fixed_time) 与 最大压力控制 (max_pressure)\n仿真时段：0 至 180 秒\n基准策略：固定配时 (fixed_time)\n主要指标：平均行程时间 (ATT)\n随机种子：共 10 个 (1000, 1100, ..., 1900)，其中种子 1000 将用于生成可回放的仿真结果\n输出位置：会话默认目录\n\n系统正在后台运行仿真计算。完成后，您将收到包含对比图表、详细分析报告及可回放仿真文件的完整结果。",
+          "result": "本次观测显示，虽然固定配时策略在已到达车辆的平均行程时间上表现最低，但其完成率落后于最大压力控制策略，这意味着有较多车辆未能完成行程。由于平均行程时间仅统计了成功到达的车辆，未完成行程的车辆被排除在外，导致该指标在完成率较低时可能产生“幸存者偏差”，无法全面反映整体交通效率。因此，仅凭行程时间最短不能判定固定配时整体更优，需结合完成率综合评估策略的实际疏导能力。",
+          "job_status": "SUCCESS"
+        }
+      ]
+    },
+    {
+      "case": "shenzhen_network_29-cancel",
+      "batch": "remote-client-1224a",
+      "ok": true,
+      "actions": [
+        "select_task",
+        "validate_task",
+        "bind_resource",
+        "bind_resource",
+        "bind_resource",
+        "validate_task",
+        "cancel_task"
+      ],
+      "turns": [
+        {
+          "input": "分析不同信号控制策略对交通拥堵的影响",
+          "files": [
+            "osm.net.xml",
+            "shenzhen_network_29.rou.xml",
+            "osm_stops.add.xml"
+          ],
+          "http": 200,
+          "reply": "请从以下信号控制策略中选择至少两种进行对比分析：\n\n固定配时（规则，fixed_time）：按照预设的固定周期和相位差运行，适用于交通流量稳定的场景。\n自研模型（强化学习，custom_rl）：基于强化学习的自适应控制，可根据实时交通状态优化信号配时。\n贪心控制（规则，greedy）：根据当前路口车辆数或排队长度，贪心地选择放行相位。\n最大压力（规则，max_pressure）：基于路段压力（上游车辆数减下游车辆数）最大化原则进行信号控制。\n\n您可以选择编号（如 1、2）、名称（如 fixed_time、greedy），或输入 all 选择全部四种策略。"
+        },
+        {
+          "input": "取消当前分析任务",
+          "files": [],
+          "http": 200,
+          "reply": "当前信号控制分析任务已取消。\n\n如果您后续需要重新进行信号控制策略对比，或想处理其他 SUMO 仿真任务（如生成路网、车流、查询属性等），请随时告诉我。"
+        }
+      ]
+    }
+  ]
+}

@@ -382,8 +382,11 @@ class Turn:
                 parent.waiting_job = dict(job_id=self.object.id, resource_type=spec.produces)
         self.state.pending_turn.submitted = task.to_dict()
         self.state.end_active_task()
+        accepted = task.payload
+        if task.skill == 'signal-control-skill':
+            accepted = {key: task.payload[key] for key in ('strategies','begin','end','baseline','primary','seeds')}
         return dict(submitted=True, skill=task.skill, status=self.object.attributes.get('status'),
-                    accepted_parameters=task.payload, output=task.output_mode)
+                    accepted_parameters=accepted, output=task.output_mode)
 
     async def act(self, name, arg):
         state = self.state

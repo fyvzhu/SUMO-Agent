@@ -162,7 +162,7 @@ def default_registry():
     registry.register(SkillSpec('traffic-edit-skill', '2.0.0',
                                 DemandEdit, edit_skill, task_kind='traffic_edit', job_key=('traffic', 'edit')))
     from backend.infrastructure.sumo.signals.experiment import experiment, preview
-    registry.register(SkillSpec('signal-control-skill','1.0.0',Experiment,experiment,
+    registry.register(SkillSpec('signal-control-skill','2.0.0',Experiment,experiment,
                                 task_kind=EXPERIMENT,job_key=('experiment',None)))
     registry.register(SkillSpec('simulation-visualization-skill','1.0.0',Preview,preview,
                                 read_only=True,task_kind=PREVIEW))
@@ -197,7 +197,7 @@ def _task_specs():
     from backend.domain.demand_policy import DemandPolicy
     from backend.agent.tools.signals import PrepareScenario, RunScenario
 
-    for kind, fields in [(EXPERIMENT, ('strategies','baseline','primary','seeds','output_dir')),
+    for kind, fields in [(EXPERIMENT, ('strategies','baseline','primary','output_dir')),
                          (PREVIEW, ('display_mode',))]:
         yield TaskSpec(kind,'simulation_action',
             ('simulation_action','network_id','network_reference','demand_id','demand_reference',

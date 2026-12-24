@@ -75,6 +75,7 @@ function node(tag, text = '') {
   return { tag, tagName: tag.toUpperCase(), text, props: {}, children: [], parent: null, listeners: {},
     addEventListener(event, fn) { this.listeners[event] = fn }, removeEventListener() {},
     setAttribute(key, value) { this.props[key] = value }, removeAttribute(key) { delete this.props[key] },
+    get options() { return this.children.filter(child => child.tag === 'option') },
     getRootNode() { return { activeElement: null } },
     click() { this.clicked = true }, value: '' }
 }
@@ -98,9 +99,13 @@ const text = (root) => root.text + root.children.map(text).join('')
 const hasClass = (root, name) => String(root.props.class ?? '').split(' ').includes(name)
 const uploadInputs = (root) => all(root, (item) => item.tag === 'input' && item.props.type === 'file')
 const uploadButtons = (root) => all(root, (item) => item.tag === 'button' && /上传/.test(text(item)))
-const DemandChart = component('DemandChart')
+const chartHelpers = { './chartSeries.js': await import('../frontend/src/components/chartSeries.js') }
+const DemandChart = component('DemandChart', {
+  './DemandMap.vue': component('DemandMap', chartHelpers),
+  './MetricsChart.vue': component('MetricsChart', chartHelpers)
+})
 const AgentProgress = component('AgentProgress')
-const ChatPanel = component('ChatPanel', { './AgentProgress.vue': AgentProgress, '../markdown.js': markdown, './DemandChart.vue': DemandChart, '../assets/SUMO_icon2.png': 'sumo.png', '../../../frontend_materials/用户.png': 'user.png' })
+const ChatPanel = component('ChatPanel', { './SignalResult.vue': component('SignalResult'), './AgentProgress.vue': AgentProgress, '../markdown.js': markdown, './DemandChart.vue': DemandChart, '../assets/SUMO_icon2.png': 'sumo.png', '../../../frontend_materials/用户.png': 'user.png' })
 const fileComponents = { './ResourceFiles.vue': component('ResourceFiles') }
 test('copy feedback resets after the latest successful click and clears on failure', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -766,4 +771,25 @@ test('chat never appends a server option list to the model response', () => {
   assert.ok(all(root).some(n => n.props.innerHTML?.includes('<strong>仅正文</strong>')))
   assert.ok(all(root).some(n => n.text === '**原文**'))
   app.unmount()
+})
+
+test('remote evaluation shows progress, server names, time and vehicle rates', async () => {
+  const labels={custom_rl:'自研模型',fixed_time:'固定配时'}
+  const evaluation={counts:{custom_rl:3,fixed_time:10},labels,per_algorithm:10,completed:13,total:20,messages:['已保存回放']}
+  const experiment={id:'eval',strategies:Object.keys(labels),labels,begin:0,end:3600,primary:'completion',baseline:'fixed_time',
+    summary:[{strategy:'custom_rl',completion:1.253,completion_delta:0.5}],seeds:[1000],replay_seed:1000,
+    timing:{total_seconds:18.91,submit_seconds:1,wait_seconds:15,download_seconds:2.91,algorithm_seconds:{custom_rl:12}}}
+  const messages=[{id:'one',role:'assistant',evaluation},{id:'two',role:'assistant',interaction:{experiment}}]
+  const root=node('root'),app=renderer.createApp(ChatPanel,{messages,draft:'',userId:'u',sessionId:'s'})
+  app.mount(root)
+  try {
+    await tick()
+    const screen=text(root)
+    assert.match(screen,/已保存回放/)
+    assert.match(screen,/13\s*\/\s*20/)
+    assert.match(screen,/自研模型/)
+    assert.match(screen,/18\.91/)
+    assert.match(screen,/辆\/秒/)
+    assert.doesNotMatch(screen,/百分点|1\.25%/)
+  } finally {app.unmount()}
 })

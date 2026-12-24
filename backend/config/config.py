@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     llm_model: str = ''
     llm_base_url: str = 'https://api.openai.com/v1'
     llm_api_key: str = Field(default='', repr=False)
+    mylight_base_url: str = ''
+    mylight_api_key: str = Field(default='', repr=False)
+    mylight_timeout_seconds: int = Field(default=7200, gt=0)
     database_url: str = Field(default='', repr=False)
 
     skill_root: Path = BACKEND_ROOT / 'sumo_skills'

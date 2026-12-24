@@ -95,6 +95,7 @@ class Worker:
             await session.commit()
 
     def _task_done(self, job_id, task):
+        self._evaluations.pop(job_id, None)
         self._tasks.pop(job_id, None)
         self._events.pop(job_id, None)
         if not task.cancelled() and task.exception() is not None:
@@ -246,6 +247,9 @@ class Worker:
                         and any(e['source']=='verified_overlay' for e in detail['name_sources'])}
                 async def progress(stage, *args, **kwargs):
                     nonlocal last_step
+                    if network_type == 'experiment' and isinstance(stage, dict):
+                        self._evaluations[job_id] = stage
+                        stage = stage['message']
                     last_step = stage
                     logger.debug('执行进度 {}', stage)
                     async with self._lock:
@@ -256,9 +260,6 @@ class Worker:
                             await session.commit()
                 options = ({'manifest_name': binding['manifest_name'], 'allow_existing_output': True} if binding else {})
                 if network_type=='experiment':
-                    from hashlib import sha256
-                    scope = sha256(f'{job.owner_id}/{session_id}'.encode()).hexdigest()
-                    options['experiment_cache'] = self.workspace_root/'cache'/'signals'/scope
                     parameters.update(await self.scenario_files(stored_metadata['user_id'],session_id,parameters))
                 elif skill_name=='traffic-edit-skill':
                     parameters.pop('method')

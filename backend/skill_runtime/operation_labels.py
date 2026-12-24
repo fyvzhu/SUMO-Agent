@@ -30,7 +30,7 @@ def job_label(parameters):
 _FIELDS = {
     **ROLE_LABELS,
     'stops':'公交站点', 'strategies':'对比策略','primary':'主指标','baseline':'基准策略',
-    'seeds':'随机种子','simulation_action':'仿真操作','display_mode':'显示模式',
+    'simulation_action':'仿真操作','display_mode':'显示模式',
     'source_demand':'源车流', 'demand_id':'车流编号', 'vehicle_mix':'车型比例',
     'traffic_query_action':'车流查询内容', 'traffic_edit_operation':'车流修改方式',
     'network_type':'路网类型', 'nx':'横向路口数', 'ny':'纵向路口数', 'road_length_m':'路口间距',

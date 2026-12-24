@@ -28,31 +28,6 @@ def dumps(value):
     return json.dumps(safe(value), ensure_ascii=False, default=str)
 
 
-def terminal_facts(event):
-    """The result card owns quantities. Expose comparable observations to the narrator."""
-    result = event.get('result') or {}
-    if result.get('type') != 'experiment':
-        return dumps(event)
-    info = result['metadata']['experiment']
-    rows = info['summary']
-    comparison = {}
-    for key in ('att', 'awt', 'aql', 'completion'):
-        values = {r[key] for r in rows}
-        if None in values:
-            comparison[key] = '有未完成样本，无法比较'
-            continue
-        ordered = sorted(values, reverse=key == 'completion')
-        comparison[key] = ' 优于 '.join(
-            ' 与 '.join(r['strategy'] for r in rows if r[key] == value)
-            for value in ordered
-        )
-    return dumps(dict(
-        status=event['status'], primary=info['primary'], baseline=info['baseline'],
-        观测均值比较=comparison, 注意事项=info['limitations'],
-        要求='结合完成率解释本次观测局限。仅用简短中文段落，不列数字、表格或编号，明细已自动展示。'
-    ))
-
-
 def operation(task):
     if task.kind == NETWORK and task.slots.get('network_type') == 'real':
         return task.slots.get('area_mode')

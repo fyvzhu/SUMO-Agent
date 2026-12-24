@@ -1,7 +1,5 @@
 import asyncio
 import shutil
-import json
-from hashlib import sha256
 import subprocess
 import tempfile
 import threading
@@ -13,13 +11,11 @@ from backend.infrastructure.logging import logger
 from backend.skill_runtime.models import SkillResult
 from backend.skill_runtime.output import OutputRun
 from ..environment import find_binary
-from ..process_runner import run_process
-from ..traffic_calibration import read_checked_payload, write_cache
-from ..traffic_common import load_sumo_lib
-from .controllers import REGISTRY, greens
+from .remote import catalog, evaluate
+from .results import import_results
 from .metrics import summarize
 from .reports import report
-from .runner import config, run_seed, write_xml, verify_replay
+from .replay import config, write_xml
 
 
 def sources(params, allocate):
@@ -45,76 +41,60 @@ def sources(params, allocate):
     return files
 
 
-async def experiment(params, output_dir, runtime, version, progress, *, cache=None, **options):
+async def prepare(func, *args):
+    # Finish disk writes before OutputRun removes the temporary tree on cancellation.
+    work = asyncio.create_task(asyncio.to_thread(func, *args))
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        await asyncio.gather(work, return_exceptions=True)
+        raise
+
+
+async def experiment(params, output_dir, runtime, version, progress, **options):
     run = OutputRun(output_dir, **options)
+    counts = dict.fromkeys(params.strategies, 0)
+    messages = []
+
     def allocate(name, ext):
         return run.reserve(ext, name) if options.get('allow_existing_output') else run.named(name+ext)
+
+    async def notify(message):
+        messages.append(message)
+        logger.info('[信号实验] {}', message)
+        await run.notify(dict(message=message, messages=messages[-8:], completed=sum(counts.values()),
+                              total=len(counts)*len(params.seeds), per_algorithm=len(params.seeds),
+                              counts=counts.copy(), labels=labels), progress)
+
     try:
-        load_sumo_lib(runtime)
-        binary = find_binary('sumo',runtime.sumo_home)
-        files = await asyncio.to_thread(sources,params,allocate)
-        extras = [files[k] for k in ('stops','poly') if k in files]
-        sumo_version = (await run_process([str(binary),'--version'])).splitlines()[0]
-        inputs = [params.source_sha256,params.demand_sha256,*[file_sha256(p) for p in extras]]
-        rows = []
-        reused = 0
-        total = len(params.strategies)*len(params.seeds)
-        for key in params.strategies:
-            replay = files[key+'_tls'] = allocate(key,'.tls.add.xml')
-            for i,seed in enumerate(params.seeds):
-                await run.notify(f'{REGISTRY[key].label} · seed {seed} · {len(rows)+1}/{total}',progress)
-                logger.info('[信号实验] 策略={} 种子={} 时段={}-{}',key,seed,params.begin,params.end)
-                if i == 0:
-                    cfg = files[key] = allocate(key,'.sumocfg')
-                    config(cfg,files['network'],files['routes'],[*extras,replay],params.begin,params.end,
-                           seed,files['standard'])
-                # Statistics and baseline selection do not change a simulation.
-                fingerprint = [inputs,version,sumo_version,params.begin,params.end,key,REGISTRY[key].version,seed]
-                digest = sha256(json.dumps(fingerprint).encode()).hexdigest()
-                saved = read_checked_payload(cache,digest)
-                if saved and (i or saved.get('program')):
-                    if not i:
-                        replay.write_text(saved['program'],encoding='utf8')
-                    rows.append(saved['row'])
-                    reused += 1
-                    logger.info('[信号实验] 复用当前会话已核验结果 {} seed={}',key,seed)
-                    continue
-                for attempt in range(2):
-                    try:
-                        row = await run_seed(binary,files,params,key,seed,None if i else replay)
-                        if i == 0:
-                            await verify_replay(binary,cfg)
-                        break
-                    except RuntimeError as exc:
-                        if attempt:
-                            raise
-                        logger.warning('[信号实验] 仅重试当前仿真 {} {} 原因 {}',key,seed,exc)
-                if cache:
-                    try:
-                        write_cache(cache,digest,dict(row=row,program=None if i else replay.read_text(encoding='utf8')))
-                    except OSError as exc:
-                        logger.warning('[信号实验] 无法保存断点 {}',exc)
-                rows.append(row)
-                logger.info('[信号实验] {} 结果 {}',key,row)
-        await run.notify('汇总指标与生成报告',progress)
-        programs = {}
-        for logic in ET.parse(files['network']).findall('tlLogic'):
-            programs.setdefault(logic.get('id'),logic)
-        switchable = sum(sum(greens(p.get('state')) for p in logic.findall('phase'))>=2
-                         for logic in programs.values())
-        info = dict(params.model_dump(exclude={'source_file','demand_file','stops_file','poly_file'}),
-                    lights=len(programs), switchable=switchable,
-                    summary=summarize(rows,params.baseline), version=version, sumo_version=sumo_version,
-                    reused=reused,
-                    controllers={k:REGISTRY[k].version for k in params.strategies})
+        available = await catalog()
+        if any(k not in available for k in counts):
+            raise ValueError('所选策略已下线，请重新选择。')
+        labels = {k:available[k].name for k in counts}
+        await notify('已连接 MyLight，准备本次场景。')
+        files = await prepare(sources, params, allocate)
+        archive = run.work/'results.zip'
+        job, timing = await evaluate(params, files, archive, counts, notify)
+        await notify('下载完成，正在核对场景、种子和信号时序。')
+        rows, manifest, scene = await prepare(import_results, archive, job, params, files, allocate)
+        timing['algorithm_seconds'] = manifest.elapsed_seconds
+        logger.info('[MyLight] job={} 各算法服务端运行秒数={}', job, manifest.elapsed_seconds)
+        info = dict(params.model_dump(exclude={'objective','source_file','demand_file','stops_file','poly_file'}),
+                    lights=scene['lights'], scene=scene, labels=labels, kinds={k:available[k].kind for k in counts},
+                    timing=timing, replay_seed=manifest.replay_seed,
+                    summary=summarize(rows,params.baseline), version=version, sumo_version=manifest.sumo_version)
+        await notify('正在生成对比图和分析报告。')
         for role,name in dict(by_seed='metrics_by_seed.csv',summary='metrics_summary.csv',
                               experiment='experiment.json',chart='signal_control_metrics.png',
                               report_pdf='report.pdf',report_md='report.md').items():
             stem,extension = name.split('.',1)
             files[role] = allocate(stem,'.'+extension)
-        await asyncio.to_thread(report,files,info,rows)
+        from backend.agent.signal_report import analyze
+        analysis = await analyze(info, rows, params.objective)
+        info['analysis'] = {k:analysis[k] for k in ('status','chat')}
+        await prepare(report,files,info,rows,analysis)
         metadata = dict(run.content,status='SUCCESS',network_type='experiment',experiment=info,
-                        validated=True,validation=dict(status='pass',runs=len(rows),replays=len(params.strategies)),
+                        validated=True,validation=dict(status='pass',runs=len(rows),snapshots=len(params.strategies)),
                         hashes={k:file_sha256(v) for k,v in files.items()},
                         artifacts={k:v.name for k,v in files.items()})
         run.finish(metadata)

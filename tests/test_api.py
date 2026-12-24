@@ -109,6 +109,7 @@ class ApiTests(JobCase):
             "/api/sessions": {"get","post"},
             "/api/netedit/open/{network_id}": {"post"},
             "/api/netedit/frame": {"post"},
+            "/api/experiments/{resource_id}": {"post"},
             "/api/sessions/{session_id}": {"delete"},
             "/api/chat": {"post"}, "/api/chat/resume-job": {"post"}, "/api/chat/history": {"get"},
             "/api/uploads": {"post"},

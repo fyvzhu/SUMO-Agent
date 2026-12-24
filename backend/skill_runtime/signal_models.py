@@ -1,8 +1,8 @@
-from typing import Literal, Annotated
+from typing import Literal
 from pydantic import Field, field_validator, model_validator
 
 from .demand_models import DemandSources
-from backend.infrastructure.sumo.signals.controllers import controllers
+from backend.infrastructure.sumo.signals.controllers import AlgorithmId, SEEDS
 
 EXPERIMENT = 'signal_control_impact_analysis'
 PREVIEW = 'simulation_visualization'
@@ -27,15 +27,25 @@ class Preview(Scenario):
 
 
 class Experiment(Scenario):
-    strategies: list[str]
-    seeds: list[Annotated[int, Field(ge=0,le=2147483647)]] = Field(default_factory=lambda:[42,52,62,72,82],min_length=1)
-    baseline: str | None = None
+    objective: str = Field(default='',max_length=500)
+    strategies: list[AlgorithmId] = Field(min_length=2)
+    seeds: list[int] = Field(default_factory=lambda: list(SEEDS))
+    baseline: AlgorithmId | None = None
     primary: Literal['att','awt','aql','completion'] = 'att'
 
     @field_validator('strategies')
     @classmethod
     def select(cls, values):
-        return controllers(values)
+        if len(set(values)) != len(values):
+            raise ValueError('请选择至少两种不同策略')
+        return values
+
+    @field_validator('seeds')
+    @classmethod
+    def check_seeds(cls, values):
+        if values != list(SEEDS):
+            raise ValueError('需使用 MyLight 的十个评测种子')
+        return values
 
     @model_validator(mode='after')
     def comparison(self):
@@ -43,6 +53,4 @@ class Experiment(Scenario):
             self.baseline = 'fixed_time' if 'fixed_time' in self.strategies else self.strategies[0]
         if self.baseline not in self.strategies:
             raise ValueError('基准必须是选中的策略之一')
-        if len(set(self.seeds)) != len(self.seeds):
-            raise ValueError('随机种子不可重复')
         return self

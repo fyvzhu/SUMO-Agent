@@ -39,10 +39,10 @@ async def open_experiment(resource_id: str, body: Action, session_id: str = Quer
     else:
         if body.strategy not in info['experiment']['strategies']:
             raise HTTPException(422,'请选择本次实验运行过的策略')
-        for kind in ('network','routes','poly','stops',body.strategy+'_tls','standard'):
+        for kind in ('network','routes','poly','stops','tls_'+body.strategy,'standard'):
             if kind in info['hashes']:
                 await checked(kind)
         launch(find_binary('sumo-gui',manager.skill_runtime.sumo_home),
-               await checked(body.strategy),await checked(body.mode))
+               await checked('cfg_'+body.strategy),await checked(body.mode))
     logger.bind(session_id=session_id).info('[实验结果] {} {} {}',resource_id,body.action,body.strategy)
     return {'ok':True}

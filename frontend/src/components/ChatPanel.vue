@@ -87,6 +87,16 @@ function submit(event) {
             </div>
             <code v-if="message.interaction?.directory" class="message-text">{{ message.interaction.directory }}</code>
 
+            <section v-if="message.evaluation" class="evaluation-progress" aria-label="MyLight 评测进度">
+              <strong>远程评测 · {{ message.evaluation.completed }} / {{ message.evaluation.total }} 轮</strong>
+              <progress :value="message.evaluation.completed" :max="message.evaluation.total" aria-label="已完成轮次"></progress>
+              <div v-for="(done, key) in message.evaluation.counts" :key="key">
+                {{ message.evaluation.labels[key] }} · {{ done }} / {{ message.evaluation.per_algorithm }}
+              </div>
+              <ol aria-live="polite">
+                <li v-for="(line, index) in message.evaluation.messages" :key="index">{{ line }}</li>
+              </ol>
+            </section>
             <SignalResult v-if="message.interaction?.experiment" :data="message.interaction.experiment" :user="userId" :session="sessionId" />
             <DemandChart v-if="message.role === 'assistant' && message.chart" :chart="message.chart" />
               <div v-if="message.object && message.object.type !== 'job'" class="object-card"><span class="object-card-badge">{{ resourceLabel(message.object.type) }}</span><strong>{{ message.object.title || message.object.id }}</strong><details><summary>查看详情</summary><pre>{{ JSON.stringify(message.object, null, 2) }}</pre></details></div>
@@ -120,3 +130,9 @@ function submit(event) {
     </form>
   </main>
 </template>
+
+<style scoped>
+.evaluation-progress { margin-top: 12px; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums }
+.evaluation-progress progress { display: block; width: 100%; margin: 6px 0; accent-color: #087c71 }
+.evaluation-progress ol { list-style: none; color: #485b70; padding: 0; font-size: 13px }
+</style>

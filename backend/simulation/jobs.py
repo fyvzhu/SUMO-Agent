@@ -32,6 +32,7 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
         self._semaphore = asyncio.Semaphore(max_concurrent)
         self._lock = asyncio.Lock()
         self._tasks = {}
+        self._evaluations = {}
         self._background_tasks = {}
         self._background_semaphore = asyncio.Semaphore(1)
         self._events = {}
@@ -152,7 +153,8 @@ class NetworkJobManager(TrafficOperations, NetworkOperations, ResourceAccess, Wo
             query = query.where(JobRecord.id == job_id)
         async with self.session_factory() as session:
             rows = (await session.execute(query)).all()
-            return [job_view(row, directory, rating, json.loads(result) if isinstance(result,str) else result)
+            return [job_view(row, directory, rating, json.loads(result) if isinstance(result,str) else result,
+                             self._evaluations.get(row.id))
                     for row,directory,rating,result in rows
                     if session_id is None or json.loads(row.parameters_json).get('session_id') == session_id]
 

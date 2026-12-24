@@ -12,7 +12,8 @@ from backend.domain.confirmation import prepare_confirmation
 from backend.domain.interaction import ask
 from backend.agent.tools.edit_preview import edit_preview
 from backend.skill_runtime.registry import task_spec
-from .harness import invoke
+from .context_builder import dumps
+from .harness import invoke, remember
 from .turn import Turn
 from .recovery.progress import milestone
 from .progress import Progress
@@ -35,6 +36,9 @@ class Agent:
     def publish(self, turn, answer):
         text = answer.text
         task = turn.state.active_task if not turn.terminal else None
+        if (task and turn.confirming and task.review.get('transfer')
+                and not ('MyLight' in text and '上传' in text and '路网' in text and '车流' in text)):
+            text += '\n\n' + task.review['transfer']
         message = BotMessage(text=text, object=turn.object, chart=turn.chart,
                              visualization=turn.visualization)
         if task and not (turn.queried or turn.committed):
@@ -70,6 +74,14 @@ class Agent:
         return message
 
     async def run(self, engine, state, terminal=None, *, notify=None):
+        result = (terminal or {}).get('result') or {}
+        if result.get('type') == 'experiment':
+            # The job has already produced and checked this response. Never narrate it twice.
+            info = result['metadata']['experiment']
+            text = info['analysis']['chat']
+            facts = {k:info[k] for k in ('primary','baseline','labels','summary','timing','scene') if k in info}
+            remember(state.current_session(), dumps({'experiment':facts}), text)
+            return BotMessage(text=text)
         progress = Progress(notify)
         turn = Turn(engine, state, terminal)
         try:

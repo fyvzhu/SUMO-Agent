@@ -7,14 +7,13 @@ from pathlib import Path, PureWindowsPath
 
 from sqlalchemy import select, func
 
-from backend.infrastructure.sumo.signals.controllers import REGISTRY
 from backend.infrastructure.artifacts import file_sha256
 from backend.infrastructure.sumo.metrics_visualization import mix_comparison
 from backend.persistence.models.network_record import NetworkRecord
 from backend.persistence.models.job_record import JobRecord
 
 ZONE_ARTIFACTS = ('taz', 'zones_geojson', 'zones_shp', 'zone_ids')
-ARTIFACT_KINDS = frozenset({*REGISTRY, *(k+'_tls' for k in REGISTRY), 'standard','real_world',
+ARTIFACT_KINDS = frozenset({'standard','real_world','report_md','experiment','by_seed','summary',
                             'stops','report_pdf','chart',"network", "osm", "poly", "metadata", "log", "routes", *ZONE_ARTIFACTS})
 
 
@@ -40,7 +39,11 @@ def safe_text(value, root: Path, limit: int | None = 2000) -> str:
     return text[:limit]
 
 
-def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
+def public_artifact(kind):
+    return kind in ARTIFACT_KINDS or bool(re.fullmatch(r'(?:cfg|tls)_[a-z][a-z0-9_]{0,47}',kind))
+
+
+def job_view(row, directory=None, quality=None, edit_result=None, evaluation=None) -> dict:
     chart = mix_comparison(edit_result) if row.status == 'SUCCESS' else None
     parameters = json.loads(row.parameters_json)
     diagnosis = {}
@@ -61,6 +64,7 @@ def job_view(row, directory=None, quality=None, edit_result=None) -> dict:
         "parameters": parameters, "error": row.error,
         'session_id':json.loads(row.parameters_json).get('session_id'),
         'quality': quality, 'directory': directory, 'diagnosis':diagnosis,
+        **({'evaluation':evaluation} if evaluation else {}),
         **({'chart':chart} if chart else {}),
         **{key: getattr(row, key).isoformat() if getattr(row, key) else None
            for key in ("created_at", "updated_at", "started_at", "finished_at")},
@@ -194,7 +198,7 @@ def network_view(row, finished_at=None) -> dict:
         "status": row.status, "parameters": parameters,
         'session_id':parameters.get('session_id'),
         "metadata": public_metadata(json.loads(row.metadata_json)),
-        "artifacts": sorted(key for key in kinds if key in ARTIFACT_KINDS),
+        "artifacts": sorted(key for key in kinds if public_artifact(key)),
         "resource_at": (finished_at or row.created_at).isoformat() + "Z",
         "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
     }
@@ -238,7 +242,7 @@ class ResourceAccess:
 
     async def artifact(self, owner_id: str, network_id: str, kind: str, session_id=None) -> Path | None:
         key = owner_key(owner_id)
-        if kind not in ARTIFACT_KINDS:
+        if not public_artifact(kind):
             return None
         async with self.session_factory() as session:
             row = await session.scalar(select(NetworkRecord).where(

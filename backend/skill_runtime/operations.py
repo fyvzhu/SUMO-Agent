@@ -34,7 +34,7 @@ def operations(kind):
     """List operation-specific fields, not an additional required-field validator."""
     from .signal_models import EXPERIMENT, PREVIEW
     if kind == EXPERIMENT:
-        return {'compare_signals':dict(label='信号控制策略对比',fields=('strategies','baseline','primary','seeds','begin','end'))}
+        return {'compare_signals':dict(label='信号控制策略对比',fields=('strategies','baseline','primary','begin','end'))}
     if kind == PREVIEW:
         return {'simulate':dict(label='运行 SUMO 仿真',fields=('display_mode','begin','end'))}
     if kind == NETWORK:

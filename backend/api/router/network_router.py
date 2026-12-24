@@ -137,5 +137,6 @@ async def get_artifact(network_id: str, kind: str,
             raise HTTPException(404, "Artifact not found") from exc
     if kind in {'report_pdf','chart'}:
         return FileResponse(path,media_type='application/pdf' if kind=='report_pdf' else 'image/png')
-    media = {'zones_geojson': 'application/geo+json', 'zones_shp': 'application/zip', 'zone_ids': 'text/csv'}
+    media = {'report_md': 'text/markdown', 'experiment': 'application/json',
+             'by_seed': 'text/csv', 'summary': 'text/csv', 'zones_geojson': 'application/geo+json', 'zones_shp': 'application/zip', 'zone_ids': 'text/csv'}
     return FileResponse(path, filename=path.name, media_type=media.get(kind, 'application/xml'))

@@ -1,14 +1,12 @@
 """Typed input declarations and resource permissions. No dialogue graph."""
 
-from backend.infrastructure.sumo.signals.controllers import REGISTRY
 
 FIELDS = {
  'simulation_action': {'type':'text','label':'仿真操作'},
  'strategies': {'type':'list','item_type':'text','label':'策略列表',
-                'description': '按用户要求提交完整列表，未选留空。编号依次为 '+', '.join(REGISTRY)+'。全部为 ["all"]，明确委托时 ["recommend"]'},
- 'baseline': {'type':'text','choices':list(REGISTRY),'label':'基准策略'},
+                'description': '保留用户明确指定的算法名或已展示的算法 ID，未选留空。全部用 all，明确委托用 recommend'},
+ 'baseline': {'type':'text','label':'基准策略'},
  'primary': {'type':'text','choices':['att','awt','aql','completion'],'label':'主指标'},
- 'seeds': {'type':'list','item_type':'number','label':'随机种子列表'},
  'display_mode': {'type':'text','choices':['standard','real_world'],'label':'仿真显示模式'},
  'area_mode': {'type': 'text',
                'label': '区域模式',

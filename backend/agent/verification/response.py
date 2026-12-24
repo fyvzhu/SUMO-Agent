@@ -33,9 +33,6 @@ def inconsistent_count(text, receipt):
 
 
 async def check_draft(turn, text, shown):
-    if turn.terminal and (turn.event.get('result') or {}).get('type') == 'experiment':
-        if re.search(r'\d+(?:\.\d+)?\s*(?:秒|分钟|辆|%|％|个百分点)|\d+\.\d+|\|', text):
-            return 'experiment_summary'
     if not text.strip() or _PRIVATE.search(text):
         return 'non_public_answer'
 
