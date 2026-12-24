@@ -15,6 +15,7 @@ from backend.api.dependencies import init_dialogue_engine
 from backend.config.config import settings
 from backend.infrastructure import database
 from backend.infrastructure.sumo.environment import find_netconvert
+from backend.infrastructure.sumo.signals.remote import connection_lifespan
 from backend.infrastructure.sumo.process_runner import run_process
 from backend.skill_runtime.runtime import SkillRuntime
 from backend.simulation import NetworkJobManager
@@ -28,7 +29,6 @@ configure_logging(settings.log_level, settings.log_dir, settings.log_rotation, s
 async def lifespan(app: FastAPI):
     logger.info('[服务启动] 正在初始化 SUMO Agent 及数据库连接')
     database.init_db_engine()
-    manager = None
     try:
         await database.create_tables()
         logger.info('[服务启动] 数据库初始化完成，正在加载业务流程及工具')
@@ -51,17 +51,20 @@ async def lifespan(app: FastAPI):
         from backend.uploads import UploadStore
         manager.upload_store = UploadStore(settings.upload_root)
         init_dialogue_engine(manager)
-        await manager.start()
-        app.state.job_manager = manager
-        logger.info('[服务启动] SUMO Agent 已就绪，真实路网时限 {} 秒，日志目录 {}',settings.real_network_timeout_seconds,settings.log_dir)
-        yield
+        async with connection_lifespan():
+            try:
+                await manager.start()
+                app.state.job_manager = manager
+                logger.info('[服务启动] SUMO Agent 已就绪，真实路网时限 {} 秒，日志目录 {}',
+                            settings.real_network_timeout_seconds, settings.log_dir)
+                yield
+            finally:
+                await manager.close()
     except Exception:
         logger.exception('[服务异常] SUMO Agent 启动或运行期间发生异常')
         raise
     finally:
         await close_all()
-        if manager is not None:
-            await manager.close()
         await database.close_db_engine()
         logger.info('[服务关闭] SUMO Agent 已停止')
 

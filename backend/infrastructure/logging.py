@@ -98,3 +98,4 @@ def configure_logging(level='INFO', log_dir=None, rotation='10 MB', retention='7
     # Routine HTTPX request logs may contain model URL query credentials.
     logging.getLogger('httpx').setLevel(logging.WARNING)
     logging.getLogger('httpcore').setLevel(logging.WARNING)
+    logging.getLogger('paramiko').setLevel(logging.WARNING)

@@ -31,7 +31,11 @@ Agent 根据当前目标、附件和会话判断类型与范围。参数完整�
 
 在聊天中附上同一场景的 `.net.xml` 和 `.rou.xml`，车流引用公交站时一并附上站点 `.add.xml`。也可以先下载真实路网或生成简化路网，再用自己的 OD 等输入生成车流，继续使用该会话的成果。路网需要包含信号控制器。
 
-先在项目根目录 `.env` 中配置 `MYLIGHT_BASE_URL` 和服务要求的 `MYLIGHT_API_KEY`。地址使用 HTTPS，或通过 SSH 隧道访问本机回环地址。仅信号对比依赖此服务。MyLight 需要实现[远程评测接口](docs/mylight-api.md)，已有的训练和评测脚本不能直接作为 HTTP 服务。
+先在项目根目录 `.env` 中配置 `MYLIGHT_BASE_URL` 和服务要求的 `MYLIGHT_API_KEY`。地址使用 HTTPS，或通过 SSH 隧道访问本机回环地址。仅信号对比依赖此服务。
+
+使用 AutoDL 时，可以在本地 `.env` 中开启 `MYLIGHT_SSH_ENABLED=true`，按[自动转发说明](docs/mylight-api.md#ssh-自动转发)填写 SSH 登录信息和远端服务端口。远端服务启动后，正常启动单进程后端即可，无需另开终端运行 SSH。终端和 `backend/log/app.log` 中的“信号控制服务连接成功”表示算法目录已通过鉴权及校验。
+
+MyLight 需要实现[远程评测接口](docs/mylight-api.md)，已有的训练和评测脚本不能直接作为 HTTP 服务。
 
 > 使用刚生成的车流与配套路网，分析不同信号控制策略对交通拥堵的影响。比较 Fixed-Time 和 Unicorn，基准为 Fixed-Time，主指标为 ATT，仿真从 0 到 3600 秒，保存到默认目录。
 

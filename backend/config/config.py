@@ -10,7 +10,7 @@ PROJECT_ROOT = BACKEND_ROOT.parent
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=PROJECT_ROOT / '.env', env_file_encoding='utf-8', extra='ignore',
+        env_file=PROJECT_ROOT / '.env', env_file_encoding='utf-8', extra='ignore', hide_input_in_errors=True,
     )
 
     llm_model: str = ''
@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     mylight_base_url: str = ''
     mylight_api_key: str = Field(default='', repr=False)
     mylight_timeout_seconds: int = Field(default=7200, gt=0)
+    # SSH settings are validated on connection so a misconfigured tunnel only affects MyLight.
+    mylight_ssh_enabled: bool = False
+    mylight_ssh_host: str = ''
+    mylight_ssh_port: int | str = 22
+    mylight_ssh_user: str = ''
+    mylight_ssh_password: str = Field(default='', repr=False)
+    mylight_remote_host: str = '127.0.0.1'
+    mylight_remote_port: int | str = 8800
+    mylight_ssh_connect_timeout: int | str = 15
     database_url: str = Field(default='', repr=False)
 
     skill_root: Path = BACKEND_ROOT / 'sumo_skills'

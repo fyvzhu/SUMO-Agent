@@ -115,7 +115,7 @@ def service(fault=None):
         thread=Thread(target=server.serve_forever,args=(.03,),daemon=True)
         thread.start()
         try:
-            with patch.dict(vars(settings),mylight_base_url=f'http://127.0.0.1:{server.server_port}',mylight_api_key=''):
+            with patch.dict(vars(settings),mylight_ssh_enabled=False,mylight_base_url=f'http://127.0.0.1:{server.server_port}',mylight_api_key=''):
                 yield server
         finally:
             server.shutdown()

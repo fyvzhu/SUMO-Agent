@@ -1,10 +1,35 @@
 # SUMO Agent 与 MyLight 联调约定
 
-本文描述 SUMO Agent 已实现的 HTTP 客户端和 MyLight 服务需要满足的约定。MyLight 的训练、评测入口及权重留在服务端。当前 MyLight 源码目录中的评测脚本不能直接处理这些 HTTP 请求。
+本文描述 SUMO Agent 已实现的 HTTP 客户端和 MyLight 服务需要满足的约定。MyLight 的训练、评测入口及权重留在服务端。远端需启动 MyLight 的 HTTP 服务。
 
 ## 连接与职责
 
-服务根地址配置在 SUMO Agent 根目录的 `MYLIGHT_BASE_URL`，例如端口转发后的 `http://127.0.0.1:8800`，或 HTTPS 根地址。不要附加 /v1、查询参数或凭据。配置 `MYLIGHT_API_KEY` 后，后端发送 Bearer 认证头。地址和密钥均不交给浏览器或模型。单次读写空闲超时沿用 HTTP_TIMEOUT_SECONDS，整个执行阶段以 MYLIGHT_TIMEOUT_SECONDS 为限，默认 7200 秒。
+服务根地址配置在 SUMO Agent 根目录 `.env` 的 `MYLIGHT_BASE_URL`，例如端口转发后的 `http://127.0.0.1:18800`，或 HTTPS 根地址。不要附加 /v1、查询参数或凭据。配置 `MYLIGHT_API_KEY` 后，后端发送 Bearer 认证头。地址和密钥均不交给浏览器或模型。单次读写空闲超时沿用 HTTP_TIMEOUT_SECONDS，整个执行阶段以 MYLIGHT_TIMEOUT_SECONDS 为限，默认 7200 秒。
+
+### SSH 自动转发
+
+1. 在远端启动 MyLight 服务，确认它在服务器的 `127.0.0.1:8800` 监听。如果主机或 SSH 端口首次使用，请先通过可信渠道核对主机指纹，在本机运行 `ssh -F none -p <SSH端口> <用户名>@<SSH主机名>`，确认正确后保存到 `~/.ssh/known_hosts`，再用 `exit` 退出。主机密钥未知或不匹配时，后端拒绝登录。
+2. 在本机根目录的 `.env` 中设置以下各项。主机名、端口、用户名分别取自 AutoDL 的 SSH 登录命令。将占位符替换为实际值。SSH 登录密码和 MyLight 服务的 API 密钥分别填写，仅保存在本机，避免分享此文件和截图。
+
+```dotenv
+MYLIGHT_BASE_URL=http://127.0.0.1:18800
+MYLIGHT_API_KEY=<远端MyLight服务的密钥>
+MYLIGHT_SSH_ENABLED=true
+MYLIGHT_SSH_HOST=<SSH主机名>
+MYLIGHT_SSH_PORT=<SSH端口>
+MYLIGHT_SSH_USER=<SSH用户名>
+MYLIGHT_SSH_PASSWORD='<SSH登录密码>'
+MYLIGHT_REMOTE_HOST=127.0.0.1
+MYLIGHT_REMOTE_PORT=8800
+MYLIGHT_SSH_CONNECT_TIMEOUT=15
+```
+
+3. 关闭同一端口上的手动隧道，启动一个后端工作进程。修改 `.env` 后重启后端使配置生效。Paramiko 仅监听 `MYLIGHT_BASE_URL` 中指定的本机 IPv4 回环地址和端口，转发至 SSH 服务器所见的 `MYLIGHT_REMOTE_HOST:MYLIGHT_REMOTE_PORT`。停止或热重载后端时会释放该进程的隧道。直接使用 HTTPS 时保留 `MYLIGHT_SSH_ENABLED=false`。
+4. 查看终端或 `backend/log/app.log`。先显示“SSH 隧道建立成功”，随后检查 `GET /v1/algorithms`，校验成功才显示“信号控制服务连接成功”、耗时和可用算法。后端已托管隧道时，通过日志检查即可，避免另起启用自动转发的脚本争用本地端口。
+
+SSH 认证失败时检查登录信息，HTTP 401 时检查 `MYLIGHT_API_KEY`。远程端口连接失败时检查 MyLight 进程及监听地址。端口被占用时，释放端口后可再次发起信号任务。网络中断后每轮最多尝试连接三次，耗尽后等下一次任务触发。密码和主机密钥错误不会自动重复登录，修正后请重启后端。检查失败不影响本地其他 SUMO 功能。
+
+### 评测职责
 
 SUMO Agent 负责收集用户输入、核对版本、确认上传、轮询、取消、结果核验、展示和离线回放。MyLight 的 http_service 负责按请求隔离工作目录、生成场景配置、调度评测、记录信号时序并打包。一个请求覆盖全部算法，算法间可并行，每个算法内部按顺序评测。
 
