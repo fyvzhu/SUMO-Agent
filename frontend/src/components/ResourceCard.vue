@@ -22,7 +22,7 @@ const period = computed(() => {
     <template v-if="resource.type === 'signal_control'">
       <strong>信号策略对比</strong>
       <p>{{ resource.parameters.lights }} 个控制器 · {{ resource.parameters.strategies.length }} 种策略</p>
-      <p>{{ resource.parameters.begin }}–{{ resource.parameters.end }} 秒 · {{ resource.parameters.seeds.length }} 个种子</p>
+      <p>{{ resource.parameters.begin }}–{{ resource.parameters.end }} 秒 · 种子 {{ resource.parameters.seeds.join(', ') }}</p>
       <a class="secondary-button" :href="'#experiment-'+resource.id">定位分析结果</a>
     </template>
     <template v-else>

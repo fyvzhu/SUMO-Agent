@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { request } from '../api.js'
 const props = defineProps({ data: Object, user: String, session: String })
 const dialog = ref(null)
-const strategy = ref(props.data.strategies[0])
+const strategy = ref(props.data.best_by_metric?.[props.data.primary]?.[0] ?? props.data.strategies[0])
 const mode = ref('standard')
 const error = ref('')
 const busy = ref(false)
@@ -33,21 +33,22 @@ async function open(action) {
     <p v-if="!data.timing">该历史实验使用旧指标口径，请查看原始报告。</p>
     <template v-else>
     <h3>信号控制实验 · {{ data.lights }} 个控制器</h3>
-    <p>{{ data.begin }}–{{ data.end }} 秒 · 每种策略 {{ data.seeds.length }} 次 · 主指标 {{ data.primary === 'completion' ? '完成率' : data.primary.toUpperCase() }} · 基准 {{ label(data.baseline) }}</p>
+    <p>{{ data.begin }}–{{ data.end }} 秒 · 每种策略 {{ data.seeds.length }} 次 · 种子 {{ data.seeds.join(', ') }} · 主指标 {{ data.primary === 'completion' ? '完成率' : data.primary.toUpperCase() }} · 基准 {{ label(data.baseline) }}</p>
+    <p v-if="data.ranking" class="ranking">{{ data.ranking }}</p>
     <details class="timing">
       <summary>远程调用耗时 {{ duration(data.timing.total_seconds) }}</summary>
       <p>上传提交 {{ duration(data.timing.submit_seconds) }} · 等待评测（含排队和轮询）{{ duration(data.timing.wait_seconds) }} · 下载 {{ duration(data.timing.download_seconds) }}</p>
       <p v-for="(seconds, key) in data.timing.algorithm_seconds" :key="key">{{ label(key) }} 服务端运行 {{ duration(seconds) }}</p>
     </details>
     <div class="scroll-table"><table>
-      <thead><tr><th>策略</th><th>ATT (秒)</th><th>AWT (秒)</th><th>AQL (辆/交叉口)</th><th>完成率 (辆/秒)</th><th>主指标变化</th></tr></thead>
-      <tbody><tr v-for="r in data.summary" :key="r.strategy">
-        <td>{{ label(r.strategy) }}</td><td>{{ fmt(r.att) }}</td><td>{{ fmt(r.awt) }}</td>
+      <thead><tr><th>排名</th><th>策略</th><th>到达车辆</th><th>ATT (秒)</th><th>AWT (秒)</th><th>AQL (辆/交叉口)</th><th>完成率 (辆/秒)</th><th>主指标变化</th></tr></thead>
+      <tbody><tr v-for="r in data.summary" :key="r.strategy" :class="{winner: r.rank === 1}">
+        <td>{{ r.rank ?? '—' }}</td><td>{{ label(r.strategy) }}</td><td>{{ r.completed_vehicles ?? '—' }}</td><td>{{ fmt(r.att) }}</td><td>{{ fmt(r.awt) }}</td>
         <td>{{ fmt(r.aql) }}</td><td>{{ r.completion.toFixed(4) }}</td>
         <td>{{ r[data.primary+'_delta'] == null ? '—' : data.primary === 'completion' ? r.completion_delta.toFixed(4) + ' 辆/秒' : fmt(r[data.primary+'_delta']) + '%' }}</td>
       </tr></tbody>
     </table></div>
-    <a :href="artifact('chart')" target="_blank" rel="noopener"><img :src="artifact('chart')" alt="各策略均值与标准差，点击放大"></a>
+    <a :href="artifact('chart')" target="_blank" rel="noopener"><img :src="artifact('chart')" alt="各策略交通指标对比，点击放大"></a>
     <p v-if="data.analysis?.status === 'unavailable'">模型分析未生成，报告仅包含实验数据。</p>
     </template>
     <div class="actions">
@@ -72,6 +73,8 @@ async function open(action) {
 
 <style scoped>
 .signal-result{max-width:100%;margin-top:14px;border-top:1px solid #d6e2ed}
+.ranking,.winner{color:#00645b;font-weight:600}
+.winner{background:#ebf8f5}
 .timing{margin:12px 0;color:#35516b;font-size:14px;font-variant-numeric:tabular-nums}
 .timing summary{cursor:pointer;font-weight:600}
 .scroll-table{overflow:auto}

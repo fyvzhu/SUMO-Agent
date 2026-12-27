@@ -1,6 +1,6 @@
 import unittest
 from mylight_service import service
-from backend.infrastructure.sumo.signals.metrics import summarize
+from backend.infrastructure.sumo.signals.metrics import compare, ranking_text
 
 
 class SignalTests(unittest.TestCase):
@@ -14,13 +14,82 @@ class SignalTests(unittest.TestCase):
         self.assertEqual(user_selection(task,'分析不同信号控制策略的影响',['all']),[])
         self.assertEqual(user_selection(task,'全部',['all']),['fixed_time','greedy','max_pressure'])
 
-    def test_evidence_is_paired_by_seed_and_omits_invalid_observations(self):
-        from backend.infrastructure.sumo.signals.metrics import paired
-        rows = [dict(strategy=k, seed=i, att=a, awt=a, aql=0, completion=c)
-                for k,i,a,c in [('base',1,10,2),('base',2,None,0),('new',2,2,1),('new',1,9,2)]]
-        pairs = paired(rows,'base')['new']
-        self.assertEqual(pairs['att'],dict(better=1,tied=0,worse=0))
-        self.assertEqual(pairs['completion'],dict(better=1,tied=1,worse=0))
+    def test_single_seed_contract(self):
+        from backend.skill_runtime.signal_models import Experiment
+        from backend.infrastructure.sumo.signals.metrics import Measurements
+        args = dict(network_id='a', demand_id='b', source_file='in.net.xml', demand_file='in.rou.xml',
+                    source_sha256='a'*64, demand_sha256='b'*64, strategies=['fixed_time', 'greedy'])
+        params = Experiment(**args)
+        self.assertEqual(params.seeds, [42])
+        self.assertEqual(params.primary, 'att')
+        for seeds in ([], [42, 42], [1000], ['42']):
+            with self.subTest(seeds=seeds), self.assertRaises(ValueError):
+                Experiment(**args, seeds=seeds)
+        episode = dict(seed=42, simulation_seconds=3600, completed_vehicles=1800,
+                       ATT=15, AWT=5, AQL=1, **{'Trip Completion Rate': 0.5})
+        for episodes in ([], [episode, episode], [dict(episode, seed=1000)]):
+            with self.subTest(episodes=episodes), self.assertRaises(ValueError):
+                Measurements(episodes=episodes).row('greedy', params)
+
+    def test_single_run_rankings(self):
+        rows = [dict(strategy=k, completed_vehicles=30, seed=42, att=a, awt=w, aql=q, completion=c)
+                for k,a,w,q,c in [('base',10.004,2,0,1),('a',10.001,3,2,2),('b',10.001,4,3,3)]]
+        summary, best = compare(rows,'base','att',1)
+        self.assertEqual([(r['strategy'],r['rank']) for r in summary], [('a',1),('b',1),('base',3)])
+        self.assertEqual(best,dict(att=['a','b'],awt=['base'],aql=['base'],completion=['b']))
+        self.assertIn('并列',ranking_text(dict(primary='att',best_by_metric=best,scene={'multi_green':1},
+                                                labels={'a':'A','b':'B'})))
+        self.assertIsNone(summary[0]['aql_delta'])
+        self.assertAlmostEqual(summary[0]['awt_delta'],50)
+        self.assertNotIn('att_std',summary[0])
+        summary, _ = compare(rows,'base','completion',1)
+        self.assertEqual(summary[0]['strategy'],'b')
+        self.assertEqual(summary[0]['completion_delta'],2)
+        for n, data in [(0,rows),(1,[rows[0],dict(rows[1],att=None)])]:
+            summary, best = compare(data,'base','att',n)
+            self.assertEqual(best['att'],[])
+            self.assertTrue(all(r['rank'] is None for r in summary))
+
+    def test_offline_single_run_archive_and_report(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from xml.etree import ElementTree as ET
+        from backend.agent.signal_report import evidence, render
+        from backend.infrastructure.sumo.signals.reports import report
+        from backend.infrastructure.sumo.signals.results import import_results
+        from mylight_service import bundle, draft
+        params = SimpleNamespace(begin=0, end=60, seeds=[42], strategies=['fixed_time','custom_rl'])
+        spec = dict(algorithms=params.strategies, begin=0, end=60, seeds=[42], replay_seed=42)
+        inputs = dict(network=b'<net><tlLogic id="A"><phase state="Gr"/><phase state="yr"/>'
+                              b'<phase state="rG"/></tlLogic></net>', routes=b'<routes/>')
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root/'results.zip'
+            archive.write_bytes(bundle(inputs, spec))
+            files = {k:root/k for k in [*inputs,'standard','by_seed','summary','experiment','report_md','report_pdf']}
+            files['chart'] = root/'chart.png'
+            for k, data in inputs.items():
+                files[k].write_bytes(data)
+            rows, manifest, scene = import_results(archive,'eval_1',params,files,lambda k,ext:root/(k+ext))
+            for key in params.strategies:
+                self.assertEqual(ET.parse(files['cfg_'+key]).find('random_number/seed').get('value'),'42')
+            summary, best = compare(rows,'fixed_time','att',scene['multi_green'])
+            info = dict(**vars(params), primary='att', baseline='fixed_time', scene=scene, summary=summary,
+                        labels={'fixed_time':'固定配时','custom_rl':'自研模型'}, best_by_metric=best,
+                        kinds={'fixed_time':'rule','custom_rl':'rl'}, replay_seed=manifest.replay_seed,
+                        timing=dict(total_seconds=3,submit_seconds=1,wait_seconds=1,download_seconds=1,
+                                    algorithm_seconds=manifest.elapsed_seconds))
+            info['ranking'] = ranking_text(info)
+            refs = evidence(info,rows,'')['refs']
+            analysis = dict(status='ready', **render(draft(),refs,'att'))
+            report(files,info,rows,analysis)
+            text = files['report_md'].read_text(encoding='utf8')
+            self.assertIn('并列最优',text)
+            self.assertIn('种子均为 42',text)
+            self.assertNotIn('标准差',text)
+            self.assertTrue(files['report_pdf'].read_bytes().startswith(b'%PDF'))
+            self.assertTrue(files['chart'].stat().st_size)
 
     def test_does_not_report_untested_significance(self):
         from backend.agent.signal_report import render
@@ -39,16 +108,16 @@ class SignalTests(unittest.TestCase):
     def test_reference_unit_is_displayed_once(self):
         from backend.agent.signal_report import render
         from mylight_service import draft
-        text='在 {rounds} 个种子中，有 {rounds}轮持平。共 {rounds} 次仿真。'
+        text='种子 {seed} 下到达 {s1.arrived}辆。'
         report=draft().model_copy(update={k:text if isinstance(v,str) else [text] for k,v in draft().model_dump().items()})
-        self.assertEqual(render(report,{'rounds':'10 轮'},'att')['stability'][0],
-                         '在 10个种子中，有 10轮持平。共 10次仿真。')
+        self.assertEqual(render(report,{'seed':'42','s1.arrived':'10 辆'},'att')['comparison'][0],
+                         '种子 42 下到达 10 辆。')
 
     def test_unverified_numbers_or_unknown_references_are_rejected(self):
         from backend.agent.signal_report import render
         from mylight_service import draft
         for v in ['凭空提高了80%', '少了三十秒', '相差{s2.invalid}', '参考[数据](https://example.com)', '没有证据']:
-            refs = {'s1.att':'12 秒','s2.att':'13 秒','s2.completion':'1.00 辆/秒','s1.att.std':'1 秒','total':'3 秒'}
+            refs = {'s1.att':'12 秒','s2.att':'13 秒','s2.completion':'1.00 辆/秒','total':'3 秒'}
             with self.subTest(v=v), self.assertRaises(ValueError):
                 render(draft().model_copy(update={'comparison': [v]}), refs, 'att')
 
@@ -56,8 +125,8 @@ class SignalTests(unittest.TestCase):
         from PIL import Image
         from backend.infrastructure.sumo.signals.reports import Section, pdf_pages
         blocks = [Section('核心发现',['数据对比。'*25]),
-                  Section('指标均值',['实验条件。'*10,'统计口径。'*10],table=[['策略','行程','等待','排队','完成率']]*4),
-                  Section('策略对比图',['误差线表示总体标准差。'],image='chart.png')]
+                  Section('核心指标',['实验条件。'*10,'统计口径。'*10],table=[['排名','策略','行程','等待','排队','完成率']]*4),
+                  Section('策略对比图',['绿色表示该指标最优。'],image='chart.png')]
         picture = Image.new('RGB',(1420,900),'#cc8800')
         pages = pdf_pages('分析报告',blocks,picture)
         self.assertEqual(len(pages),1)
@@ -79,13 +148,14 @@ class SignalTests(unittest.TestCase):
         from types import SimpleNamespace
         from backend.infrastructure.sumo.signals.metrics import Measurements
         from backend.agent.signal_report import evidence
-        params=SimpleNamespace(begin=0,end=10,seeds=[1000])
+        params=SimpleNamespace(begin=0,end=10,seeds=[42])
         rows=[]
         for key,count in [('a',0),('b',2)]:
-            ep=dict(ATT=0,AWT=0,AQL=1,Speed=3,seed=1000,completed_vehicles=count,simulation_seconds=10,
+            ep=dict(ATT=0,AWT=0,AQL=1,Speed=3,seed=42,completed_vehicles=count,simulation_seconds=10,
                     **{'Trip Completion Rate':count/10,'Trip Delay':2})
-            rows.extend(Measurements(episodes=[ep]).rows(key,params))
-        info=dict(**vars(params),baseline='a',primary='completion',summary=summarize(rows,'a'),
+            rows.append(Measurements(episodes=[ep]).row(key,params))
+        summary,best=compare(rows,'a','att',1)
+        info=dict(**vars(params),baseline='a',primary='att',summary=summary,best_by_metric=best,ranking='无法排名',
                   scene={},labels={'a':'A','b':'B'},kinds={'a':'rule','b':'rl'},
                   timing=dict(total_seconds=2,submit_seconds=1,wait_seconds=1,download_seconds=0,algorithm_seconds={}))
         refs=evidence(info,rows,'关心吞吐量')['refs']
@@ -95,16 +165,6 @@ class SignalTests(unittest.TestCase):
         self.assertEqual(refs['s2.completion.delta'],'0.2000 辆/秒')
         self.assertEqual(refs['s2.speed'],'3.00 米/秒')
         self.assertEqual(refs['s2.trip_delay'],'2.00 秒')
-
-    def test_stats(self):
-        rows = [dict(strategy=k, seed=i, att=v, awt=0, aql=0, completion=0.9)
-                for k, values in [('fixed_time',[10,20]),('greedy',[12,12])]
-                for i,v in enumerate(values)]
-        result = summarize(rows, 'fixed_time')
-        self.assertEqual(result[0]['att'],15)
-        self.assertEqual(result[1]['att_delta'],-20)
-        self.assertIsNone(result[1]['awt_delta'])
-
 
 class ReportNotification(unittest.IsolatedAsyncioTestCase):
     async def test_uses_verified_summary_without_second_request_and_keeps_session_context(self):
@@ -159,14 +219,16 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
             result=await self.runtime.invoke('signal-control-skill',self.data,self.root/'out',progress=progress)
             self.assertEqual(server.files['routes'],(self.root/'in.rou.xml').read_bytes())
             self.assertEqual(server.spec['scene_mode'],'external')
-            self.assertEqual(server.spec['seeds'],list(range(1000,2000,100)))
+            self.assertEqual(server.spec['seeds'],[42])
+            self.assertEqual(server.spec['replay_seed'],42)
             self.assertTrue(server.token)
         self.assertTrue(any('自研模型已完成' in str(e) for e in events))
         files=result.artifacts
         exp=json.loads(files['experiment'].read_text(encoding='utf8'))
-        self.assertEqual(len(exp['runs']),20)
+        self.assertEqual(len(exp['runs']),2)
         self.assertEqual(exp['summary'][1]['completion'],1.5)
-        self.assertAlmostEqual(exp['summary'][0]['att_std'],2.872281323)
+        self.assertEqual(exp['best_by_metric']['att'],self.data['strategies'])
+        self.assertIn('并列',exp['ranking'])
         timing=exp['timing']
         self.assertGreaterEqual(timing['wait_seconds'],.02)
         self.assertAlmostEqual(timing['total_seconds'],sum(timing[k+'_seconds'] for k in ('submit','wait','download')),places=3)
@@ -175,7 +237,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
         self.generate.assert_awaited_once()
         evidence = self.generate.await_args.args[0]
         self.assertEqual(evidence['scene']['flow'],1)
-        self.assertEqual(len(evidence['runs']),20)
+        self.assertEqual(len(evidence['runs']),2)
         self.assertNotIn('source_file',evidence)
         self.assertEqual(exp['analysis']['chat'],result.metadata['experiment']['analysis']['chat'])
         self.assertNotIn(exp['analysis']['chat'],report)
@@ -183,7 +245,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('- '+exp['analysis']['recommendation'][0],report)
         self.assertIn('- '+exp['analysis']['recommendation'][1],report)
         self.assertIn(exp['analysis']['summary'],report)
-        self.assertIn('固定配时为14.50 秒', report)
+        self.assertIn('固定配时为10.00 秒', report)
         self.assertNotIn('{s1.',report)
         self.assertIn('远程调用',report)
         self.assertIn('辆/秒',report)
@@ -191,6 +253,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(files['report_pdf'].read_bytes().startswith(b'%PDF'))
         for key in self.data['strategies']:
             cfg=ET.parse(files['cfg_'+key])
+            self.assertEqual(cfg.find('random_number/seed').get('value'),'42')
             event=self.root/'event.add.xml'
             trace=self.root/'states.xml'
             event.write_text(f'<additional><timedEvent type="SaveTLSStates" dest="{trace}"/></additional>')
@@ -230,7 +293,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
         files=result.artifacts
         exp=json.loads(files['experiment'].read_text(encoding='utf8'))
         self.assertEqual(exp['analysis']['status'],'unavailable')
-        self.assertEqual(len(exp['runs']),20)
+        self.assertEqual(len(exp['runs']),2)
         self.assertTrue(files['cfg_fixed_time'].is_file())
         report=files['report_md'].read_text(encoding='utf8')
         self.assertIn('未生成',report)
@@ -238,7 +301,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('建议结合',report)
 
     async def test_invalid_remote_artifacts_not_published(self):
-        for fault in ('escape','changed','missing_tls','seed','nan','failed','rate'):
+        for fault in ('escape','changed','missing_tls','seed','duplicate','nan','failed','rate'):
             with self.subTest(fault=fault), service(fault):
                 with self.assertRaises((ValueError,RuntimeError)):
                     await self.runtime.invoke('signal-control-skill',self.data,self.root/fault)

@@ -21,8 +21,9 @@ CATALOG = [
 
 def bundle(files, spec, fault=None):
     buffer = BytesIO()
+    seed = spec['replay_seed']
     with ZipFile(buffer, 'w') as z:
-        z.writestr('manifest.json', json.dumps(dict(job_id='eval_1', replay_seed=1000, begin=spec['begin'],
+        z.writestr('manifest.json', json.dumps(dict(job_id='eval_1', replay_seed=seed, begin=spec['begin'],
             end=spec['end'], algorithms=spec['algorithms'], sumo_version='1.26.0',
             elapsed_seconds={key:1.25 for key in spec['algorithms']})))
         for key, name in [('network','network.net.xml'), ('routes','traffic.rou.xml'), ('stops','stops.add.xml')]:
@@ -37,11 +38,13 @@ def bundle(files, spec, fault=None):
                 episodes[0]['Trip Completion Rate']=54.2
             if fault=='seed':
                 episodes[-1]['seed']=1000
+            if fault=='duplicate':
+                episodes.append(episodes[0])
             if fault=='nan':
                 episodes[0]['AQL']=float('nan')
             z.writestr(key+'/metrics.json',json.dumps(dict(episodes=episodes)))
             for name in ('traffic','trip'):
-                z.writestr(key+'/'+name+'.csv','episode,seed\n0,1000\n')
+                z.writestr(key+'/'+name+'.csv',f'episode,seed\n0,{seed}\n')
             tls=ET.Element('additional')
             for logic in ET.fromstring(files['network']).findall('tlLogic'):
                 rec=ET.SubElement(tls,'tlLogic',id=logic.get('id'),programID='recorded',type='static',offset='0')
@@ -50,8 +53,8 @@ def bundle(files, spec, fault=None):
                     ET.SubElement(rec,'phase',duration=str(duration),state=phase.get('state'))
             if fault=='missing_tls':
                 tls.remove(tls[0])
-            z.writestr(f'{key}/seed_1000/{key}.tls.add.xml',ET.tostring(tls))
-            z.writestr(f'{key}/seed_1000/{key}.sumocfg','<configuration/>')
+            z.writestr(f'{key}/seed_{seed}/{key}.tls.add.xml',ET.tostring(tls))
+            z.writestr(f'{key}/seed_{seed}/{key}.sumocfg','<configuration/>')
     return buffer.getvalue()
 
 
@@ -91,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith('/v1/evaluations/eval_1/events?after='):
             key=s.spec['algorithms'][-1]
             return self.respond(dict(events=[dict(seq=1,kind='seed_completed',algorithm_id=key,
-                completed=1,total=10,message=('自研模型' if key=='custom_rl' else '最大压力')+'已完成第1轮评测。')], next_seq=1))
+                seed=s.spec['replay_seed'],completed=1,total=1,message=('自研模型' if key=='custom_rl' else '最大压力')+'已完成评测。')], next_seq=1))
         if self.path=='/v1/evaluations/eval_1':
             if s.fault=='failed':
                 return self.respond(dict(status='failed',code='scene_incompatible'))
@@ -127,7 +130,6 @@ def draft():
     return Draft(chat='本次平均行程时间没有差异。自研模型的完成率为{s2.completion}，每秒到达车辆更多。建议在相同需求下延长时段进行复核。',
                  summary='两种策略的行程时间均值相同，但自研模型的单位时间到达量更高。',
                  comparison=['固定配时为{s1.att}，自研模型为{s2.att}。'],
-                 stability=['两种策略的行程时间波动均为{s1.att.std}。'],
                  tradeoffs=['自研模型每秒到达更多车辆，完成率为{s2.completion}。'],
                  efficiency=['远程调用用时{total}，包含等待。'],
                  limitations=['行程时间仅覆盖已到达车辆。'],

@@ -73,9 +73,10 @@ def import_results(archive, job, params, files, allocate):
     if 'stops' in files:
         scenario['stops'] = 'stops.add.xml'
     expected = {'manifest.json', *('scenario/'+name for name in scenario.values())}
+    replay_seed = params.seeds[0]
     for key in params.strategies:
         expected.update(f'{key}/{name}' for name in ('metrics.json','traffic.csv','trip.csv'))
-        expected.update(f'{key}/seed_1000/{key}.{ext}' for ext in ('tls.add.xml','sumocfg'))
+        expected.update(f'{key}/seed_{replay_seed}/{key}.{ext}' for ext in ('tls.add.xml','sumocfg'))
     rows = []
     try:
         with ZipFile(archive) as z:
@@ -87,7 +88,7 @@ def import_results(archive, job, params, files, allocate):
             manifest = Manifest.model_validate_json(z.read('manifest.json'))
             if (manifest.job_id != job or manifest.algorithms != params.strategies
                     or (manifest.begin,manifest.end) != (params.begin,params.end)
-                    or manifest.replay_seed != params.seeds[0]
+                    or manifest.replay_seed != replay_seed
                     or not manifest.elapsed_seconds.keys() <= set(params.strategies)):
                 raise ValueError('MyLight 返回的实验与提交参数不一致。')
             for role,name in scenario.items():
@@ -102,9 +103,9 @@ def import_results(archive, job, params, files, allocate):
                     with z.open(key+'/'+item) as src, path.open('wb') as dst:
                         shutil.copyfileobj(src,dst)
                 data = Measurements.model_validate_json(files['metrics_'+key].read_bytes())
-                rows.extend(data.rows(key,params))
+                rows.append(data.row(key,params))
                 tls = files['tls_'+key] = allocate('signal_'+key, '.tls.add.xml')
-                with z.open(f'{key}/seed_1000/{key}.tls.add.xml') as src:
+                with z.open(f'{key}/seed_{replay_seed}/{key}.tls.add.xml') as src:
                     replay(src,tls,lights,params)
                 cfg = files['cfg_'+key] = allocate('signal_'+key,'.sumocfg')
                 config(cfg,files['network'],files['routes'],[*extras,tls],params.begin,params.end,

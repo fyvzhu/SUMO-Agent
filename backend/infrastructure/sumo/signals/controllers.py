@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-SEEDS = tuple(range(1000, 2000, 100))
+SEEDS = (42,)
 AlgorithmId = Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,47}$')]
 
 

@@ -13,7 +13,7 @@ from backend.skill_runtime.output import OutputRun
 from ..environment import find_binary
 from .remote import catalog, evaluate
 from .results import import_results
-from .metrics import summarize
+from .metrics import compare, ranking_text
 from .reports import report
 from .replay import config, write_xml
 
@@ -79,10 +79,14 @@ async def experiment(params, output_dir, runtime, version, progress, **options):
         rows, manifest, scene = await prepare(import_results, archive, job, params, files, allocate)
         timing['algorithm_seconds'] = manifest.elapsed_seconds
         logger.info('[MyLight] job={} 各算法服务端运行秒数={}', job, manifest.elapsed_seconds)
+        summary, best = compare(rows, params.baseline, params.primary, scene['multi_green'])
         info = dict(params.model_dump(exclude={'objective','source_file','demand_file','stops_file','poly_file'}),
                     lights=scene['lights'], scene=scene, labels=labels, kinds={k:available[k].kind for k in counts},
                     timing=timing, replay_seed=manifest.replay_seed,
-                    summary=summarize(rows,params.baseline), version=version, sumo_version=manifest.sumo_version)
+                    summary=summary, best_by_metric=best, version=version, sumo_version=manifest.sumo_version)
+        info['ranking'] = ranking_text(info)
+        logger.info('[信号实验] job={} seed={} 主指标={} 最优策略={}', job, manifest.replay_seed,
+                    params.primary, best[params.primary])
         await notify('正在生成对比图和分析报告。')
         for role,name in dict(by_seed='metrics_by_seed.csv',summary='metrics_summary.csv',
                               experiment='experiment.json',chart='signal_control_metrics.png',

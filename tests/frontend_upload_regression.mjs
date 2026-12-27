@@ -775,9 +775,11 @@ test('chat never appends a server option list to the model response', () => {
 
 test('remote evaluation shows progress, server names, time and vehicle rates', async () => {
   const labels={custom_rl:'自研模型',fixed_time:'固定配时'}
-  const evaluation={counts:{custom_rl:3,fixed_time:10},labels,per_algorithm:10,completed:13,total:20,messages:['已保存回放']}
+  const evaluation={counts:{custom_rl:0,fixed_time:1},labels,per_algorithm:1,completed:1,total:2,messages:['已保存回放']}
   const experiment={id:'eval',strategies:Object.keys(labels),labels,begin:0,end:3600,primary:'completion',baseline:'fixed_time',
-    summary:[{strategy:'custom_rl',completion:1.253,completion_delta:0.5}],seeds:[1000],replay_seed:1000,
+    ranking:'本次按完成率比较，自研模型最优。',best_by_metric:{completion:['custom_rl']},
+    summary:[{strategy:'custom_rl',rank:1,completed_vehicles:4511,completion:1.253,completion_delta:0.5},
+             {strategy:'fixed_time',rank:2,completed_vehicles:2711,completion:0.753,completion_delta:0}],seeds:[42],replay_seed:42,
     timing:{total_seconds:18.91,submit_seconds:1,wait_seconds:15,download_seconds:2.91,algorithm_seconds:{custom_rl:12}}}
   const messages=[{id:'one',role:'assistant',evaluation},{id:'two',role:'assistant',interaction:{experiment}}]
   const root=node('root'),app=renderer.createApp(ChatPanel,{messages,draft:'',userId:'u',sessionId:'s'})
@@ -786,7 +788,9 @@ test('remote evaluation shows progress, server names, time and vehicle rates', a
     await tick()
     const screen=text(root)
     assert.match(screen,/已保存回放/)
-    assert.match(screen,/13\s*\/\s*20/)
+    assert.match(screen,/1\s*\/\s*2/)
+    assert.match(screen,/本次按完成率比较，自研模型最优/)
+    assert.match(screen,/种子 42/)
     assert.match(screen,/自研模型/)
     assert.match(screen,/18\.91/)
     assert.match(screen,/辆\/秒/)

@@ -5,7 +5,7 @@ import re
 import csv
 import json
 from PIL import Image, ImageDraw, ImageFont
-from .metrics import METRICS, EXTRA, paired
+from .metrics import METRICS, EXTRA
 
 
 @lru_cache(maxsize=32)
@@ -24,30 +24,28 @@ def fmt(v, metric=None):
     return f'{v:.4f}' if metric == 'completion' else f'{v:.2f}'
 
 
-def chart(path, rows, labels):
+def chart(path, rows, labels, best):
     image = Image.new('RGB',(1420,900),'#f1f5f9')
     draw = ImageDraw.Draw(image)
-    palette = ['#245aa0','#03877f','#c26621','#7450ae']
     for n,(key,label) in enumerate(METRICS.items()):
         x, y = n%2*700+20, n//2*440+20
         draw.rounded_rectangle((x,y,x+680,y+420),18,fill='white')
         draw.text((x+26,y+18),label,font=font(26),fill='#172945')
-        peak = max((r[key] or 0)+(r[key+'_std'] or 0) for r in rows) or 1
+        direction = '越高越好 ↑' if key == 'completion' else '越低越好 ↓'
+        draw.text((x+652,y+25),direction,font=font(20),anchor='rt',fill='#53667e')
+        peak = max(r[key] or 0 for r in rows) or 1
         for tick in range(5):
             at = y+350-tick*60
             draw.line((x+92,at,x+655,at),fill='#d7dfed',width=2)
-            draw.text((x+82,at),f'{peak*tick/4:.2f}',font=font(17),anchor='rm',fill='#53667e')
+            draw.text((x+82,at),fmt(peak*tick/4,key),font=font(17),anchor='rm',fill='#53667e')
         step = 558/len(rows)
         for i,r in enumerate(rows):
             cx = x+92+step*(i+.5)
             top = y+350-240*(r[key] or 0)/peak
-            err = 240*(r[key+'_std'] or 0)/peak
-            draw.rectangle((cx-step*.25,top,cx+step*.25,y+350),fill=palette[i%len(palette)])
-            if err:
-                draw.line((cx,top-err,cx,top+err),fill='#12253b',width=3)
-                for pos in (top-err,top+err):
-                    draw.line((cx-8,pos,cx+8,pos),fill='#12253b',width=3)
-            draw.text((cx,top-err-6),fmt(r[key],key),font=font(19),anchor='mb',fill='#172945')
+            color = '#007568' if r['strategy'] in best[key] else '#446b9b'
+            if r[key] is not None:
+                draw.rectangle((cx-step*.25,top,cx+step*.25,y+350),fill=color)
+            draw.text((cx,top-6),fmt(r[key],key),font=font(19),anchor='mb',fill=color)
             name = labels[r['strategy']]
             face = font(max(11, min(19, int(step / max(7, len(name))))))
             while len(name) > 1 and face.getlength(name) > step - 4:
@@ -65,64 +63,60 @@ class Section:
     image: str | None = None
 
 
-def sections(info, rows, analysis, graph):
+def sections(info, analysis, graph):
     labels, summary = info['labels'], info['summary']
     base, primary = info['baseline'], info['primary']
     ready = analysis['status'] == 'ready'
-    yield Section('核心发现' if ready else '数据说明',
-                  [analysis['summary'] if ready else analysis['chat']])
-    means = [['策略','ATT（秒）','AWT（秒）','AQL（辆/交叉口）','完成率（辆/秒）']]
-    for row in summary:
-        means.append([labels[row['strategy']], *(fmt(row[k],k) for k in METRICS)])
-    yield Section('核心指标均值', [
-        f"主指标为{METRICS[primary]}，基准为{labels[base]}。各策略使用同一份路网和车流，"
-        f"仿真区间为 {info['begin']} 至 {info['end']} 秒，每种策略运行 {len(info['seeds'])} 轮。",
-        'ATT、AWT 和 AQL 越低越好，完成率表示每秒到达的车辆数。以下为描述性比较，未做统计显著性检验。'
-    ], table=means)
-    yield Section('均值与跨种子波动', ['误差线表示有效轮次的总体标准差，缺测用 — 表示。'], image=graph)
-    if ready:
-        for heading,field in [('策略对比','comparison'),('跨种子稳定性','stability'),('指标权衡','tradeoffs'),
-                              ('耗时与收益','efficiency'),('适用范围与局限','limitations'),('建议与后续实验','recommendation')]:
-            yield Section(heading,analysis[field])
     scene = info['scene']
-    yield Section('实验场景与复核信息', [
-        f"路网包含 {scene['roads']} 条非内部道路边、{scene['junctions']} 个非内部节点和 {scene['lights']} 个信号控制器。",
-        f"按各控制器首套方案统计，共 {scene['green_states']} 个非黄放行状态，"
-        f"{scene['multi_green']} 个控制器有多个放行状态。此项不代表实际受控范围。",
+    yield Section('实验概况', [
+        f"路网包含 {scene['roads']} 条道路边、{scene['junctions']} 个节点（均不含内部元素）和 {scene['lights']} 个信号控制器。"
         f"输入含 vehicle {scene['vehicle']} 条、trip {scene['trip']} 条、flow {scene['flow']} 条，按定义条数统计。",
-        f"评测种子为 {', '.join(map(str,info['seeds']))}，回放种子为 {info['replay_seed']}。"
+        f"各策略使用相同路网和车流，仿真区间为 {info['begin']} 至 {info['end']} 秒，"
+        f"每种策略运行一次，评测与回放种子均为 {info['replay_seed']}。主指标为{METRICS[primary]}，基准为{labels[base]}。"
     ])
+    yield Section('核心发现', [info['ranking'], analysis['summary']] if ready else [analysis['chat']])
+    table = [['排名','策略','ATT（秒）','AWT（秒）','AQL（辆/交叉口）','完成率（辆/秒）']]
+    for row in summary:
+        table.append([str(row['rank'] or '—'), labels[row['strategy']], *(fmt(row[k],k) for k in METRICS)])
+    yield Section('策略排名与核心指标', [
+        '排名按主指标原始值计算。ATT、AWT 和 AQL 越低越好，完成率越高越好。缺测或无法排名时用 — 表示。'
+    ], table=table)
+    yield Section('指标对比图', ['绿色表示该指标本次最优值，包括并列结果。'], image=graph)
+    if ready:
+        yield Section('策略对比', analysis['comparison'])
+        yield Section('指标权衡与可能原因', analysis['tradeoffs'])
     t = info['timing']
     times = [f"远程调用总耗时 {t['total_seconds']:.3f} 秒。上传提交 {t['submit_seconds']:.3f} 秒，"
              f"等待评测（含排队和轮询）{t['wait_seconds']:.3f} 秒，下载 {t['download_seconds']:.3f} 秒。"]
     if t['algorithm_seconds']:
         times.append('服务端耗时（各策略可并行）为 ' + '、'.join(
             f'{labels[k]} {v:.3f} 秒' for k,v in t['algorithm_seconds'].items()) + '。')
-    yield Section('远程评测耗时',times)
-    yield Section('指标明细读法', [
-        'ATT 和 AWT 分别为已到达车辆的平均行程和等待时间。AQL 按交叉口统计。有效种子等权，缺测不计入均值。',
-        '变化列对比基准均值。完成率用绝对差（辆/秒），其余指标用百分比，基准为零时不计算相对变化。',
-        '优、平、劣统计各核心指标在相同种子下的比较次数，仅包含双方都有观测的轮次。'
+    yield Section('远程评测耗时', times + analysis.get('efficiency', []))
+    yield Section('实验局限', [
+        '本次结果只适用于给定场景和随机种子，单次仿真无法判断多次运行的稳定性。',
+        'ATT 和 AWT 仅统计到达车辆。到达车辆较少时，较短的行程或等待时间可能与样本差异有关。',
+        f"各控制器首套方案共含 {scene['green_states']} 个非黄放行状态，"
+        f"{scene['multi_green']} 个控制器有多个放行状态。此项不代表实际受控范围。"
+    ] + analysis.get('limitations', []))
+    if ready:
+        yield Section('策略选择与后续建议', analysis['recommendation'])
+    yield Section('指标明细', [
+        '变化列与基准对比。完成率用绝对差（辆/秒），其余指标用百分比，基准为零时不计算相对变化。'
     ])
-    pairs = paired(rows,base)
     for row in summary:
         key = row['strategy']
-        detail = [['指标','均值','标准差','有效轮次','变化','优 / 平 / 劣']]
+        detail = [['指标','观测值','相对基准变化']]
         for m,label in {**METRICS, **EXTRA}.items():
             if m not in row:
                 continue
             delta = row[m+'_delta']
-            change = counts = '—'
-            if key != base:
-                if delta is not None:
-                    change = fmt(delta,m) + ('' if m == 'completion' else '%')
-                if m in pairs[key]:
-                    c = pairs[key][m]
-                    counts = f"{c['better']} / {c['tied']} / {c['worse']}"
-            detail.append([label, fmt(row[m],m), fmt(row[m+'_std'],m),
-                           f"{row[m+'_valid']}/{row['runs']}", change, counts])
+            change = '—'
+            if key != base and delta is not None:
+                change = fmt(delta,m) + (' 辆/秒' if m == 'completion' else '%')
+            detail.append([label, fmt(row[m],m), change])
         kind = '强化学习' if info['kinds'][key] == 'rl' else '规则'
-        yield Section(f"{labels[key]}（{kind}{' · 基准' if key == base else ''}）",table=detail)
+        yield Section(f"{labels[key]}（{kind}{' · 基准' if key == base else ''}）",
+                      [f"到达车辆 {row['completed_vehicles']} 辆。"], table=detail)
 
 
 def markdown(title, blocks):
@@ -135,7 +129,7 @@ def markdown(title, blocks):
             table.insert(1,'| :--- |'+' ---: |'*(len(block.table[0])-1))
             lines.append('\n'.join(table))
         if block.image:
-            lines.append(f'![均值与总体标准差]({block.image})')
+            lines.append(f'![各策略单次仿真指标对比]({block.image})')
     return '\n\n'.join(lines)+'\n'
 
 
@@ -145,9 +139,9 @@ def report(files, info, rows, analysis):
             writer = csv.DictWriter(stream, fieldnames=list(data[0]))
             writer.writeheader()
             writer.writerows(data)
-    picture = chart(files['chart'],info['summary'],info['labels'])
+    picture = chart(files['chart'],info['summary'],info['labels'],info['best_by_metric'])
     title = '信号控制策略与交通拥堵' + ('分析报告' if analysis['status']=='ready' else '数据报告')
-    blocks = list(sections(info,rows,analysis,files['chart'].name))
+    blocks = list(sections(info,analysis,files['chart'].name))
     files['report_md'].write_text(markdown(title,blocks),encoding='utf8')
     files['experiment'].write_text(json.dumps({**info,'analysis':analysis,'runs':rows},
                                               ensure_ascii=False,indent=2),encoding='utf8')
@@ -214,7 +208,7 @@ def pdf_pages(title, blocks, picture):
         points = [wrap(p,body,1045) for p in block.points]
         height = len(heading)*48+14
         if block.table:
-            widths = [300,135,135,145,165,210] if len(block.table[0])==6 else [235,173,180,252,250]
+            widths = [100,220,150,150,245,225] if len(block.table[0]) == 6 else [450,295,345]
             cells = [table_row(row,widths,n==0) for n,row in enumerate(block.table)]
             height += sum(r[1] for r in cells)
         height += sum(41*len(lines)+14 for lines in points)

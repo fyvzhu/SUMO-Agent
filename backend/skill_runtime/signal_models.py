@@ -44,7 +44,7 @@ class Experiment(Scenario):
     @classmethod
     def check_seeds(cls, values):
         if values != list(SEEDS):
-            raise ValueError('需使用 MyLight 的十个评测种子')
+            raise ValueError(f'每种策略只运行一次，随机种子固定为 {SEEDS[0]}。')
         return values
 
     @model_validator(mode='after')

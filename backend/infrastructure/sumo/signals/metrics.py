@@ -1,6 +1,5 @@
-"""MyLight EvaluationReport episodes. Equal weight per valid episode (ddof=0)."""
+"""Single-run MyLight observations and comparisons at full precision."""
 from math import isclose
-from statistics import fmean, pstdev
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt, PositiveFloat
 
@@ -26,57 +25,62 @@ class Episode(BaseModel):
 
 
 class Measurements(BaseModel):
-    episodes: list[Episode]
+    episodes: list[Episode] = Field(min_length=1, max_length=1)
 
-    def rows(self, strategy, params):
-        if [e.seed for e in self.episodes] != params.seeds:
+    def row(self, strategy, params):
+        episode = self.episodes[0]
+        if episode.seed != params.seeds[0]:
             raise ValueError('返回的评测种子与请求不一致。')
-        for episode in self.episodes:
-            if episode.simulation_seconds != params.end - params.begin:
-                raise ValueError('返回的仿真时长与请求不一致。')
-            if not isclose(episode.completion, episode.completed_vehicles / episode.simulation_seconds):
-                raise ValueError('完成率与本轮到达车辆数、仿真时长不一致。')
-            row = episode.model_dump()
-            if not episode.completed_vehicles:
-                row['att'] = row['awt'] = row['trip_delay'] = None
-            yield dict(strategy=strategy, **row)
+        if episode.simulation_seconds != params.end - params.begin:
+            raise ValueError('返回的仿真时长与请求不一致。')
+        if not isclose(episode.completion, episode.completed_vehicles / episode.simulation_seconds):
+            raise ValueError('完成率与本次到达车辆数、仿真时长不一致。')
+        row = episode.model_dump()
+        if not episode.completed_vehicles:
+            row['att'] = row['awt'] = row['trip_delay'] = None
+        return dict(strategy=strategy, **row)
 
 
-def summarize(rows, baseline):
-    metrics = [*METRICS, *(m for m in EXTRA if any(r.get(m) is not None for r in rows))]
+def compare(rows, baseline, primary, multi_green):
+    """Rank valid observations only. Equal values share a rank, including first place."""
+    base = next(row for row in rows if row['strategy'] == baseline)
+    metrics = [*METRICS, *(m for m in EXTRA if any(row.get(m) is not None for row in rows))]
     summary = []
-    for key in dict.fromkeys(row['strategy'] for row in rows):
-        group = [r for r in rows if r['strategy'] == key]
-        record = dict(strategy=key, runs=len(group))
-        for metric in metrics:
-            values = [row[metric] for row in group if row.get(metric) is not None]
-            record[metric] = fmean(values) if values else None
-            record[metric+'_std'] = pstdev(values) if values else None
-            record[metric+'_valid'] = len(values)
-        summary.append(record)
-    base = next(row for row in summary if row['strategy']==baseline)
-    for row in summary:
-        for m in metrics:
-            a, b = row[m], base[m]
-            row[m+'_delta'] = (None if a is None or b is None else
-                               a-b if m=='completion' else (a-b)*100/b if b else None)
-    return summary
-
-
-def paired(rows, baseline):
-    """Count matched outcomes independently for each core metric, ignoring missing pairs."""
-    base = {r['seed']: r for r in rows if r['strategy'] == baseline}
-    result = {}
     for row in rows:
-        key = row['strategy']
-        if key == baseline or row['seed'] not in base:
+        record = dict(strategy=row['strategy'], completed_vehicles=row['completed_vehicles'], rank=None)
+        for m in metrics:
+            a, b = row.get(m), base.get(m)
+            record[m] = a
+            record[m+'_delta'] = (None if a is None or b is None else
+                                  a-b if m == 'completion' else (a-b)*100/b if b else None)
+        summary.append(record)
+
+    best = {m: [] for m in METRICS}
+    for m in METRICS:
+        valid = [r for r in summary if r[m] is not None]
+        if not multi_green or len(valid) < 2:
             continue
-        group = result.setdefault(key, {})
-        for metric in METRICS:
-            counts = group.setdefault(metric, dict(better=0, tied=0, worse=0))
-            a, b = row[metric], base[row['seed']][metric]
-            if a is None or b is None:
-                continue
-            better = a > b if metric == 'completion' else a < b
-            counts['tied' if a == b else 'better' if better else 'worse'] += 1
-    return result
+        valid.sort(key=lambda r: r[m], reverse=m == 'completion')
+        ranks = {}
+        for position, record in enumerate(valid, 1):
+            rank = ranks.setdefault(record[m], position)
+            if rank == 1:
+                best[m].append(record['strategy'])
+            if m == primary:
+                record['rank'] = rank
+    summary.sort(key=lambda r: r['rank'] or len(summary)+1)
+    return summary, best
+
+
+def ranking_text(info):
+    primary = info['primary']
+    metric = '完成率' if primary == 'completion' else primary.upper()
+    winners = info['best_by_metric'][primary]
+    if not info['scene']['multi_green']:
+        return '路网首套信号方案未发现可切换的多种放行状态，本次不排名。'
+    if not winners:
+        return f'本次可比较{metric}的策略不足两种，无法排名。'
+    names = '、'.join(info['labels'][k] for k in winners)
+    if len(names) > 70:
+        names = f'{len(winners)} 种策略'
+    return f'本次按{metric}比较，{names}{"并列" if len(winners) > 1 else ""}最优。'

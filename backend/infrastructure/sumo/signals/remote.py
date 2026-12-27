@@ -174,7 +174,8 @@ async def catalog(*, probe=False):
     return available
 
 
-async def wait_for_results(http, path, counts, total, notify):
+async def wait_for_results(http, path, counts, seeds, notify):
+    total = len(seeds)
     cursor = 0
     while True:
         status = await request(http, path)
@@ -192,6 +193,8 @@ async def wait_for_results(http, path, counts, total, notify):
             done = event.get('completed')
             if key is not None and key not in counts:
                 raise ValueError('MyLight 进度与本次算法不匹配。')
+            if event.get('seed') is not None and event['seed'] not in seeds:
+                raise ValueError('MyLight 进度中的随机种子与请求不一致。')
             if key and done is not None:
                 if type(done) is not int or not counts[key] <= done <= total or event.get('total') != total:
                     raise ValueError('MyLight 评测进度异常。')
@@ -243,9 +246,9 @@ async def evaluate(params, files, archive, counts, notify):
             path = 'v1/evaluations/'+job
             submitted = perf_counter()
             logger.info('[MyLight] job={} 策略={} 种子={} 上传提交耗时={:.3f}s',
-                        job,params.strategies,len(params.seeds),submitted-start)
-            await notify('路网和车流已上传，等待远端评测。')
-            await wait_for_results(http, path, counts, len(params.seeds), notify)
+                        job,params.strategies,spec['replay_seed'],submitted-start)
+            await notify('路网和车流已上传，等待各策略完成单次评测。')
+            await wait_for_results(http, path, counts, params.seeds, notify)
             finished = True
             await notify('远端评测完成，正在下载结果。')
             ready = perf_counter()

@@ -181,7 +181,11 @@ class Signals(live.Matrix):
                 3 if name.startswith('shenzhen') else 2, timeout=15000)
             await page.get_by_text('定位分析结果',exact=True).last.click()
             assert '模型回复暂不可用' not in t['result']
-            analysis=json.loads((out/key/'experiment.json').read_text(encoding='utf8'))['analysis']
+            experiment=json.loads((out/key/'experiment.json').read_text(encoding='utf8'))
+            assert experiment['seeds']==[42] and experiment['replay_seed']==42
+            assert len(experiment['runs'])==len(experiment['strategies'])
+            assert experiment['ranking'] in await page.locator('.signal-result').last.inner_text()
+            analysis=experiment['analysis']
             assert analysis['status']=='ready',analysis
             assert analysis['chat'] in t['result']
             assert 80 <= len(analysis['chat']) <= 220

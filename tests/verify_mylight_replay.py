@@ -3,7 +3,6 @@ import csv
 import json
 import argparse
 import shutil
-import statistics
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,10 +13,11 @@ from xml.etree import ElementTree as ET
 def check_signals(d, data, key):
     import traci
     import traci.constants as tc
+    duration=data['end']-data['begin']
     expected={}
     for logic in ET.parse(d/(key+'.tls.add.xml')).getroot():
         states=[p.get('state') for p in logic for _ in range(int(float(p.get('duration'))))]
-        assert len(states)==data['end']
+        assert len(states)==duration
         expected[logic.get('id')]=(logic.get('programID'),states)
     traci.start([shutil.which('sumo'),'-c',str((d/(key+'.sumocfg')).resolve()),
                  '--no-step-log','--no-warnings'],stdout=subprocess.DEVNULL)
@@ -27,7 +27,7 @@ def check_signals(d, data, key):
         assert ids==expected.keys()
         for k in ids:
             traci.trafficlight.subscribe(k,[tc.TL_CURRENT_PROGRAM,tc.TL_RED_YELLOW_GREEN_STATE])
-        for step in range(data['end']):
+        for step in range(duration):
             traci.simulationStep()
             observations=traci.trafficlight.getAllSubscriptionResults()
             assert observations.keys()==ids
@@ -35,7 +35,7 @@ def check_signals(d, data, key):
                 pid,states=expected[k]
                 programs+=int(values[tc.TL_CURRENT_PROGRAM]!=pid)
                 mismatched+=int(values[tc.TL_RED_YELLOW_GREEN_STATE]!=states[step])
-        return dict(tls=len(ids),seconds=data['end'],checked=data['end']*len(ids),
+        return dict(tls=len(ids),seconds=duration,checked=duration*len(ids),
                     mismatch=mismatched,program_mismatch=programs)
     finally:
         traci.close()
@@ -84,17 +84,18 @@ def audit(d,args):
     data=json.loads(p.read_text(encoding='utf8'))
     with (d/'metrics_by_seed.csv').open(encoding='utf-8-sig') as f:
         rows=list(csv.DictReader(f))
-    assert data['seeds']==list(range(1000,2000,100)) and data['replay_seed']==1000
-    assert len(rows)==len(data['strategies'])*10
+    assert data['seeds']==[42] and data['replay_seed']==42
+    assert len(rows)==len(data['strategies'])
     result={}
     for a in data['strategies']:
         runs=[r for r in rows if r['strategy']==a]
         assert [int(r['seed']) for r in runs]==data['seeds']
         for metric in ['att','aql','awt','completion']:
             reported=next(x[metric] for x in data['summary'] if x['strategy']==a)
-            vals=[float(r[metric]) for r in runs if r[metric]]
-            assert not vals or abs(statistics.fmean(vals)-reported)<1e-7
+            actual=runs[0][metric]
+            assert (float(actual) if actual else None)==reported
         key='signal_'+a
+        assert ET.parse(d/(key+'.sumocfg')).find('random_number/seed').get('value')=='42'
         if mode=='tls':
             result[a]=check_signals(d,data,key)
         else:

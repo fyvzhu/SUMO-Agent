@@ -79,7 +79,7 @@ class Agent:
             # The job has already produced and checked this response. Never narrate it twice.
             info = result['metadata']['experiment']
             text = info['analysis']['chat']
-            facts = {k:info[k] for k in ('primary','baseline','labels','summary','timing','scene') if k in info}
+            facts = {k:info[k] for k in ('primary','baseline','labels','summary','timing','scene','seeds','ranking','best_by_metric') if k in info}
             remember(state.current_session(), dumps({'experiment':facts}), text)
             return BotMessage(text=text)
         progress = Progress(notify)

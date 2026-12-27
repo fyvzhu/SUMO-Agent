@@ -198,7 +198,7 @@ class TunnelTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock
         from mylight_service import Handler
 
-        params=SimpleNamespace(begin=0,end=90,seeds=list(range(1000,2000,100)),strategies=['fixed_time','custom_rl'])
+        params=SimpleNamespace(begin=0,end=90,seeds=[42],strategies=['fixed_time','custom_rl'])
         visited=[]
         get,post=Handler.do_GET,Handler.do_POST
 
