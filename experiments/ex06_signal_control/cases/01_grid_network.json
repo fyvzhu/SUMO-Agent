@@ -1,0 +1,38 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "id": "E6_001",
+      "name": "5×5 原始需求四策略",
+      "tags": [
+        "grid55",
+        "original"
+      ],
+      "input": {
+        "text": "请分析不同信号控制策略对交通拥堵的影响。用上传的路网和车流对比固定配时、最大压力、贪婪和 Unicorn，固定配时作为基准，以平均行程时间 ATT 为主指标，仿真0至3600秒，同意上传到远程MyLight评测，使用默认输出目录。",
+        "files": [
+          "grid55/grid.net.xml",
+          "grid55/grid.rou.xml"
+        ]
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "signal_control",
+        "parameters": {
+          "strategies": [
+            "fixed_time",
+            "max_pressure",
+            "greedy",
+            "unicorn"
+          ],
+          "baseline": "fixed_time",
+          "primary": "att",
+          "begin": 0,
+          "end": 3600,
+          "source_sha256": "5913581ff6eebbca922c360420c64c7c35331f2a2a794cb77d9ba766770ea63f",
+          "demand_sha256": "55567a305ab1a4c61b502ccda468d2fbcef8cb3529a5012d4bb373591d4a2d40"
+        }
+      }
+    }
+  ]
+}

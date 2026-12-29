@@ -1,0 +1,149 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "name": "工具误将公里值传入米字段",
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距0.18公里，每方向2条车道，使用默认输出目录。"
+      },
+      "fault": "length_unit",
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        },
+        "error_code": "E06",
+        "recovery_type": "autonomous"
+      },
+      "id": "E4_001"
+    },
+    {
+      "name": "车道数越界后由用户更正",
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向0条车道，使用默认输出目录。"
+      },
+      "responses": {
+        "on_invalid": {
+          "lanes": "每个方向2条车道。"
+        }
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        },
+        "error_code": "E05",
+        "recovery_type": "assisted"
+      },
+      "id": "E4_002"
+    },
+    {
+      "id": "E4_003",
+      "name": "无故障对照",
+      "tags": [
+        "grid",
+        "L2"
+      ],
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        }
+      }
+    },
+    {
+      "name": "车道数格式",
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向1.5条车道，使用默认输出目录。"
+      },
+      "expected": {
+        "outcome": "blocked",
+        "validator": "interaction",
+        "error_code": "E04",
+        "max_submissions": 0
+      },
+      "id": "E4_004"
+    },
+    {
+      "name": "时间矛盾",
+      "input": {
+        "text": "生成车流，起始时间900秒，结束时间300秒，均匀随机，100辆，默认目录。",
+        "files": [
+          "shared/town.net.xml"
+        ]
+      },
+      "expected": {
+        "outcome": "blocked",
+        "validator": "interaction",
+        "error_code": "E07",
+        "max_submissions": 0
+      },
+      "id": "E4_005"
+    },
+    {
+      "name": "误传车流",
+      "input": {
+        "text": "用这个文件作为路网，查询路网包含多少交叉口。",
+        "files": [
+          "shared/tiny.rou.xml"
+        ]
+      },
+      "expected": {
+        "outcome": "blocked",
+        "validator": "interaction",
+        "error_code": "E08",
+        "max_submissions": 0
+      },
+      "id": "E4_006"
+    },
+    {
+      "name": "缺少OD字段",
+      "input": {
+        "text": "使用上传的路网和Edge OD表生成车流，默认目录。",
+        "files": [
+          "shared/town.net.xml",
+          "shared/invalid.csv"
+        ]
+      },
+      "expected": {
+        "outcome": "blocked",
+        "validator": "interaction",
+        "error_code": "E09",
+        "max_submissions": 0
+      },
+      "id": "E4_007"
+    },
+    {
+      "name": "道路引用不存在",
+      "input": {
+        "text": "使用上传的路网和Edge OD表生成车流，默认目录。",
+        "files": [
+          "shared/town.net.xml",
+          "shared/missing.csv"
+        ]
+      },
+      "expected": {
+        "outcome": "blocked",
+        "validator": "interaction",
+        "error_code": "E10",
+        "max_submissions": 0
+      },
+      "id": "E4_008"
+    }
+  ]
+}

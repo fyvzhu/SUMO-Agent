@@ -20,6 +20,11 @@ from .progress import Progress
 
 
 class Agent:
+    turn_type = Turn
+
+    async def respond(self, turn, progress):
+        return await invoke(self.model(), turn, progress)
+
     def __init__(self, llm=None):
         self.llm = llm
 
@@ -83,7 +88,7 @@ class Agent:
             remember(state.current_session(), dumps({'experiment':facts}), text)
             return BotMessage(text=text)
         progress = Progress(notify)
-        turn = Turn(engine, state, terminal)
+        turn = self.turn_type(engine, state, terminal)
         try:
             if not terminal:
                 try:
@@ -94,7 +99,7 @@ class Agent:
                     if state.active_task:
                         turn.revoke()
             async with asyncio.timeout(180):
-                message = self.publish(turn, await invoke(self.model(), turn, progress))
+                message = self.publish(turn, await self.respond(turn, progress))
         except Exception as exc:
             if not terminal and state.active_task and not turn.committed:
                 # No unseen confirmation may remain authoritative.

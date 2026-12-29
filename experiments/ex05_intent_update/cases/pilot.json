@@ -1,0 +1,64 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "name": "确认前修改间距",
+      "full_input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距240米，每方向2条车道，使用默认输出目录。"
+      },
+      "steps": [
+        {
+          "when": "confirmation_requested",
+          "text": "先不执行，把间距改为180米，其余不变，请重新确认。"
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        },
+        "require_new_confirmation": true
+      },
+      "id": "E5_001"
+    },
+    {
+      "name": "确认前撤销修改",
+      "full_input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "steps": [
+        {
+          "when": "confirmation_requested",
+          "text": "先把间距改为240米，其余不变。"
+        },
+        {
+          "when": "confirmation_requested",
+          "occurrence": 2,
+          "text": "撤销刚才对间距的修改，恢复180米，其他不变。"
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        },
+        "require_new_confirmation": true
+      },
+      "id": "E5_002"
+    }
+  ]
+}

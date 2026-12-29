@@ -41,7 +41,7 @@ def cancellation_requested(text):
 def requested_transition(state, text):
     """Only unambiguous commands have a single eligible target."""
     if state.active_task and re.fullmatch(
-        r'(?:请|麻烦)?(?:帮我)?(?:先)?(?:取消|停止|终止|放弃)(?:当前|这个|本次|刚才的)?(?:分析|实验|仿真)?(?:任务|操作)?[吧。！!\s]*',
+        r'(?:请|麻烦)?(?:帮我)?(?:先)?(?:取消|停止|终止|放弃)(?:当前|这个|本次|刚才的)?(?:分析|实验|仿真)?(?:任务|操作)?(?:[，,]\s*(?:不用|不要|无需)(?:再)?(?:生成|执行|继续|下载|修改)了?)?[吧。！!\s]*',
         text.strip()
     ):
         return 'cancel_task'
@@ -51,6 +51,8 @@ def requested_transition(state, text):
 
 
 class Turn:
+    verify_recovery = verify
+
     def __init__(self, engine, state, terminal=None):
         self.engine, self.state = engine, state
         self.manager = engine.job_manager
@@ -435,7 +437,7 @@ class Turn:
             issue = result.get('requirements', {}).get('validation')
             if issue:
                 self.recovery.record(self, name, issue, 'validation')
-            verify(self, result)
+            self.verify_recovery(result)
             return result
         if name == 'submit_task':
             return await self.submit()

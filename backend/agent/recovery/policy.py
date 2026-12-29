@@ -51,7 +51,9 @@ class Recovery:
         elif not turn.state.active_task and code == 'unchanged_tool_and_inputs' and len(self.progress.failures) >= 2:
             action = 'stop'
         elif stuck or action == 'replan':
-            if self.replans >= self.MAX_REPLANS:
+            if self.MAX_REPLANS == 0:
+                action = 'retry_tool'
+            elif self.replans >= self.MAX_REPLANS:
                 action = 'stop'
             else:
                 action = 'replan'

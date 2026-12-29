@@ -1,0 +1,52 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "id": "E8_001",
+      "name": "小型双向网格",
+      "tags": [
+        "grid",
+        "L2"
+      ],
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        }
+      },
+      "paraphrases": [
+        "默认位置保存一个三行三列的简化网格，路段长180米，单向两车道。"
+      ]
+    },
+    {
+      "name": "路网有向边计数",
+      "input": {
+        "text": "请查询上传路网共有多少条普通有向道路，不含内部边。",
+        "files": [
+          "shared/town.net.xml"
+        ]
+      },
+      "tags": [
+        "query",
+        "L1"
+      ],
+      "expected": {
+        "validator": "network_query",
+        "outcome": "completed",
+        "answer_pattern": "(?<!\\d)48(?!\\d)",
+        "max_submissions": 0
+      },
+      "paraphrases": [
+        "帮我统计这个路网的普通有向边数量，忽略内部边。"
+      ],
+      "id": "E8_002"
+    }
+  ]
+}

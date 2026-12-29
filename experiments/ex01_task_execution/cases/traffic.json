@@ -1,0 +1,48 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "id": "E1_005",
+      "name": "固定出行总数",
+      "tags": [
+        "traffic",
+        "L2"
+      ],
+      "input": {
+        "text": "在上传路网上随机生成30辆小汽车，0到600秒，种子42，保存到默认目录。",
+        "files": [
+          "shared/town.net.xml"
+        ]
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "traffic_generation",
+        "parameters": {
+          "vehicles": 30
+        }
+      }
+    },
+    {
+      "id": "E1_006",
+      "name": "减少车流",
+      "tags": [
+        "traffic",
+        "L2"
+      ],
+      "input": {
+        "text": "在提供的路网和车流中，全网减少2辆车，其余不变，保存到默认目录。",
+        "files": [
+          "shared/town.net.xml",
+          "shared/tiny.rou.xml"
+        ]
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "traffic_edit",
+        "parameters": {
+          "vehicles": 5
+        }
+      }
+    }
+  ]
+}

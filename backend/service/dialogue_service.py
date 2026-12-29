@@ -202,7 +202,8 @@ class DialogueService:
             live = not expired(session, time.time())
             if source.submitted:
                 submitted = TaskContext.from_dict(source.submitted)
-                event.update(request=submitted.objective, skill=submitted.skill)
+                # The first utterance may have been superseded before confirmation.
+                event.update(request={'confirmed_parameters': submitted.slots}, skill=submitted.skill)
                 if live and job['status'] == 'FAILED':
                     invalidate_confirmation(submitted)
                     submitted.status = 'failed'

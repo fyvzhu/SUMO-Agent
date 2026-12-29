@@ -1,0 +1,366 @@
+{
+  "$defs": {
+    "Expected": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": [
+            "completed",
+            "blocked",
+            "answered",
+            "cancelled",
+            "clarification_requested",
+            "suspended",
+            "resumed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "validator": {
+          "enum": [
+            "grid_network",
+            "real_network",
+            "network_query",
+            "network_edit",
+            "traffic_generation",
+            "traffic_query",
+            "traffic_edit",
+            "signal_control",
+            "interaction"
+          ],
+          "title": "Validator",
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {},
+                "type": "array"
+              }
+            ]
+          },
+          "description": "独立验收值，不送入模型",
+          "title": "Parameters",
+          "type": "object"
+        },
+        "required_skills": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Skills",
+          "type": "array"
+        },
+        "forbidden_actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Forbidden Actions",
+          "type": "array"
+        },
+        "required_clarifications": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Clarifications",
+          "type": "array"
+        },
+        "answer_pattern": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer Pattern"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "pattern": "^E(0[4-9]|10)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
+        "max_submissions": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Max Submissions",
+          "type": "integer"
+        },
+        "require_new_confirmation": {
+          "default": false,
+          "title": "Require New Confirmation",
+          "type": "boolean"
+        },
+        "preserve_original_resource": {
+          "default": false,
+          "title": "Preserve Original Resource",
+          "type": "boolean"
+        },
+        "recovery_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "autonomous",
+                "assisted"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recovery Type"
+        }
+      },
+      "required": [
+        "outcome",
+        "validator"
+      ],
+      "title": "Expected",
+      "type": "object"
+    },
+    "Experiment1Case": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "本实验唯一编号",
+          "pattern": "^E1_[0-9]{3,}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "setup": {
+          "items": {
+            "$ref": "#/$defs/Message"
+          },
+          "title": "Setup",
+          "type": "array"
+        },
+        "input": {
+          "$ref": "#/$defs/Message"
+        },
+        "full_input": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Message"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "responses": {
+          "$ref": "#/$defs/Responses"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "expected": {
+          "$ref": "#/$defs/Expected"
+        },
+        "paraphrases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paraphrases",
+          "type": "array"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "const": "length_unit",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fault"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "input",
+        "expected"
+      ],
+      "title": "Experiment1Case",
+      "type": "object"
+    },
+    "Message": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "发送给 Agent 的真实中文输入",
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "files": {
+          "description": "相对本实验 inputs 目录的附件路径",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Message",
+      "type": "object"
+    },
+    "Responses": {
+      "additionalProperties": false,
+      "properties": {
+        "on_ask": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "字段名到用户补充语句",
+          "title": "On Ask",
+          "type": "object"
+        },
+        "on_invalid": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "On Invalid",
+          "type": "object"
+        },
+        "on_file_error": {
+          "items": {
+            "$ref": "#/$defs/Message"
+          },
+          "maxItems": 1,
+          "title": "On File Error",
+          "type": "array"
+        },
+        "on_resource": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Message"
+          },
+          "title": "On Resource",
+          "type": "object"
+        }
+      },
+      "title": "Responses",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "发送给 Agent 的真实中文输入",
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "files": {
+          "description": "相对本实验 inputs 目录的附件路径",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "when": {
+          "enum": [
+            "confirmation_requested",
+            "clarification_requested",
+            "query_completed",
+            "job_completed"
+          ],
+          "title": "When",
+          "type": "string"
+        },
+        "variants": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Variants",
+          "type": "array"
+        },
+        "occurrence": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Occurrence",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "text",
+        "when"
+      ],
+      "title": "Step",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "default": "../cases.schema.json",
+      "title": "$Schema",
+      "type": "string"
+    },
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/Experiment1Case"
+      },
+      "minItems": 1,
+      "title": "Cases",
+      "type": "array"
+    }
+  },
+  "required": [
+    "cases"
+  ],
+  "title": "Dataset",
+  "type": "object"
+}

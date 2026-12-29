@@ -219,13 +219,13 @@ class SumoMiddleware(AgentMiddleware):
                 return ToolMessage(content=error, name=name, tool_call_id=call['id'], status='error')
 
 
-async def invoke(model, turn, progress):
+async def invoke(model, turn, progress, *, middleware=SumoMiddleware, instructions=None):
     state = turn.state
     session = state.current_session()
     graph = create_deep_agent(
         model=model, backend=StateBackend(), skills=['/skills/'],
-        system_prompt=system_prompt(),
-        middleware=[TodoListMiddleware(), SumoMiddleware(turn)],
+        system_prompt=instructions or system_prompt(),
+        middleware=[TodoListMiddleware(), middleware(turn)],
         checkpointer=InMemorySaver(),
     )
     thread = sha256(f'{state.user_id}/{session.session_id}'.encode()).hexdigest()

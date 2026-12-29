@@ -1,0 +1,97 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "name": "缺车道时插入查询",
+      "input": {
+        "text": "请生成3×3简化网格路网，间距180米，使用默认输出目录。"
+      },
+      "responses": {
+        "on_ask": {
+          "lanes": "每个方向2条车道。"
+        }
+      },
+      "steps": [
+        {
+          "variants": [
+            "near"
+          ],
+          "when": "clarification_requested",
+          "occurrence": 1,
+          "text": "先挂起原来的生成任务。请查询上传路网共有多少条普通有向道路，不含内部边。",
+          "files": [
+            "shared/town.net.xml"
+          ]
+        },
+        {
+          "variants": [
+            "near"
+          ],
+          "when": "query_completed",
+          "occurrence": 1,
+          "text": "继续原来的简化路网生成任务。"
+        },
+        {
+          "variants": [
+            "far"
+          ],
+          "when": "clarification_requested",
+          "occurrence": 1,
+          "text": "先挂起原来的生成任务。请查询上传的车流文件中一共多少辆车。",
+          "files": [
+            "shared/tiny.rou.xml"
+          ]
+        },
+        {
+          "variants": [
+            "far"
+          ],
+          "when": "query_completed",
+          "occurrence": 1,
+          "text": "继续原来的简化路网生成任务。"
+        },
+        {
+          "variants": [
+            "multiple"
+          ],
+          "when": "clarification_requested",
+          "occurrence": 1,
+          "text": "先挂起原来的生成任务。请查询上传路网共有多少条普通有向道路，不含内部边。",
+          "files": [
+            "shared/town.net.xml"
+          ]
+        },
+        {
+          "variants": [
+            "multiple"
+          ],
+          "when": "query_completed",
+          "occurrence": 1,
+          "text": "先挂起原来的生成任务。请查询上传的车流文件中一共多少辆车。",
+          "files": [
+            "shared/tiny.rou.xml"
+          ]
+        },
+        {
+          "variants": [
+            "multiple"
+          ],
+          "when": "query_completed",
+          "occurrence": 2,
+          "text": "继续原来的简化路网生成任务。"
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        }
+      },
+      "id": "E7_001"
+    }
+  ]
+}

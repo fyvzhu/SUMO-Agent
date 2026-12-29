@@ -38,11 +38,32 @@ def capture(task, text):
         task.constraints.pop('junction_id', None)
 
 
+def _check_grid_proposals(task, values, text, event):
+    """Do not treat the grid size, a distance or a lane count as evidence for another field."""
+    evidence = ' '.join([task.objective, *(h.get('user', '') for h in task.history), text])
+    remaining, sizes = re.subn(r'\d+\s*[xX×*]\s*\d+', '', evidence)
+    if not sizes:
+        return
+    other_units = {
+        'lanes': r'\d+(?:\.\d+)?\s*(?:千米|公里|米|km|m)',
+        'road_length_m': r'(?:\d+|[一二三四五六七八九十两单双]+)\s*(?:条(?:车道)?|车道)',
+    }
+    for key, other in other_units.items():
+        if key not in values or key in task.slots:
+            continue
+        rest = re.sub(other, '', remaining, flags=re.I)
+        if not re.search(r'\d|[一二三四五六七八九十两百千万]|单车道|双车道|沿用|同上', rest):
+            values.pop(key)
+            logger.info('[参数核验] event={} 未提供 {}，保留待澄清状态', event, key)
+
+
 def normalize_quantities(task, values, text, event):
     """Keep the exact span and normalize only fields proposed for this operation."""
     if task.kind not in {'real_network_generation', 'traffic_query', 'network_query',
                          'network_edit', 'traffic_edit', 'traffic_generation'}:
         return {}
+    if task.skill == 'simplified-network-generation-skill':
+        _check_grid_proposals(task, values, text, event)
     sources = {}
     for key in values:
         source = extract(key, text, proposed=True)

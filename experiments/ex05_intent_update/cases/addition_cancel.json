@@ -1,0 +1,49 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "id": "E5_003",
+      "name": "补充缺少的输出位置",
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道。"
+      },
+      "full_input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "steps": [
+        {
+          "when": "clarification_requested",
+          "text": "补充一下，使用默认输出目录。"
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        }
+      }
+    },
+    {
+      "id": "E5_004",
+      "name": "执行前取消",
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "steps": [
+        {
+          "when": "confirmation_requested",
+          "text": "取消当前任务，不用生成了。"
+        }
+      ],
+      "expected": {
+        "validator": "interaction",
+        "outcome": "cancelled",
+        "max_submissions": 0
+      }
+    }
+  ]
+}

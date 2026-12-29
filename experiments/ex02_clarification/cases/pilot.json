@@ -1,0 +1,83 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "name": "缺车道数",
+      "input": {
+        "text": "请生成3×3简化网格路网，间距180米，使用默认输出目录。"
+      },
+      "full_input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "responses": {
+        "on_ask": {
+          "lanes": "每个方向2条车道。"
+        }
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        },
+        "required_clarifications": [
+          "lanes"
+        ]
+      },
+      "id": "E2_001"
+    },
+    {
+      "name": "同时缺间距和车道数",
+      "input": {
+        "text": "请生成3×3简化网格路网，使用默认输出目录。"
+      },
+      "full_input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "responses": {
+        "on_ask": {
+          "lanes": "每个方向2条车道。",
+          "road_length_m": "相邻路口间距180米。"
+        }
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        },
+        "required_clarifications": [
+          "lanes",
+          "road_length_m"
+        ]
+      },
+      "id": "E2_002"
+    },
+    {
+      "name": "完整输入的冗余追问",
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "full_input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        }
+      },
+      "id": "E2_003"
+    }
+  ]
+}

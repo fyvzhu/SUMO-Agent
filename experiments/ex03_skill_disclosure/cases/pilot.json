@@ -1,0 +1,90 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "id": "E3_001",
+      "name": "小型双向网格",
+      "tags": [
+        "grid",
+        "L2"
+      ],
+      "input": {
+        "text": "生成3×3简化网格路网，相邻路口间距180米，每方向2条车道，使用默认输出目录。"
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "grid_network",
+        "parameters": {
+          "nx": 3,
+          "ny": 3,
+          "lanes": 2,
+          "road_length_m": 180
+        },
+        "required_skills": [
+          "simplified-network-generation-skill"
+        ]
+      }
+    },
+    {
+      "name": "路网有向边计数",
+      "input": {
+        "text": "请查询上传路网共有多少条普通有向道路，不含内部边。",
+        "files": [
+          "shared/town.net.xml"
+        ]
+      },
+      "tags": [
+        "query",
+        "L1"
+      ],
+      "expected": {
+        "validator": "network_query",
+        "outcome": "completed",
+        "answer_pattern": "(?<!\\d)48(?!\\d)",
+        "max_submissions": 0,
+        "required_skills": [
+          "network-query-skill"
+        ]
+      },
+      "id": "E3_002"
+    },
+    {
+      "name": "车流计数",
+      "input": {
+        "text": "请查询上传的车流文件中一共多少辆车。",
+        "files": [
+          "shared/tiny.rou.xml"
+        ]
+      },
+      "tags": [
+        "query",
+        "L1"
+      ],
+      "expected": {
+        "validator": "traffic_query",
+        "outcome": "completed",
+        "answer_pattern": "(?<!\\d)7(?!\\d)|七辆",
+        "max_submissions": 0,
+        "required_skills": [
+          "traffic-query-skill"
+        ]
+      },
+      "id": "E3_003"
+    },
+    {
+      "name": "只咨询，不执行",
+      "input": {
+        "text": "只需要解释SUMO路网文件的用途，不要执行任何任务。"
+      },
+      "expected": {
+        "validator": "interaction",
+        "outcome": "answered",
+        "forbidden_actions": [
+          "select_task",
+          "submit_task"
+        ]
+      },
+      "id": "E3_004"
+    }
+  ]
+}

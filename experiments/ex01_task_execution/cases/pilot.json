@@ -1,0 +1,68 @@
+{
+  "$schema": "../cases.schema.json",
+  "cases": [
+    {
+      "name": "路网有向边计数",
+      "input": {
+        "text": "请查询上传路网共有多少条普通有向道路，不含内部边。",
+        "files": [
+          "shared/town.net.xml"
+        ]
+      },
+      "tags": [
+        "query",
+        "L1"
+      ],
+      "expected": {
+        "validator": "network_query",
+        "outcome": "completed",
+        "answer_pattern": "(?<!\\d)48(?!\\d)",
+        "max_submissions": 0
+      },
+      "id": "E1_002"
+    },
+    {
+      "name": "车流计数",
+      "input": {
+        "text": "请查询上传的车流文件中一共多少辆车。",
+        "files": [
+          "shared/tiny.rou.xml"
+        ]
+      },
+      "tags": [
+        "query",
+        "L1"
+      ],
+      "expected": {
+        "validator": "traffic_query",
+        "outcome": "completed",
+        "answer_pattern": "(?<!\\d)7(?!\\d)|七辆",
+        "max_submissions": 0
+      },
+      "id": "E1_003"
+    },
+    {
+      "name": "修改一条道路限速",
+      "tags": [
+        "edit",
+        "L2",
+        "shared"
+      ],
+      "input": {
+        "text": "把上传路网中道路ID A0A1的限速改成36公里/小时，使用默认目录。",
+        "files": [
+          "shared/town.net.xml"
+        ]
+      },
+      "expected": {
+        "outcome": "completed",
+        "validator": "network_edit",
+        "parameters": {
+          "edge_id": "A0A1",
+          "speed_kmh": 36
+        }
+      },
+      "id": "E1_004"
+    }
+  ]
+}
