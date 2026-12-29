@@ -94,8 +94,8 @@ async def experiment(params, output_dir, runtime, version, progress, **options):
             stem,extension = name.split('.',1)
             files[role] = allocate(stem,'.'+extension)
         from backend.agent.signal_report import analyze
-        analysis = await analyze(info, rows, params.objective)
-        info['analysis'] = {k:analysis[k] for k in ('status','chat')}
+        analysis = await analyze(info, params.objective)
+        info['analysis'] = {k:analysis[k] for k in ('status','chat','missing')}
         await prepare(report,files,info,rows,analysis)
         metadata = dict(run.content,status='SUCCESS',network_type='experiment',experiment=info,
                         validated=True,validation=dict(status='pass',runs=len(rows),snapshots=len(params.strategies)),

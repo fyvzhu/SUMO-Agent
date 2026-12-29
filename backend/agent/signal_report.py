@@ -1,63 +1,59 @@
-"""One evidence-bound Deep Agents response for the report and job notification."""
+﻿"""Generate grounded report sections and retry only the rejected fields."""
+
 import asyncio
 import json
-import re
-from typing import Annotated
+from time import monotonic
 
-from pydantic import BaseModel, ConfigDict, Field
 from backend.infrastructure.logging import logger
-from backend.infrastructure.sumo.signals.metrics import METRICS, EXTRA
+from .signal_facts import evidence
+from .signal_review import Issue, check, chat_text
 
 
-Point = Annotated[str, Field(min_length=1, max_length=240)]
-Points = Annotated[list[Point], Field(min_length=1, max_length=5)]
+SECTIONS = {
+    'chat': 'facts 选主指标最优和基准变化，insight 写约80字实际应用启示和局限。',
+    'summary': 'facts 选主指标最优，insight 说明读者需要关注的影响因素。',
+    'comparison': 'facts 选主指标与基准的差异，insight 提出可能原因。',
+    'tradeoffs': '结合等待、排队和到达车辆数讨论取舍及可能原因。',
+    'efficiency': 'facts 选服务端耗时和远程调用数据，insight 解释并行机制及局限。',
+    'limitations': '本次观测的局限和可能的样本偏差。',
+    'recommendation': '依据用户目标和已测指标给出有条件的建议及复核方法。',
+}
 
 
-class Draft(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, str_min_length=1, str_max_length=650)
-    chat: str = Field(max_length=260, description='约120字的单段中文说明，承接系统添加的排名结论，引用关键数据并交代取舍。')
-    summary: str = Field(max_length=260, description='报告导读，概括本场景的发现和主要权衡，独立于聊天回复。')
-    comparison: Points = Field(description='用基准与对照的主指标观测值比较各策略。')
-    tradeoffs: Points = Field(description='结合其余指标讨论权衡与可能解释。')
-    efficiency: Points = Field(description='区分远程等待、计算耗时和交通收益。')
-    limitations: Points = Field(description='本次数据不能说明什么，可能有哪些偏差。')
-    recommendation: Points = Field(description='结合目标给出有条件的选择建议和复核实验。')
-
-
-def evidence(info, rows, objective):
-    timing = info['timing']
-    refs = {k: f'{timing[k+"_seconds"]:.3f} 秒' for k in ('total','submit','wait','download')}
-    strategies = {}
-    for i, row in enumerate(info['summary'], 1):
-        sid = f's{i}'
-        key = row['strategy']
-        strategies[sid] = dict(name=info['labels'][key], kind=info['kinds'][key],
-                               baseline=key == info['baseline'], metrics=row)
-        refs[sid+'.name'] = info['labels'][key]
-        refs[sid+'.arrived'] = f"{row['completed_vehicles']} 辆"
-        if key in timing['algorithm_seconds']:
-            refs[sid+'.seconds'] = f"{timing['algorithm_seconds'][key]:.3f} 秒"
-        for m, label in {**METRICS, **EXTRA}.items():
-            if m not in row:
-                continue
-            prefix = f'{sid}.{m}'
-            unit = label.split('(')[1][:-1]
-            for suffix in ('', '_delta'):
-                v = row[m+suffix]
-                if v is None or (suffix == '_delta' and key == info['baseline']):
-                    continue
-                if suffix == '_delta' and m != 'completion':
-                    value = f'{v:+.2f}%'
-                else:
-                    value = f'{v:.4f}' if m == 'completion' else f'{v:.2f}'
-                    value += ' ' + unit
-                refs[prefix+suffix.replace('_','.')] = value
-    refs.update({k: str(v) for k,v in info['scene'].items()})
-    refs['seed'] = str(info['seeds'][0])
-    refs['window'] = f"{info['begin']} 至 {info['end']} 秒"
-    return dict(objective=objective, primary=info['primary'], scene=info['scene'], seeds=info['seeds'],
-                strategies=strategies, timing=timing, runs=rows, refs=refs,
-                ranking=info['ranking'], best_by_metric=info['best_by_metric'])
+def draft_schema(fields):
+    point = dict(
+        type='object',
+        required=['facts', 'insight'],
+        additionalProperties=False,
+        properties={
+            'facts': dict(
+                type='array',
+                items=dict(type='string'),
+                maxItems=4,
+                description='完整事实的键，如 best.att、s1.att.delta、s1.seconds.vs.s2。只写键，不带花括号。',
+            ),
+            'insight': dict(
+                type='string',
+                maxLength=240,
+                description='用“可能与…”“这意味着…”“建议复核…”等方式只写原因假设、影响或下一步。事实已由 facts 展示。',
+            ),
+        },
+    )
+    properties = {}
+    for field in fields:
+        spec = (
+            point
+            if field in ('chat', 'summary')
+            else dict(type='array', items=point, minItems=1, maxItems=5)
+        )
+        properties[field] = dict(spec, description=SECTIONS[field])
+    return dict(
+        title='Draft',
+        type='object',
+        properties=properties,
+        required=list(properties),
+        additionalProperties=False,
+    )
 
 
 async def generate(data, feedback):
@@ -70,119 +66,83 @@ async def generate(data, feedback):
     from backend.infrastructure.llm import get_llm
 
     docs = skill_files()
-    instructions = '\n'.join(docs[f'/skills/simulation-{role}-skill/SKILL.md']
-                             for role in ('analysis','report'))
-
-    required = [k for k in data['refs'] if k.endswith('.'+data['primary'])]
-    instructions += '\ncomparison 必须原样逐个使用以下占位符（含基准）：' + '、'.join('{'+k+'}' for k in required)
-    instructions += ('\nchat 约 120 字，系统会在开头附加 ranking。chat、summary 和 comparison 只描述已测量指标。'
-                     '未测量的现象仅在局限与建议中作为待验证问题。禁止使用“显著”一词。')
-    if not data['timing']['algorithm_seconds']:
-        instructions += '\n未提供单独算法耗时。efficiency 只能说明端到端时间构成，明确无法比较算法耗时。'
+    base = '/skills/simulation-report-skill/'
+    paths = [
+        '/skills/simulation-analysis-skill/SKILL.md',
+        base + 'SKILL.md',
+        base + 'references/evidence-rules.md',
+    ]
+    paths.append(base + 'references/' + ('review-checklist.md' if feedback else 'report-structure.md'))
+    instructions = '\n'.join(docs[p] for p in paths)
 
     class ReportOnly(AgentMiddleware):
         async def awrap_model_call(self, request, handler):
-            # Only the structured response is bound. No filesystem, planning or delegation tools.
-            return await handler(request.override(tools=[], tool_choice='Draft',
-                                 system_message=SystemMessage(instructions)))
+            return await handler(
+                request.override(tools=[], tool_choice='Draft', system_message=SystemMessage(instructions))
+            )
 
-    graph = create_deep_agent(model=get_llm(), backend=StateBackend(), middleware=[ReportOnly()],
-                              response_format=ToolStrategy(Draft, handle_errors=False))
-    payload = json.dumps(dict(data, revision=feedback), ensure_ascii=False, allow_nan=False)
-    from langchain.agents.structured_output import StructuredOutputError
-    try:
-        result = await graph.ainvoke({'messages':[HumanMessage(payload)]}, {'recursion_limit':6})
-    except StructuredOutputError as exc:
-        raise ValueError('invalid_report_schema') from exc
+    # Parse JSON first so that a malformed field cannot discard valid sibling fields.
+    graph = create_deep_agent(
+        model=get_llm(),
+        backend=StateBackend(),
+        middleware=[ReportOnly()],
+        response_format=ToolStrategy(draft_schema(feedback or SECTIONS), handle_errors=False),
+    )
+    context = {k: v for k, v in data.items() if k not in ('leaders', 'changes')}
+    payload = json.dumps(
+        dict(
+            context,
+            revision=feedback,
+            task=(
+                '为读者撰写数据之后的解读。facts 自动显示完整结果。insight 从解释或后续验证直接开始，'
+                '不复述实验结果、策略名、数值或排名。'
+            ),
+        ),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    result = await graph.ainvoke({'messages': [HumanMessage(payload)]}, {'recursion_limit': 6})
     return result['structured_response']
 
 
-class CitationError(ValueError):
-    def __init__(self, section, code, detail):
-        self.section, self.code = section, code
-        super().__init__(f'{section} {code}，{detail}')
-
-
-def render(draft, refs, primary):
-    """Expand citations only from this run. Missing observations never yield a numeric reference."""
-    texts = {}
-    referenced = set()
-    names = sorted((v for k,v in refs.items() if k.endswith('.name')),key=len,reverse=True)
-    problems = []
-    unobserved = ['绿灯利用率','绿灯利用效率','利用绿灯时间','绿灯利用水平']
-    if not any(key.endswith('.speed') for key in refs):
-        unobserved.extend(['车速','行驶速度','平均速度','行车速度'])
-    if not any(key.endswith('.intersection_delay') for key in refs):
-        unobserved.extend(['路口延误','交叉口延误'])
-
-    def paragraph(section, value):
-        keys = re.findall(r'\{([\w.]+)\}', value)
-        if any(k not in refs for k in keys):
-            problems.append(CitationError(section, 'unknown_reference', '删除不存在的引用，仅可使用 refs 中的键'))
-        plain = re.sub(r'\{[\w.]+\}', '', value)
-        for name in names:
-            plain = plain.replace(name, '')
-        if section in {'chat','summary','comparison'} and any(word in plain for word in unobserved):
-            problems.append(CitationError(section, 'unobserved_metric',
-                            '未提供相关观测，请删除有关'+ '、'.join(w for w in unobserved if w in plain)+'的判断'))
-        if '显著' in plain:
-            problems.append(CitationError(section, 'unsupported_inference', '未做统计检验。全文不得出现“显著”，请直接描述观测变化'))
-        literal = re.search(r'[零一二两三四五六七八九十百千万]+(?:轮|辆|秒|倍|次|个种子|个交叉口|个百分点)|'
-                            r'\d+(?:\.\d+)?|百分之|千分之|[%％]', plain)
-        if literal:
-            problems.append(CitationError(section, 'unverified_literal',
-                                f'不要直接写“{literal[0][:12]}”。种子用 {{seed}}，仿真次数表述为“单次”，其余未提供的数值请删除'))
-        if re.search(r'[{}<>|#\[\]\\\x00-\x1f]|://', plain):
-            problems.append(CitationError(section, 'invalid_format', '每个字段只用一段纯文本'))
-        if section == 'comparison':
-            referenced.update(keys)
-        if problems:
-            return ''
-
-        def expand(match):
-            number = refs[match[1]]
-            suffix = match[2] or ''
-            if suffix and number.endswith(' '+suffix.strip()):
-                return number
-            return number + suffix
-
-        return re.sub(r'\{([\w.]+)\}(\s*(?:辆/交叉口|辆/秒|米/秒|秒|辆))?', expand, value)
-
-    for section, content in draft.model_dump().items():
-        texts[section] = ([paragraph(section, v) for v in content] if isinstance(content, list)
-                          else paragraph(section, content))
-    if problems:
-        first, *others = problems
-        if others:
-            first.add_note('。'.join(dict.fromkeys(map(str,others))))
-        raise first
-    required = {k for k in refs if k.endswith('.'+primary)}
-    if not required <= referenced:
-        raise CitationError('comparison','missing_primary','缺少主指标引用 ' + ', '.join(sorted(required-referenced)))
-    return texts
-
-
-async def analyze(info, rows, objective):
-    data = evidence(info, rows, objective)
-    feedback = ''
+async def analyze(info, objective):
+    started = monotonic()
+    data = evidence(info, objective)
+    accepted, feedback = {}, {}
     for attempt in (1, 2):
+        fields = list(feedback or SECTIONS)
+        logger.info(
+            '[信号报告] 尝试={} 种子={} 策略数={} 生成字段={}',
+            attempt,
+            data['seed'],
+            len(data['strategies']),
+            fields,
+        )
         try:
             draft = await asyncio.wait_for(generate(data, feedback), timeout=90)
-            result = render(draft, data['refs'], info['primary'])
-            result['chat'] = info['ranking'] + result['chat']
-            if len(result['chat']) > 220:
-                raise CitationError('chat','too_long','请精简说明至约一百二十字，不重复排名结论')
-            logger.info('[信号报告] 分析通过，策略数={} 种子={} 尝试={}',len(rows),info['seeds'][0],attempt)
-            return dict(status='ready', **result)
-        except CitationError as exc:
-            logger.warning('[信号报告] 正文核验失败，尝试={} 段落={} 原因={}',attempt,exc.section,exc.code)
-            feedback = f'请依据校验反馈修正草稿，保留其他正确段落，输出完整 Draft。{exc}'
-            feedback += '。'.join(getattr(exc, '__notes__', []))
-            data = dict(data, previous_draft=draft.model_dump())
-        except ValueError as exc:
-            logger.warning('[信号报告] 结构错误，尝试={} 类型={}',attempt,type(exc).__name__)
-            feedback = '上次输出结构错误，chat 和 summary 必须是短字符串，其他字段必须是字符串数组，每组约两点。'
         except Exception as exc:
-            logger.warning('[信号报告] 模型调用失败，保留评测数据。异常类型={}',type(exc).__name__)
+            logger.warning(
+                '[信号报告] 调用失败 尝试={} 类型={} 保留已核验段落', attempt, type(exc).__name__
+            )
             break
-    return dict(status='unavailable', chat=info['ranking'] + '模型分析未生成。已保留指标、图表、数据报告和回放。')
+        feedback = {}
+        for field in fields:
+            raw = draft.get(field) if isinstance(draft, dict) else None
+            try:
+                accepted[field] = check(field, raw, data)
+            except Issue as exc:
+                logger.warning('[信号报告] 尝试={} 字段={} 原因={}', attempt, field, exc.code)
+                feedback[field] = str(exc)
+        if not feedback:
+            break
+
+    missing = [k for k in SECTIONS if k not in accepted]
+    status = 'ready' if not missing else 'partial' if accepted else 'unavailable'
+    if 'chat' not in accepted:
+        accepted['chat'] = accepted.get('summary') or info['ranking']
+        if status == 'unavailable':
+            accepted['chat'] += '模型分析未生成。已保留指标、图表、数据报告和回放。'
+    else:
+        accepted['chat'] = chat_text(accepted['chat'], accepted.get('limitations', []))
+    logger.info('[信号报告] 完成 状态={} 未通过字段={} 分析耗时={:.2f} 秒', status, missing, monotonic()-started)
+    return dict(status=status, missing=missing, **accepted)

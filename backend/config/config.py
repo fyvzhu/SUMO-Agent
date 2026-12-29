@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     mylight_remote_host: str = '127.0.0.1'
     mylight_remote_port: int | str = 8800
     mylight_ssh_connect_timeout: int | str = 15
+    mylight_auto_start: bool | str = Field(default=False, union_mode='left_to_right')
+    mylight_remote_project_dir: str = ''
+    mylight_remote_sumo_env: str = ''
     database_url: str = Field(default='', repr=False)
 
     skill_root: Path = BACKEND_ROOT / 'sumo_skills'

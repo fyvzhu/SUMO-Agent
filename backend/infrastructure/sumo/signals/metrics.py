@@ -41,6 +41,13 @@ class Measurements(BaseModel):
         return dict(strategy=strategy, **row)
 
 
+def ordered(values, metric):
+    """Competition ranks for observed values only, in preferred order."""
+    positions = {}
+    keys = sorted(values, key=values.get, reverse=metric in ('completion','arrived','speed'))
+    return {key: positions.setdefault(values[key], i) for i,key in enumerate(keys,1)}
+
+
 def compare(rows, baseline, primary, multi_green):
     """Rank valid observations only. Equal values share a rank, including first place."""
     base = next(row for row in rows if row['strategy'] == baseline)
@@ -57,17 +64,14 @@ def compare(rows, baseline, primary, multi_green):
 
     best = {m: [] for m in METRICS}
     for m in METRICS:
-        valid = [r for r in summary if r[m] is not None]
-        if not multi_green or len(valid) < 2:
+        values = {r['strategy']: r[m] for r in summary if r[m] is not None}
+        if not multi_green or len(values) < 2:
             continue
-        valid.sort(key=lambda r: r[m], reverse=m == 'completion')
-        ranks = {}
-        for position, record in enumerate(valid, 1):
-            rank = ranks.setdefault(record[m], position)
-            if rank == 1:
-                best[m].append(record['strategy'])
-            if m == primary:
-                record['rank'] = rank
+        ranks = ordered(values, m)
+        best[m] = [k for k, rank in ranks.items() if rank == 1]
+        if m == primary:
+            for record in summary:
+                record['rank'] = ranks.get(record['strategy'])
     summary.sort(key=lambda r: r['rank'] or len(summary)+1)
     return summary, best
 

@@ -79,7 +79,8 @@ class Listener(socketserver.ThreadingTCPServer):
 
 
 class Tunnel:
-    def __init__(self):
+    def __init__(self, *, ephemeral=False):
+        self.ephemeral = ephemeral
         self.lock = asyncio.Lock()
         self.server = self.thread = self.ssh = None
         self.closed = False
@@ -97,8 +98,6 @@ class Tunnel:
         return bool(transport and transport.is_authenticated() and transport.is_active())
 
     def bind(self, url):
-        if url.scheme != 'http' or url.host != '127.0.0.1' or not url.port or url.path != '/':
-            raise TunnelError('自动转发要求 MYLIGHT_BASE_URL 为 http://127.0.0.1:本地端口，不带 /v1。')
         self.host = settings.mylight_ssh_host.strip()
         self.user = settings.mylight_ssh_user.strip()
         remote = settings.mylight_remote_host.strip()
@@ -107,8 +106,12 @@ class Tunnel:
         self.port = number(settings.mylight_ssh_port,'MYLIGHT_SSH_PORT')
         self.destination = (remote,number(settings.mylight_remote_port,'MYLIGHT_REMOTE_PORT'))
         self.timeout = number(settings.mylight_ssh_connect_timeout,'MYLIGHT_SSH_CONNECT_TIMEOUT')
+        if url is None:  # SSH-only operations do not need a local listener.
+            return
+        if url.scheme != 'http' or url.host != '127.0.0.1' or not url.port or url.path != '/':
+            raise TunnelError('自动转发要求 MYLIGHT_BASE_URL 为 http://127.0.0.1:本地端口，不带 /v1。')
         try:
-            self.server = Listener((url.host,url.port),Forward)
+            self.server = Listener((url.host, 0 if self.ephemeral else url.port), Forward)
         except OSError as exc:
             if exc.errno == errno.EACCES:
                 reason = '绑定权限不足，请检查系统保留端口或已有独占监听'
@@ -176,7 +179,9 @@ class Tunnel:
             try:
                 if not self.server:
                     self.bind(url)
-                logger.info('[MyLight] 正在建立 SSH 隧道，本地端口={} 远程端口={}',url.port,self.destination[1])
+                if self.server:
+                    logger.info('[MyLight] 正在建立 SSH 隧道，本地端口={} 远程端口={}',
+                                self.server.server_address[1],self.destination[1])
                 for attempt in range(3):
                     try:
                         self.ssh = await self.connect()
@@ -200,12 +205,43 @@ class Tunnel:
                     self.server = None
                 logger.error('[MyLight] {}',exc)
                 raise
+            if not self.server:
+                logger.info('[MyLight] SSH 管理连接已建立')
+                return
             if not self.thread:
                 self.thread = threading.Thread(target=self.server.serve_forever,args=(.1,),
                                                name='mylight-forward',daemon=True)
                 self.thread.start()
             self.generation += 1
-            logger.success('[MyLight] SSH 隧道建立成功，本地端口={} 耗时={:.2f} 秒',url.port,perf_counter()-start)
+            logger.success('[MyLight] SSH 隧道建立成功，本地端口={} 耗时={:.2f} 秒',
+                           self.server.server_address[1],perf_counter()-start)
+
+    async def execute(self, command):
+        """Run a bounded management command on a separate channel of this connection."""
+        transport = self.transport
+        if not transport or not transport.is_active():
+            raise TunnelError('SSH 管理连接已断开。')
+
+        def run(channel):
+            channel.set_combine_stderr(True)
+            channel.settimeout(self.timeout)
+            channel.exec_command(command)
+            output = bytearray()
+            while chunk := channel.recv(8192):
+                output.extend(chunk)
+                if len(output) > 65536:
+                    raise TunnelError('远程管理命令输出过长。')
+            return channel.recv_exit_status(), output.decode('utf-8', errors='replace').strip()
+
+        try:
+            channel = await asyncio.to_thread(transport.open_session, timeout=self.timeout)
+            with channel:
+                async with asyncio.timeout(self.timeout):
+                    return await asyncio.to_thread(run, channel)
+        except TimeoutError:
+            raise TunnelError('SSH 管理命令超时，请检查远端状态。') from None
+        except (EOFError, OSError, paramiko.SSHException) as exc:
+            raise TunnelError(f'SSH 管理命令失败（{type(exc).__name__}）。') from None
 
     async def close(self):
         self.closed = True

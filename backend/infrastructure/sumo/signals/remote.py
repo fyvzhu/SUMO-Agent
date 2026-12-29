@@ -12,6 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 from backend.config.config import settings
 from backend.infrastructure.logging import logger
 from .controllers import Algorithm
+from . import service_manager
 from .tunnel import Tunnel, TunnelError
 
 MAX_BYTES = 1024**3
@@ -23,6 +24,7 @@ FAILURES = {
 
 
 _tunnel: Tunnel | None = None
+_startup: asyncio.Task | None = None
 
 
 def endpoint():
@@ -40,13 +42,13 @@ def endpoint():
 
 
 @asynccontextmanager
-async def client():
+async def client(link=None):
     url = endpoint()
     headers = {}
     if settings.mylight_api_key:
         headers['Authorization'] = 'Bearer ' + settings.mylight_api_key
     # The ASGI worker owns the shared tunnel. A standalone script owns only its own client.
-    link = _tunnel
+    link = link or _tunnel
     temporary = settings.mylight_ssh_enabled and link is None
     if temporary:
         link = Tunnel()
@@ -56,6 +58,9 @@ async def client():
             await link.ensure(url)
 
     try:
+        if link and link.ephemeral:
+            await link.ensure(url)
+            url = url.copy_with(port=link.server.server_address[1])
         async with httpx.AsyncClient(base_url=url, headers=headers, trust_env=False,
                                      event_hooks={'request':[check_connection]},
                                      timeout=httpx.Timeout(settings.http_timeout_seconds, connect=6)) as http:
@@ -81,45 +86,56 @@ async def client():
             await link.close()
 
 
-async def _monitor():
-    # A failed probe must never prevent local SUMO tasks from starting.
-    while True:
-        start = perf_counter()
-        try:
-            await catalog(probe=True)
-            logger.success('[MyLight] 信号控制服务连接成功，GET /v1/algorithms HTTP 200，耗时 {:.2f} 秒',
-                           perf_counter()-start)
-        except (RuntimeError,ValueError) as exc:
-            logger.warning('[MyLight] 服务检查未通过，{} 其他 SUMO 功能仍可使用。',exc)
-        except Exception as exc:
-            logger.error('[MyLight] 服务检查异常，类型={}，其他 SUMO 功能仍可使用。',type(exc).__name__)
-        if not _tunnel:
-            return
-        generation = _tunnel.generation
-        if not _tunnel.connected:
-            # Connection retries are exhausted. Wait for an explicit task to reconnect.
-            while _tunnel.generation == generation:
-                await asyncio.sleep(1)
+async def _check(*, initial=False):
+    start = perf_counter()
+    try:
+        auto = settings.mylight_auto_start
+        if initial and not isinstance(auto, bool):
+            logger.warning('[MyLight] MYLIGHT_AUTO_START 无效，已禁用自动启动，请填写 true 或 false。')
+        if initial and auto is True and _tunnel:
+            await _tunnel.ensure(endpoint())
+            await service_manager.start(_tunnel, lambda: catalog(probe=True))
         else:
-            while _tunnel.connected and _tunnel.generation == generation:
-                await asyncio.sleep(1)
+            if initial and auto is True:
+                logger.warning('[MyLight] 自动启动需要开启 MYLIGHT_SSH_ENABLED，当前仅检查 HTTP。')
+            await catalog(probe=True)
+        logger.success('[MyLight] 信号控制服务连接成功，GET /v1/algorithms HTTP 200，耗时 {:.2f} 秒',
+                       perf_counter()-start)
+    except (RuntimeError, ValueError) as exc:
+        logger.warning('[MyLight] 服务检查未通过，{} 其他 SUMO 功能仍可使用。',exc)
+    except Exception as exc:
+        logger.error('[MyLight] 服务检查异常，类型={}，其他 SUMO 功能仍可使用。',type(exc).__name__)
+
+
+async def _monitor():
+    await _startup
+    while _tunnel:
+        generation = _tunnel.generation
+        # After exhausted retries only a new business request triggers another connection.
+        connected = _tunnel.connected
+        while _tunnel.generation == generation and (not connected or _tunnel.connected):
+            await asyncio.sleep(1)
+        await _check()
 
 
 @asynccontextmanager
 async def connection_lifespan():
-    global _tunnel
+    global _tunnel, _startup
     if not settings.mylight_base_url.strip() and not settings.mylight_ssh_enabled:
         logger.info('[MyLight] 未配置 MYLIGHT_BASE_URL，跳过信号控制服务检查。')
         yield
         return
     _tunnel = Tunnel() if settings.mylight_ssh_enabled else None
     logger.info('[MyLight] 正在检查信号控制服务，SSH 自动转发={}',bool(_tunnel))
+    _startup = asyncio.create_task(_check(initial=True), name='mylight-startup')
     monitor = asyncio.create_task(_monitor(),name='mylight-monitor')
     try:
         yield
     finally:
         monitor.cancel()
-        await asyncio.gather(monitor,return_exceptions=True)
+        _startup.cancel()
+        await asyncio.gather(monitor, _startup, return_exceptions=True)
+        _startup = None
         if _tunnel:
             await _tunnel.close()
             _tunnel = None
@@ -156,8 +172,11 @@ async def request(http, path, method='GET', *, attempts=3, download=None, **kwar
             await asyncio.sleep(attempt+1)
 
 
-async def catalog(*, probe=False):
-    async with client() as http:
+async def catalog(*, probe=False, link=None):
+    if not probe and _startup and not _startup.done():
+        # One user's cancellation must not interrupt startup for other requests.
+        await asyncio.shield(_startup)
+    async with client(link) as http:
         data = await request(http, 'v1/algorithms', attempts=1 if probe else 3)
     try:
         items = TypeAdapter(list[Algorithm]).validate_python(data.get('algorithms'))

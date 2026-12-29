@@ -1,6 +1,6 @@
 # SUMO Agent 与 MyLight 联调约定
 
-本文描述 SUMO Agent 已实现的 HTTP 客户端和 MyLight 服务需要满足的约定。MyLight 的训练、评测入口及权重留在服务端。远端需启动 MyLight 的 HTTP 服务。
+本文描述 SUMO Agent 已实现的 HTTP 客户端和 MyLight 服务需要满足的约定。MyLight 的训练、评测入口及权重留在服务端。可通过本地后端启动已部署的 MyLight HTTP 服务。
 
 ## 连接与职责
 
@@ -8,7 +8,7 @@
 
 ### SSH 自动转发
 
-1. 在远端启动 MyLight 服务，确认它在服务器的 `127.0.0.1:8800` 监听。如果主机或 SSH 端口首次使用，请先通过可信渠道核对主机指纹，在本机运行 `ssh -F none -p <SSH端口> <用户名>@<SSH主机名>`，确认正确后保存到 `~/.ssh/known_hosts`，再用 `exit` 退出。主机密钥未知或不匹配时，后端拒绝登录。
+1. 先启动 AutoDL 实例，确认远端已部署 MyLight，配置监听 `127.0.0.1:8800`。自动启动使用远端的 python3、Bash、tmux（实测 3.2a）和项目虚拟环境。如果主机或 SSH 端口首次使用，请先通过可信渠道核对主机指纹，在本机运行 `ssh -F none -p <SSH端口> <用户名>@<SSH主机名>`，确认正确后保存到 `~/.ssh/known_hosts`，再用 `exit` 退出。主机密钥未知或不匹配时，后端拒绝登录。
 2. 在本机根目录的 `.env` 中设置以下各项。主机名、端口、用户名分别取自 AutoDL 的 SSH 登录命令。将占位符替换为实际值。SSH 登录密码和 MyLight 服务的 API 密钥分别填写，仅保存在本机，避免分享此文件和截图。
 
 ```dotenv
@@ -22,10 +22,35 @@ MYLIGHT_SSH_PASSWORD='<SSH登录密码>'
 MYLIGHT_REMOTE_HOST=127.0.0.1
 MYLIGHT_REMOTE_PORT=8800
 MYLIGHT_SSH_CONNECT_TIMEOUT=15
+
+# 以下为已部署的 AutoDL 示例。自动启动默认关闭。
+MYLIGHT_AUTO_START=true
+MYLIGHT_REMOTE_PROJECT_DIR=/root/autodl-tmp/Unicorn-main
+MYLIGHT_REMOTE_SUMO_ENV=/root/autodl-tmp/software/sumo-env.sh
 ```
 
 3. 关闭同一端口上的手动隧道，启动一个后端工作进程。修改 `.env` 后重启后端使配置生效。Paramiko 仅监听 `MYLIGHT_BASE_URL` 中指定的本机 IPv4 回环地址和端口，转发至 SSH 服务器所见的 `MYLIGHT_REMOTE_HOST:MYLIGHT_REMOTE_PORT`。停止或热重载后端时会释放该进程的隧道。直接使用 HTTPS 时保留 `MYLIGHT_SSH_ENABLED=false`。
-4. 查看终端或 `backend/log/app.log`。先显示“SSH 隧道建立成功”，随后检查 `GET /v1/algorithms`，校验成功才显示“信号控制服务连接成功”、耗时和可用算法。后端已托管隧道时，通过日志检查即可，避免另起启用自动转发的脚本争用本地端口。
+4. 查看终端或 `backend/log/app.log`。先显示“SSH 隧道建立成功”，随后检查 `GET /v1/algorithms`，校验成功才显示“信号控制服务连接成功”、耗时和可用算法。后端仅在首次检查时按需启动服务。手动命令可与后端并行使用。
+
+### 启动与管理
+
+配置文件只加载项目根目录的 `.env`，环境变量优先，`.env.example` 仅供参考。远端路径使用 Linux 绝对路径。无需加载环境脚本时可留空 `MYLIGHT_REMOTE_SUMO_ENV`。默认为关闭自动启动，仍可只转发已有服务。远端服务的密钥由 MyLight 自行加载，本地仅用 API Key 访问 HTTP。
+
+启用自动启动需要 SSH 自动转发，目标为 SSH 主机的 `127.0.0.1`。本地启动时异步检查目标端口。已有监听就验证算法目录，鉴权失败、算法不足或状态不明均不会另启服务。确认连接被拒绝且没有专用会话时，创建 `mylight_service`，进入项目、加载 SUMO 环境并执行 `.venv/bin/python -B -m http_service.main`。提交后等待就绪最多 60 秒。首次信控请求会等待启动检查，其他功能可照常使用。
+
+在本地项目根目录使用以下命令。
+
+| 命令 | 用途 |
+| --- | --- |
+| `python -m backend.mylight_service status` | 检查会话、端口、HTTP 鉴权和可用算法 |
+| `python -m backend.mylight_service start` | 启动或复用现有服务 |
+| `python -m backend.mylight_service stop` | 向专用会话的唯一窗格发送 Ctrl+C，等待退出 |
+| `python -m backend.mylight_service restart` | 确认停止且端口释放后重新启动 |
+| `python -m backend.mylight_service logs` | 在终端查看远端 service.log 最近 100 行，经过脱敏 |
+
+命令使用独立 SSH 连接，需要 HTTP 时自动分配临时回环端口。只允许停止由 SUMO Agent 创建并标记的单窗格会话，不要复用该会话训练模型。**停止或重启会中断正在执行的评测**，请自行确认任务已结束。普通 SSH 重连和业务请求不会重启服务。后端重启或 Uvicorn 热重载会进行新一轮启动检查。
+
+本地后端退出仅关闭自己的连接，远端服务保留。正在运行的本地任务仍按原逻辑取消并尝试通知远端。AutoDL 关机后 tmux 会话也会结束。若本地后端先启动而实例尚未开机，开机后可手动执行 `start`。
 
 SSH 认证失败时检查登录信息，HTTP 401 时检查 `MYLIGHT_API_KEY`。远程端口连接失败时检查 MyLight 进程及监听地址。端口被占用时，释放端口后可再次发起信号任务。网络中断后每轮最多尝试连接三次，耗尽后等下一次任务触发。密码和主机密钥错误不会自动重复登录，修正后请重启后端。检查失败不影响本地其他 SUMO 功能。
 

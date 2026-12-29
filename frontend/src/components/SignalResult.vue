@@ -49,6 +49,7 @@ async function open(action) {
       </tr></tbody>
     </table></div>
     <a :href="artifact('chart')" target="_blank" rel="noopener"><img :src="artifact('chart')" alt="各策略交通指标对比，点击放大"></a>
+    <p v-if="data.analysis?.status === 'partial'">部分分析未通过核验，已保留核验通过的内容和实验数据。</p>
     <p v-if="data.analysis?.status === 'unavailable'">模型分析未生成，报告仅包含实验数据。</p>
     </template>
     <div class="actions">

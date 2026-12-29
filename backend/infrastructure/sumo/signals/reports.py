@@ -66,7 +66,6 @@ class Section:
 def sections(info, analysis, graph):
     labels, summary = info['labels'], info['summary']
     base, primary = info['baseline'], info['primary']
-    ready = analysis['status'] == 'ready'
     scene = info['scene']
     yield Section('实验概况', [
         f"路网包含 {scene['roads']} 条道路边、{scene['junctions']} 个节点（均不含内部元素）和 {scene['lights']} 个信号控制器。"
@@ -74,7 +73,12 @@ def sections(info, analysis, graph):
         f"各策略使用相同路网和车流，仿真区间为 {info['begin']} 至 {info['end']} 秒，"
         f"每种策略运行一次，评测与回放种子均为 {info['replay_seed']}。主指标为{METRICS[primary]}，基准为{labels[base]}。"
     ])
-    yield Section('核心发现', [info['ranking'], analysis['summary']] if ready else [analysis['chat']])
+    findings = [analysis.get('summary',info['ranking'])]
+    if analysis['status']=='partial':
+        findings.append('部分分析未通过核验，仅展示已核验的内容。')
+    elif analysis['status']=='unavailable':
+        findings = [analysis['chat']]
+    yield Section('核心发现', findings)
     table = [['排名','策略','ATT（秒）','AWT（秒）','AQL（辆/交叉口）','完成率（辆/秒）']]
     for row in summary:
         table.append([str(row['rank'] or '—'), labels[row['strategy']], *(fmt(row[k],k) for k in METRICS)])
@@ -82,12 +86,13 @@ def sections(info, analysis, graph):
         '排名按主指标原始值计算。ATT、AWT 和 AQL 越低越好，完成率越高越好。缺测或无法排名时用 — 表示。'
     ], table=table)
     yield Section('指标对比图', ['绿色表示该指标本次最优值，包括并列结果。'], image=graph)
-    if ready:
+    if analysis.get('comparison'):
         yield Section('策略对比', analysis['comparison'])
+    if analysis.get('tradeoffs'):
         yield Section('指标权衡与可能原因', analysis['tradeoffs'])
     t = info['timing']
     times = [f"远程调用总耗时 {t['total_seconds']:.3f} 秒。上传提交 {t['submit_seconds']:.3f} 秒，"
-             f"等待评测（含排队和轮询）{t['wait_seconds']:.3f} 秒，下载 {t['download_seconds']:.3f} 秒。"]
+             f"等待评测（含仿真、排队和轮询）{t['wait_seconds']:.3f} 秒，下载 {t['download_seconds']:.3f} 秒。"]
     if t['algorithm_seconds']:
         times.append('服务端耗时（各策略可并行）为 ' + '、'.join(
             f'{labels[k]} {v:.3f} 秒' for k,v in t['algorithm_seconds'].items()) + '。')
@@ -98,7 +103,7 @@ def sections(info, analysis, graph):
         f"各控制器首套方案共含 {scene['green_states']} 个非黄放行状态，"
         f"{scene['multi_green']} 个控制器有多个放行状态。此项不代表实际受控范围。"
     ] + analysis.get('limitations', []))
-    if ready:
+    if analysis.get('recommendation'):
         yield Section('策略选择与后续建议', analysis['recommendation'])
     yield Section('指标明细', [
         '变化列与基准对比。完成率用绝对差（辆/秒），其余指标用百分比，基准为零时不计算相对变化。'
@@ -140,7 +145,7 @@ def report(files, info, rows, analysis):
             writer.writeheader()
             writer.writerows(data)
     picture = chart(files['chart'],info['summary'],info['labels'],info['best_by_metric'])
-    title = '信号控制策略与交通拥堵' + ('分析报告' if analysis['status']=='ready' else '数据报告')
+    title = '信号控制策略与交通拥堵' + ('分析报告' if analysis['status']!='unavailable' else '数据报告')
     blocks = list(sections(info,analysis,files['chart'].name))
     files['report_md'].write_text(markdown(title,blocks),encoding='utf8')
     files['experiment'].write_text(json.dumps({**info,'analysis':analysis,'runs':rows},

@@ -33,7 +33,7 @@ Agent 根据当前目标、附件和会话判断类型与范围。参数完整�
 
 先在项目根目录 `.env` 中配置 `MYLIGHT_BASE_URL` 和服务要求的 `MYLIGHT_API_KEY`。地址使用 HTTPS，或通过 SSH 隧道访问本机回环地址。仅信号对比依赖此服务。
 
-使用 AutoDL 时，可以在本地 `.env` 中开启 `MYLIGHT_SSH_ENABLED=true`，按[自动转发说明](docs/mylight-api.md#ssh-自动转发)填写 SSH 登录信息和远端服务端口。远端服务启动后，正常启动单进程后端即可，无需另开终端运行 SSH。终端和 `backend/log/app.log` 中的“信号控制服务连接成功”表示算法目录已通过鉴权及校验。
+使用 AutoDL 时，在根目录 `.env` 配置 SSH 自动转发。若希望后端通过 tmux 启动远程 MyLight，再启用 `MYLIGHT_AUTO_START=true` 并填写[远端项目与 SUMO 环境路径](docs/mylight-api.md#ssh-自动转发)。先在 AutoDL 开机，再按原方式启动本地单进程后端和前端。终端与 `backend/log/app.log` 中的“信号控制服务连接成功”表示算法目录已通过鉴权及校验。可运行 `python -m backend.mylight_service status` 查看服务状态。
 
 MyLight 需要实现[远程评测接口](docs/mylight-api.md)，已有的训练和评测脚本不能直接作为 HTTP 服务。
 
@@ -43,9 +43,9 @@ MyLight 需要实现[远程评测接口](docs/mylight-api.md)，已有的训练�
 
 结果卡和报告展示 ATT、AWT（已到达车辆的平均行程和等待秒数）、AQL（辆/交叉口）、完成率（到达车辆数除以仿真秒数，辆/秒），并列出远程调用总耗时与分段耗时。默认按 ATT 升序排名，也可指定 AWT、AQL（越低越好）或完成率（越高越好）。主指标按未舍入值比较，支持并列。缺测不参与排名，有效策略不足两种或路网各控制器首套方案均无多个放行状态时，不给出最优策略。
 
-信号实验由 Python 校验本次结果、计算相对基准变化和各指标最优策略、绘图和排版。Deep Agents 根据本次任务目标、场景统计、单次指标与耗时生成摘要、策略对比、指标权衡、耗时分析、局限和建议。模型引用本次实验的统计值，由程序填入数字和单位。仅当 MyLight 返回相应数据时才统计速度、路口延误和行程损失时间。
+信号实验由 Python 校验本次结果、计算相对基准变化和各指标最优策略、绘图和排版。Deep Agents 根据本次任务目标、场景统计、单次指标与耗时生成摘要、策略对比、指标权衡、耗时分析、局限和建议。模型选择本次实验的事实并撰写解释。程序根据未舍入的观测值确定排名、并列及变化方向，把策略、指标、数值和单位作为完整语句输出。等待评测包含仿真执行、排队和轮询，无法据此推断单独的排队时间。仅当 MyLight 返回相应数据时才统计速度、路口延误和行程损失时间。
 
-聊天回复约 150 字，和报告导读共享同一份实验依据。报告正文按主题分点，并附指标对比表。Markdown 与 PDF 共用正文，实验目录中可查看 experiment.json、原始指标和排名 CSV、对比图及回放。Markdown 图片引用同目录的 PNG。模型超时或正文未通过核验时，结果卡会明确提示，并保留数据报告、图表和回放。
+聊天回复约 150 字，和报告导读共享同一份实验依据。报告正文按主题分点，并附指标对比表。Markdown 与 PDF 共用正文，实验目录中可查看 experiment.json、原始指标和排名 CSV、对比图及回放。Markdown 图片引用同目录的 PNG。报告按字段复核并去重。无法通过的字段最多单独重写一次，不重跑仿真。模型超时或仍有字段未通过时，结果卡会明确提示，保留已通过的内容、数据报告、图表和回放。
 
 本地 SUMO GUI 使用种子 42 同次仿真的实际信号时序。排名仅反映该场景本次结果。输出包括场景副本、分算法原始指标与 CSV、本地回放配置、柱状图、汇总 CSV、PDF、Markdown 和 `experiment.json`。移动时保留文件相对位置，查看已完成的结果无需服务器在线。
 
@@ -246,9 +246,9 @@ npm run dev
 
 ## 测试与使用边界
 
-正式应用不依赖 `tests/`：后端启动、Agent 和 Skill 加载、路网生成与前端构建均不需要该目录，发布时可以不包含它。测试代码单向调用正式代码；运行依赖使用根 `requirements.txt` 和前端 `package.json` 安装。隔离回归会在不含 `tests/` 的临时源码副本中检查后端导入、Agent/Skill 加载、实际网格生成，并在提供专用测试库时验证应用启动和健康检查。
+正式应用不依赖 `tests/`：后端启动、Agent 和 Skill 加载、路网生成与前端构建均不需要该目录，该目录仅在本地保留，仓库中不包含测试脚本和测试结果。以下测试命令仅适用于保留该目录的开发环境。测试代码单向调用正式代码；运行依赖使用根 `requirements.txt` 和前端 `package.json` 安装。隔离回归会在不含 `tests/` 的临时源码副本中检查后端导入、Agent/Skill 加载、实际网格生成，并在提供专用测试库时验证应用启动和健康检查。
 
-完整回归使用 `.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py`，分配唯一的 `sumo_agent_test_*` 新库，不回退业务库。测试仅清理本次登记的数据；迁移专项只删除自己创建的唯一子库。另运行 `node --test tests/frontend_upload_regression.mjs` 与 `npm --prefix frontend run build`。直接 discover 未配置隔离库时会跳过数据库项，不能称完整验证。可复用命令与联调入口见 [测试说明](tests/README.md)。
+完整回归使用 `.venv/Scripts/python.exe tests/run_isolated_mysql_suite.py`，分配唯一的 `sumo_agent_test_*` 新库，不回退业务库。测试仅清理本次登记的数据；迁移专项只删除自己创建的唯一子库。另运行 `node --test tests/frontend_upload_regression.mjs` 与 `npm --prefix frontend run build`。直接 discover 未配置隔离库时会跳过数据库项，不能称完整验证。可复用命令与联调入口见 本地 `tests/README.md`。
 
 浏览器和模型可单独验证。以下两个命令分别创建独立测试库，需在本机已配置 Docker、MySQL 和 SUMO。
 
